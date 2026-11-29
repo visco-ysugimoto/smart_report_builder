@@ -58,6 +58,34 @@ void main() {
     expect(again.cameras.first.cableModel, isNull);
     expect(again.lights.first.kind, 'coaxial');
     expect(again.toJson()['schema_version'], 1);
+    expect(again.showLwd, isTrue);
+    expect(again.showWd, isTrue);
+    expect(again.toJson()['show_lwd'], isTrue);
+    expect(again.toJson()['show_wd'], isTrue);
+  });
+
+  test('missing show_lwd and show_wd default to true for older specs', () {
+    final again = OpticalSpec.fromJson({
+      'schema_version': 1,
+      'work_width_mm': 60,
+      'stages': [],
+      'cameras': [],
+      'lights': [],
+    });
+    expect(again.showLwd, isTrue);
+    expect(again.showWd, isTrue);
+
+    final off = OpticalSpec.fromJson({
+      'schema_version': 1,
+      'work_width_mm': 60,
+      'show_lwd': false,
+      'show_wd': false,
+      'stages': [],
+      'cameras': [],
+      'lights': [],
+    });
+    expect(off.showLwd, isFalse);
+    expect(off.showWd, isFalse);
   });
 
   test('interference notes are the ones that mention a possible clash', () {
@@ -78,12 +106,21 @@ void main() {
         },
       ],
       'lights': [
-        {'id': 'Cam1-1_L1', 'distance_mm': 20, 'angle_deg': 0},
+        {
+          'id': 'Cam1-1_L1',
+          'distance_mm': 20,
+          'lwd_mm': 20,
+          'lwd_source': '既定:同軸',
+          'angle_deg': 0,
+        },
       ],
     });
     expect(preview.cameras['Cam1-1']?.wdMm, 152.6);
     expect(preview.cameras['Cam1-1']?.wdSource, 'レンズ図');
     expect(preview.lights['Cam1-1_L1']?.distanceMm, 20);
+    expect(preview.lights['Cam1-1_L1']?.lwdMm, 20);
+    expect(preview.lights['Cam1-1_L1']?.lwdSource, '既定:同軸');
+    expect(preview.lights['Cam1-1_L1']?.resolvedLwdMm, 20);
     expect(preview.notes.single, contains('干渉の可能性'));
 
     final filled = decodeFilledSlides(
@@ -134,7 +171,12 @@ void main() {
     expect(find.text('VTC-D050M0A-SE'), findsOneWidget);
     expect(find.text('MGTL0345VM'), findsOneWidget);
     expect(find.text('表記ゆれ'), findsOneWidget);
+    expect(find.text('LWD mm'), findsOneWidget);
+    expect(find.text('LWD を表示'), findsOneWidget);
+    expect(find.text('WD を表示'), findsOneWidget);
     expect(find.byKey(const Key('layout-pattern')), findsOneWidget);
+    expect(find.byKey(const Key('layout-show-lwd')), findsOneWidget);
+    expect(find.byKey(const Key('layout-show-wd')), findsOneWidget);
     expect(find.byKey(const Key('layout-write')), findsOneWidget);
   });
 }

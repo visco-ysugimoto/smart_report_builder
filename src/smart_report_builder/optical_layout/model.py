@@ -20,7 +20,22 @@ SCHEMA_VERSION = 1
 
 PATTERNS = ("並列", "対向(上下)", "対向(左右)", "直角", "V字")
 VIEWS = ("front", "top")
-LIGHT_KINDS = ("coaxial", "backlight", "other")
+LIGHT_KINDS = ("front", "backlight")
+_LIGHT_KIND_ALIASES = {
+    "front": "front", "フロント": "front", "frontlight": "front",
+    "coaxial": "front", "同軸": "front", "other": "front", "その他": "front",
+    "backlight": "backlight", "バックライト": "backlight", "面照明": "backlight",
+}
+
+
+def normalize_light_kind(kind: str | None) -> str:
+    """照明種類を front / backlight に正規化する。不明なら SpecError。"""
+    raw = (kind or "").strip()
+    key = raw.lower() if raw.isascii() else raw
+    mapped = _LIGHT_KIND_ALIASES.get(key) or _LIGHT_KIND_ALIASES.get(raw)
+    if mapped:
+        return mapped
+    raise SpecError(f"照明の種類「{raw}」は使えません(フロント/バックライト)")
 BASE_WORK = "ワーク"
 
 _PATTERN_ALIASES = {
@@ -76,9 +91,9 @@ class Light:
     model: str
     base: str = BASE_WORK                 # 基準のカメラ id、または "ワーク"
     fig: int = 1
-    kind: str = "other"                   # coaxial(同軸) / backlight(面照明=透過) / other
+    kind: str = "front"                   # front(フロント) / backlight(バックライト=透過)
     distance_mm: float | None = None      # None = 種類ごとの既定
-    angle_deg: float | None = None        # None = coaxial/other 0°, backlight 180°
+    angle_deg: float | None = None        # None = front 0°, backlight 180°
     table_model: str | None = None        # 表に書かれた型式(記録用)
     name: str = ""                        # 品名(記録用)
     flags: list[str] = field(default_factory=list)
@@ -103,12 +118,18 @@ class LayoutSpec:
     svg_root: str | None = None
     work_width_mm: float = 60.0
     scale: float | None = None            # 1mm = scale pt。None = 範囲に合わせて自動(最大 1)
-    show_settings: bool = True            # スライドに設定一覧(型式・角度・WD)を書く
+    show_settings: bool = True            # スライドに設定一覧(機器 ID と型式のみ)を書く
+    show_lwd: bool = True                 # 正面図に照明の LWD(lights[].distance_mm)の寸法線を描く
+    show_wd: bool = True                  # 正面図にカメラの WD(レンズ先端 → ワーク)の寸法線を描く
+    appearance: dict[str, Any] | None = None  # 寸法線色など(theme.LayoutTheme)。省略可
     schema_version: int = SCHEMA_VERSION
 
     # ---- JSON ----
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if not data.get("appearance"):
+            data.pop("appearance", None)
+        return data
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
@@ -137,6 +158,9 @@ class LayoutSpec:
             work_width_mm=float(data.get("work_width_mm", 60.0)),
             scale=data.get("scale"),
             show_settings=bool(data.get("show_settings", True)),
+            show_lwd=bool(data.get("show_lwd", True)),
+            show_wd=bool(data.get("show_wd", True)),
+            appearance=data.get("appearance") if isinstance(data.get("appearance"), dict) else None,
         )
         spec.validate()
         return spec
@@ -191,8 +215,10 @@ class LayoutSpec:
                 errors.append(f"{light.id}: ステージ「{light.stage}」がありません")
             if light.base != BASE_WORK and light.base not in cam_ids:
                 errors.append(f"{light.id}: 基準「{light.base}」はカメラ id か「ワーク」にしてください")
-            if light.kind not in LIGHT_KINDS:
-                errors.append(f"{light.id}: kind は coaxial / backlight / other です")
+            try:
+                light.kind = normalize_light_kind(light.kind)
+            except SpecError as exc:
+                errors.append(f"{light.id}: {exc}")
             if light.distance_mm is not None and light.distance_mm < 0:
                 errors.append(f"{light.id}: 距離は 0 以上にしてください")
         if self.work_width_mm <= 0:
@@ -237,6 +263,11 @@ def json_schema() -> dict[str, Any]:
             "work_width_mm": {"type": "number", "exclusiveMinimum": 0},
             "scale": num_or_null,
             "show_settings": {"type": "boolean"},
+            "show_lwd": {"type": "boolean", "default": True,
+                         "description": "正面図に照明の LWD(発光面→ワーク上の基準点)の寸法線を描く。値は lights[].distance_mm"},
+            "show_wd": {"type": "boolean", "default": True,
+                        "description": "正面図にカメラの WD(レンズ先端→ワーク上のピント面中心)の寸法線「WD:152.6」を、"
+                                       "カメラ・レンズの寸法の外側に描く。値は cameras[].wd_mm → レンズ図の WD → wd_catalog_mm"},
             "stages": {"type": "array", "items": {
                 "type": "object", "required": ["name"],
                 "properties": {
@@ -265,7 +296,9 @@ def json_schema() -> dict[str, Any]:
                     "id": {"type": "string"}, "stage": {"type": "string"}, "model": {"type": "string"},
                     "base": {"type": "string"}, "fig": {"type": "integer"},
                     "kind": {"enum": list(LIGHT_KINDS)},
-                    "distance_mm": num_or_null, "angle_deg": num_or_null,
+                    "distance_mm": {"type": ["number", "null"], "minimum": 0,
+                                    "description": "LWD = 発光面から基準点(カメラのピント面中心 = ワーク)までの mm。null = 種類ごとの既定"},
+                    "angle_deg": num_or_null,
                     "table_model": {"type": ["string", "null"]}, "name": {"type": "string"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},

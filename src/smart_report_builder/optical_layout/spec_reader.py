@@ -41,13 +41,11 @@ def _qty(v) -> float:
 
 
 def light_kind(name: str) -> str:
-    """品名から照明の種類: 同軸 → coaxial、面照明 → backlight(ワークの下から透過)、それ以外 → other。"""
+    """品名から照明の種類: 面照明/バックライト → backlight、それ以外(同軸含む) → front。"""
     n = _t(name)
-    if "同軸" in n:
-        return "coaxial"
-    if "面照明" in n:
+    if "面照明" in n or "バックライト" in n or "backlight" in n.lower():
         return "backlight"
-    return "other"
+    return "front"
 
 
 def _sheet(wb, name: str):

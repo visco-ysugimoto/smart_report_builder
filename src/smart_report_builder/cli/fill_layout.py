@@ -10,6 +10,6 @@ edit_session._DIRECT と Flutter の _sessionDirectCommands にも同じ 3 つ�
 
 from __future__ import annotations
 
-from smart_report_builder.optical_layout.cli import run, run_preview, run_spec
+from smart_report_builder.optical_layout.cli import run, run_preview, run_spec, run_sync_list
 
-__all__ = ["run", "run_preview", "run_spec"]
+__all__ = ["run", "run_preview", "run_spec", "run_sync_list"]

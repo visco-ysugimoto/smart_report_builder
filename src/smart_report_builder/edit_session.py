@@ -35,6 +35,7 @@ _DIRECT = {
     "layout-spec",
     "layout-preview",
     "fill-layout",
+    "sync-svg-list",
 }
 _CURRENT: EditSession | None = None
 _INSTALLED = False

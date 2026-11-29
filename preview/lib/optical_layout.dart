@@ -7,6 +7,26 @@ const opticalLayoutFileName = 'optical_layout.json';
 
 const opticalBaseWork = 'ワーク';
 
+/// 照明種類を front / backlight に揃える（旧 coaxial / other も front）。
+String normalizeLightKind(String? raw) {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'backlight':
+    case 'バックライト':
+    case '面照明':
+      return 'backlight';
+    case 'front':
+    case 'フロント':
+    case 'coaxial':
+    case '同軸':
+    case 'other':
+    case 'その他':
+    case '':
+      return 'front';
+    default:
+      return 'front';
+  }
+}
+
 /// 機器リストから作るカメラレイアウトの入力。空欄は null（自動）。
 class OpticalSpec {
   OpticalSpec({
@@ -14,11 +34,15 @@ class OpticalSpec {
     this.workWidthMm = 60,
     this.scale,
     this.showSettings = true,
+    this.showLwd = true,
+    this.showWd = true,
     this.svgRoot,
+    Map<String, String>? appearance,
     List<OpticalStage>? stages,
     List<OpticalCamera>? cameras,
     List<OpticalLight>? lights,
-  }) : stages = stages ?? [],
+  }) : appearance = appearance ?? {},
+       stages = stages ?? [],
        cameras = cameras ?? [],
        lights = lights ?? [];
 
@@ -26,7 +50,13 @@ class OpticalSpec {
   double workWidthMm;
   double? scale;
   bool showSettings;
+  /// 正面図に照明の LWD 寸法線を描く（省略時 true）。
+  bool showLwd;
+  /// 正面図にカメラの WD 寸法線を描く（省略時 true）。
+  bool showWd;
   String? svgRoot;
+  /// 寸法線色など（設定ウインドウから）。空ならコアの既定色。
+  final Map<String, String> appearance;
   final List<OpticalStage> stages;
   final List<OpticalCamera> cameras;
   final List<OpticalLight> lights;
@@ -52,7 +82,10 @@ class OpticalSpec {
       workWidthMm: _asDouble(json['work_width_mm']) ?? 60,
       scale: _asDouble(json['scale']),
       showSettings: json['show_settings'] != false,
+      showLwd: json['show_lwd'] != false,
+      showWd: json['show_wd'] != false,
       svgRoot: _asString(json['svg_root']),
+      appearance: _asStringMap(json['appearance']),
       stages: _asMapList(json['stages']).map(OpticalStage.fromJson).toList(),
       cameras: _asMapList(json['cameras']).map(OpticalCamera.fromJson).toList(),
       lights: _asMapList(json['lights']).map(OpticalLight.fromJson).toList(),
@@ -65,11 +98,23 @@ class OpticalSpec {
       'work_width_mm': workWidthMm,
       'scale': scale,
       'show_settings': showSettings,
+      'show_lwd': showLwd,
+      'show_wd': showWd,
       'svg_root': svgRoot,
+      if (appearance.isNotEmpty) 'appearance': appearance,
       'stages': stages.map((stage) => stage.toJson()).toList(),
       'cameras': cameras.map((camera) => camera.toJson()).toList(),
       'lights': lights.map((light) => light.toJson()).toList(),
     };
+  }
+
+  void applyAppearance(Map<String, String> colors) {
+    appearance
+      ..clear()
+      ..addAll({
+        for (final entry in colors.entries)
+          if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+      });
   }
 
   String toJsonText() {
@@ -218,7 +263,7 @@ class OpticalLight {
     required this.model,
     this.base = opticalBaseWork,
     this.fig = 1,
-    this.kind = 'other',
+    this.kind = 'front',
     this.distanceMm,
     this.angleDeg,
     this.tableModel,
@@ -245,7 +290,7 @@ class OpticalLight {
       model: _asString(json['model']) ?? '',
       base: _asString(json['base']) ?? opticalBaseWork,
       fig: _asInt(json['fig']) ?? 1,
-      kind: _asString(json['kind']) ?? 'other',
+      kind: normalizeLightKind(_asString(json['kind'])),
       distanceMm: _asDouble(json['distance_mm']),
       angleDeg: _asDouble(json['angle_deg']),
       tableModel: _asString(json['table_model']),
@@ -286,10 +331,21 @@ class ResolvedCamera {
 }
 
 class ResolvedLight {
-  const ResolvedLight({this.distanceMm, this.angleDeg});
+  const ResolvedLight({
+    this.distanceMm,
+    this.lwdMm,
+    this.lwdSource = '',
+    this.angleDeg,
+  });
 
   final double? distanceMm;
+  /// プレビューの確定 LWD（空欄セルの薄い表示用）。
+  final double? lwdMm;
+  final String lwdSource;
   final double? angleDeg;
+
+  /// 空欄ヒントに出す値。lwd_mm があれば優先し、なければ distance_mm。
+  double? get resolvedLwdMm => lwdMm ?? distanceMm;
 }
 
 class StagePreview {
@@ -325,6 +381,8 @@ class StagePreview {
       if (id == null) continue;
       lights[id] = ResolvedLight(
         distanceMm: _asDouble(item['distance_mm']),
+        lwdMm: _asDouble(item['lwd_mm']),
+        lwdSource: _asString(item['lwd_source']) ?? '',
         angleDeg: _asDouble(item['angle_deg']),
       );
     }
@@ -551,4 +609,13 @@ List<Map<String, dynamic>> _asMapList(Object? value) {
     for (final item in value)
       if (item is Map) Map<String, dynamic>.from(item),
   ];
+}
+
+Map<String, String> _asStringMap(Object? value) {
+  if (value is! Map) return {};
+  return {
+    for (final entry in value.entries)
+      if (entry.key != null && entry.value != null)
+        entry.key.toString(): entry.value.toString(),
+  };
 }

@@ -320,3 +320,34 @@ def test_real_landscape_scale(tmp_path):
     s2 = stage_scene(spec, "ST2", src, svg_root=SVG_ROOT)
     assert s1.arrangement == s2.arrangement == "columns"
     assert s1.scale > 0.362 * 1.3 and s2.scale > 0.194 * 1.5
+
+
+def test_settings_list_is_id_and_model_only():
+    """設定一覧は ID:型式 だけ(配置説明・角度規則・WD・ケーブルは出さない)。"""
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+    from smart_report_builder.optical_layout.scene import settings_lines
+
+    spec = _spec("対向(左右)", ["front"])
+    layout = build_stage(PartLibrary(SVG_ROOT), spec, "ST2")
+    lines = settings_lines(layout, False)
+    assert lines
+    assert all("角度" not in line and "WD" not in line and "配置:" not in line for line in lines)
+    cam = next(c for c in layout.cameras if c.ok)
+    assert f"{cam.id}:{cam.spec.camera_model}" in lines
+    assert f"Lens{cam.id[3:]}:{cam.spec.lens_model}" in lines
+    if any(light.ok for light in layout.lights):
+        light = next(light for light in layout.lights if light.ok)
+        assert f"{light.id}:{light.spec.model}" in lines
+
+
+def test_preview_uses_template_chrome(tmp_path):
+    """プレビュー PNG はテンプレートの文字を背景に載せる。"""
+    report = _report(tmp_path / "chrome.pptx", portrait=False)
+    spec_path = tmp_path / "spec.json"
+    _spec("対向(左右)", ["front"]).save(spec_path)
+    png = tmp_path / "prev.png"
+    data = layout_preview(
+        LayoutSpec.load(spec_path), "ST2", png, report, SVG_ROOT, px_per_pt=1.0
+    )
+    assert png.is_file() and data.get("has_slide_chrome") is True

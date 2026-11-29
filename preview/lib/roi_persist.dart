@@ -23,6 +23,7 @@ const _sessionDirectCommands = {
   'layout-spec',
   'layout-preview',
   'fill-layout',
+  'sync-svg-list',
 };
 
 class ReportSession {

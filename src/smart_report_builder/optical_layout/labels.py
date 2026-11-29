@@ -135,11 +135,17 @@ def fmt_signed(v: float, nd: int = 1) -> str:
     return f"{r:+.{nd}f}"
 
 
-def camera_label_text(c: CameraResult) -> str:
+def camera_label_text(c: CameraResult, with_wd: bool = True) -> str:
+    """カメラのラベル。WD の寸法線を描くときは WD を省く(with_wd=False)。"""
+    if not with_wd:
+        return f"{c.id}  {fmt_signed(c.tilt)}°"
     return f"{c.id}  {fmt_signed(c.tilt)}°  WD {c.wd_used:.1f}mm"
 
 
-def light_label_text(l: LightResult) -> str:
+def light_label_text(l: LightResult, with_distance: bool = True) -> str:
+    """照明のラベル。LWD の寸法線を描くときは距離を省く(with_distance=False)。"""
+    if not with_distance:
+        return f"{l.id} {fmt_signed(l.angle, 0)}°"
     return f"{l.id} {l.distance:.0f}mm {fmt_signed(l.angle, 0)}°"
 
 

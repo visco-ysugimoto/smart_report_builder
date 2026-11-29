@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/roi_persist.dart' show reportSession;
@@ -139,6 +140,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         );
       }
       if (!mounted) return;
+      _applyAppearance(spec);
       final stage = spec.stages.isEmpty ? null : spec.stages.first.name;
       setState(() {
         _spec = spec;
@@ -147,7 +149,10 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         _error = null;
       });
       widget.onLoaded?.call();
-      if (stage != null) await _refreshPreview();
+      if (stage != null) {
+        await File(_specPath).writeAsString(spec.toJsonText());
+        await _refreshPreview();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -251,10 +256,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     });
   }
 
+  void _applyAppearance(OpticalSpec spec) {
+    spec.applyAppearance(AppSettings.instance.defaults.layoutAppearance());
+  }
+
   Future<void> _saveAndPreview() async {
     final spec = _spec;
     if (spec == null) return;
     _applyFields();
+    _applyAppearance(spec);
     try {
       await File(_specPath).writeAsString(spec.toJsonText());
       await _refreshPreview();
@@ -348,6 +358,22 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final stage = _currentStage;
     if (stage == null) return;
     stage.setView(view, enabled);
+    setState(() {});
+    _scheduleSave();
+  }
+
+  void _setShowLwd(bool enabled) {
+    final spec = _spec;
+    if (spec == null || spec.showLwd == enabled) return;
+    spec.showLwd = enabled;
+    setState(() {});
+    _scheduleSave();
+  }
+
+  void _setShowWd(bool enabled) {
+    final spec = _spec;
+    if (spec == null || spec.showWd == enabled) return;
+    spec.showWd = enabled;
     setState(() {});
     _scheduleSave();
   }
@@ -457,7 +483,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     if (stage == null) return const SizedBox.shrink();
     final cameras = spec.camerasOf(stage.name);
     final lights = spec.lightsOf(stage.name);
-    final busy = _writing;
+    // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
+    final canEdit = !_writing && !_loading;
+    final canWrite = canEdit && !_previewing && _preview != null;
     return Column(
       children: [
         Expanded(
@@ -485,7 +513,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             children: [
               OutlinedButton(
                 key: const Key('layout-reset'),
-                onPressed: busy ? null : () => unawaited(_resetStage()),
+                onPressed: canEdit ? () => unawaited(_resetStage()) : null,
                 child: Text(l10n.layoutReset),
               ),
               const Spacer(),
@@ -500,14 +528,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 ),
               FilledButton(
                 key: const Key('layout-write'),
-                onPressed: busy ? null : () => unawaited(_writeSlides()),
+                onPressed: canWrite ? () => unawaited(_writeSlides()) : null,
                 child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
               ),
               if (widget.onContinue != null) ...[
                 const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('layout-next'),
-                  onPressed: busy || widget.continuing || !widget.canContinue
+                  onPressed: !canEdit || widget.continuing || !widget.canContinue
                       ? null
                       : () => unawaited(widget.onContinue!()),
                   icon: const Icon(Icons.arrow_forward, size: 18),
@@ -595,6 +623,18 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               selected: stage.showsTop,
               onSelected: (value) => _setView('top', value),
             ),
+            FilterChip(
+              key: const Key('layout-show-lwd'),
+              label: Text(l10n.layoutShowLwd),
+              selected: spec.showLwd,
+              onSelected: _setShowLwd,
+            ),
+            FilterChip(
+              key: const Key('layout-show-wd'),
+              label: Text(l10n.layoutShowWd),
+              selected: spec.showWd,
+              onSelected: _setShowWd,
+            ),
           ],
         ),
       ],
@@ -675,7 +715,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           l10n.layoutLightModel,
           l10n.layoutBase,
           l10n.layoutKind,
-          l10n.layoutDistance,
+          l10n.layoutLwd,
           l10n.layoutTilt,
           l10n.layoutFlags,
         ]),
@@ -699,21 +739,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             ),
             DropdownButton<String>(
               isExpanded: true,
-              value: const {'coaxial', 'backlight', 'other'}.contains(light.kind)
-                  ? light.kind
-                  : 'other',
+              value: light.kind == 'backlight' ? 'backlight' : 'front',
               items: [
                 DropdownMenuItem(
-                  value: 'coaxial',
-                  child: Text(l10n.layoutKindCoaxial),
+                  value: 'front',
+                  child: Text(l10n.layoutKindFront),
                 ),
                 DropdownMenuItem(
                   value: 'backlight',
                   child: Text(l10n.layoutKindBacklight),
-                ),
-                DropdownMenuItem(
-                  value: 'other',
-                  child: Text(l10n.layoutKindOther),
                 ),
               ],
               onChanged: (value) {
@@ -725,7 +759,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             ),
             _inlineNumber(
               _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
-              hint: _hint(_preview?.lights[light.id]?.distanceMm),
+              hint: _hint(_preview?.lights[light.id]?.resolvedLwdMm),
               onChanged: (_) => _scheduleSave(),
             ),
             _inlineNumber(

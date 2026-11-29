@@ -15,7 +15,7 @@ from .model import BASE_WORK, Camera, LayoutSpec, Light, Stage
 
 TOP_TILT_MIN = 10.0     # これ未満の傾きは平面図で「背面図 + レンズの円」
 BACKLIGHT_DISTANCE = 20.0
-MIN_COAXIAL_DISTANCE = 5.0
+MIN_FRONT_DISTANCE = 5.0
 
 
 # ---------------------------------------------------------------- 基本の計算
@@ -126,6 +126,12 @@ class LightResult:
     focus: tuple[float, float] = (0.0, 0.0)
     emit_dir: tuple[float, float] = (0.0, 1.0)   # 発光の向き(三角の向き)
     flags: list[str] = field(default_factory=list)
+    distance_source: str = ""                    # LWD の出どころ: "入力" / "既定:<規則>"
+
+    @property
+    def lwd(self) -> float:
+        """LWD(照明の発光面 → ワーク上の基準点 = カメラのピント面中心、光の向きに沿った距離 mm)。= distance。"""
+        return self.distance
 
     @property
     def id(self) -> str:
@@ -330,18 +336,20 @@ def light_defaults(light: Light, part: Part | None, wd: float) -> tuple[float, f
     """距離・角度が None の照明に既定値を決める(VBA 版の表読み込みと同じ規則)。"""
     flags: list[str] = []
     thick = -part.u_min if part else 0.0
-    if light.kind == "coaxial":
-        dist = (wd - thick) / 2
-        rule = "距離=(WD-厚み)/2"
-        if dist < MIN_COAXIAL_DISTANCE:
-            dist = MIN_COAXIAL_DISTANCE
-            flags.append(f"WD {wd:.1f} に対して照明の厚み {thick:.1f} のため干渉の可能性")
-        default_angle = 0.0
-    elif light.kind == "backlight":
+    if light.kind == "backlight":
         dist, rule, default_angle = BACKLIGHT_DISTANCE, f"距離{BACKLIGHT_DISTANCE:g}", 180.0
     else:
-        dist = wd / 2 if wd > 0 else 50.0
-        rule, default_angle = "距離=WD/2", 0.0
+        # フロント照明(旧 coaxial / other)。厚みがあるときは (WD-厚み)/2
+        default_angle = 0.0
+        if thick > 0 and wd > 0:
+            dist = (wd - thick) / 2
+            rule = "距離=(WD-厚み)/2"
+            if dist < MIN_FRONT_DISTANCE:
+                dist = MIN_FRONT_DISTANCE
+                flags.append(f"WD {wd:.1f} に対して照明の厚み {thick:.1f} のため干渉の可能性")
+        else:
+            dist = wd / 2 if wd > 0 else 50.0
+            rule = "距離=WD/2"
     if light.distance_mm is None:
         distance = round(dist + 1e-9, 1)
         flags.append(rule)
@@ -377,6 +385,7 @@ def build_light(lib: PartLibrary, light: Light, cams: list[CameraResult], placed
         else:
             notes.append(f"{light.id}: 基準のカメラ {light.base} が置けないため、ワーク基準で置きます")
     res.distance, res.angle, res.flags = light_defaults(light, part, wd)
+    res.distance_source = "入力" if light.distance_mm is not None else "既定:" + (res.flags[0] if res.flags else "")
     vx, vy = rot(upx, upy, res.angle)
     res.focus = (fx, fy)
     res.face = (fx + vx * res.distance, fy + vy * res.distance)

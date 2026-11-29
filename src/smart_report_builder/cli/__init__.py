@@ -35,6 +35,7 @@ _HANDLERS: dict[str, Callable[[list[str]], int]] = {
     "layout-spec": fill_layout.run_spec,
     "layout-preview": fill_layout.run_preview,
     "fill-layout": fill_layout.run,
+    "sync-svg-list": fill_layout.run_sync_list,
 }
 
 

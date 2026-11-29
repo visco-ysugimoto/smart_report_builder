@@ -5,12 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
-import 'package:smart_report_preview/roi_persist.dart' show pickFolder, pickPreviewFile;
+import 'package:smart_report_preview/roi_persist.dart' show pickFolder;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 
-/// Step 1: 新規プロジェクトを作るか、既存を開くかの入り口。
+/// Step 1: 評価案件フォルダを用意する入り口。
 class StartScreen extends StatefulWidget {
   const StartScreen({super.key});
 
@@ -70,57 +70,7 @@ class _StartScreenState extends State<StartScreen> {
     });
   }
 
-  Future<void> _createFolder() async {
-    final request = _request;
-    if (request == null || _preparing) return;
-    final l10n = AppLocalizations.of(context);
-    setState(() {
-      _preparing = true;
-      _notice = l10n.evalCreatingFolder;
-      _noticeIsError = false;
-    });
-    try {
-      final defaults = AppSettings.instance.defaults;
-      final created = await createEvaluationCase(
-        request: request,
-        rootPath: defaults.caseRootOrDefault,
-        masterFolder: defaults.masterFolderOrNull,
-      );
-      if (!mounted) return;
-      setState(() => _evaluationCase = created);
-      // フォルダを作り直したときは、同じ案件名の古い編集用フォルダを残さない。
-      if (!created.alreadyExisted) {
-        await clearEditorWorkspace(created.reportDirectory);
-      }
-      final reportName = await _renameSelectedTemplates(created);
-      if (!mounted || reportName == null) return;
-      final named = EvaluationCase(
-        request: created.request,
-        caseDirectory: created.caseDirectory,
-        reportDirectory: created.reportDirectory,
-        alreadyExisted: created.alreadyExisted,
-        reportName: reportName,
-      );
-      setState(() => _evaluationCase = named);
-      final appState = AppScope.stateOf(context);
-      appState.setPaper(_paper);
-      appState.setReportPreset(_preset);
-      appState.setEvaluationCase(named);
-      appState.reach(WorkflowStep.documents);
-      _showNotice(
-        created.alreadyExisted ? l10n.evalFolderExists : l10n.evalFilesRenamed,
-        isError: false,
-      );
-    } on EvaluationFolderException catch (error) {
-      if (!mounted) return;
-      _showNotice(_folderError(l10n, error), isError: true);
-    } catch (error) {
-      if (!mounted) return;
-      _showNotice(error.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _preparing = false);
-    }
-  }
+  Future<void> _createFolder() => _createFolderAt();
 
   String _folderError(AppLocalizations l10n, EvaluationFolderException error) {
     switch (error.failure) {
@@ -167,41 +117,154 @@ class _StartScreenState extends State<StartScreen> {
     }
   }
 
-  Future<void> _createIn(String path) async {
-    final service = AppScope.serviceOf(context);
-    final projectFile = File('$path${Platform.pathSeparator}project.json');
-    if (await projectFile.exists()) {
-      if (!mounted) return;
-      final choice = await _askExistingProject(context);
-      if (!mounted || choice == null) return;
-      if (choice == 'open') {
-        await service.openProject(projectFile.path);
-        return;
-      }
-      await service.createProject(
-        directory: path,
-        paper: _paper,
-        preset: _preset,
-        replace: true,
-      );
+  /// 別フォルダを選ぶ: 作成先ルートにするか、既存の評価フォルダとして開く。
+  Future<void> _chooseOtherFolder() async {
+    final l10n = AppLocalizations.of(context);
+    final path = await pickFolder();
+    if (path == null || !mounted) return;
+    final asExisting = await _tryOpenExistingEvaluationFolder(path);
+    if (asExisting) return;
+    final request = _request;
+    if (request == null) {
+      _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
       return;
     }
-    await service.createProject(
-      directory: path,
-      paper: _paper,
-      preset: _preset,
+    await _createFolderAt(rootPath: path);
+  }
+
+  /// 選んだ場所が既に評価フォルダなら、案件として読み込んで表紙へ進める。
+  Future<bool> _tryOpenExistingEvaluationFolder(String path) async {
+    final l10n = AppLocalizations.of(context);
+    final reportDir = Directory(reportDirectoryOf(Directory(path)));
+    if (!await reportDir.exists()) return false;
+    final hasPptx = await reportDir
+        .list()
+        .any((e) => e is File && e.path.toLowerCase().endsWith('.pptx'));
+    final hasXlsm = await findEquipmentXlsm(reportDirectory: reportDir.path);
+    if (!hasPptx && hasXlsm == null) return false;
+
+    var request = _request;
+    if (request == null) {
+      final requestFile = File(
+        '${Directory(path).path}${Platform.pathSeparator}評価依頼書.txt',
+      );
+      final caseRequest = File(
+        '${Directory(path).parent.path}${Platform.pathSeparator}評価依頼書.txt',
+      );
+      for (final file in [requestFile, caseRequest]) {
+        if (!await file.exists()) continue;
+        final bytes = await file.readAsBytes();
+        final text = _decodeRequestText(bytes);
+        request = parseEvaluationRequest(text);
+        if (request != null) break;
+      }
+    }
+    if (request == null) {
+      _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
+      return true;
+    }
+
+    final caseDirectory = reportDir.path.endsWith('${Platform.pathSeparator}評価')
+        ? File(reportDir.path).parent.path
+        : path;
+    var named = EvaluationCase(
+      request: request,
+      caseDirectory: caseDirectory,
+      reportDirectory: reportDir.path,
+      alreadyExisted: true,
     );
+    setState(() {
+      _request = request;
+      _evaluationCase = named;
+    });
+    final reportName = await _renameSelectedTemplates(named);
+    if (!mounted || reportName == null) return true;
+    named = EvaluationCase(
+      request: request,
+      caseDirectory: named.caseDirectory,
+      reportDirectory: named.reportDirectory,
+      alreadyExisted: true,
+      reportName: reportName,
+    );
+    setState(() => _evaluationCase = named);
+    final appState = AppScope.stateOf(context);
+    appState.setPaper(_paper);
+    appState.setReportPreset(_preset);
+    appState.setEvaluationCase(named);
+    appState.reach(WorkflowStep.documents);
+    _showNotice(l10n.evalFolderExists, isError: false);
+    return true;
+  }
+
+  String _decodeRequestText(List<int> bytes) {
+    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      return String.fromCharCodes([
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          bytes[i] | (bytes[i + 1] << 8),
+      ]);
+    }
+    return String.fromCharCodes(bytes);
+  }
+
+  Future<void> _createFolderAt({String? rootPath}) async {
+    final request = _request;
+    if (request == null || _preparing) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _preparing = true;
+      _notice = l10n.evalCreatingFolder;
+      _noticeIsError = false;
+    });
+    try {
+      final defaults = AppSettings.instance.defaults;
+      final created = await createEvaluationCase(
+        request: request,
+        rootPath: rootPath ?? defaults.caseRootOrDefault,
+        masterFolder: defaults.masterFolderOrNull,
+      );
+      if (!mounted) return;
+      setState(() => _evaluationCase = created);
+      if (!created.alreadyExisted) {
+        await clearEditorWorkspace(created.reportDirectory);
+      }
+      final reportName = await _renameSelectedTemplates(created);
+      if (!mounted || reportName == null) return;
+      final named = EvaluationCase(
+        request: created.request,
+        caseDirectory: created.caseDirectory,
+        reportDirectory: created.reportDirectory,
+        alreadyExisted: created.alreadyExisted,
+        reportName: reportName,
+      );
+      setState(() => _evaluationCase = named);
+      final appState = AppScope.stateOf(context);
+      appState.setPaper(_paper);
+      appState.setReportPreset(_preset);
+      appState.setEvaluationCase(named);
+      appState.reach(WorkflowStep.documents);
+      _showNotice(
+        created.alreadyExisted ? l10n.evalFolderExists : l10n.evalFilesRenamed,
+        isError: false,
+      );
+    } on EvaluationFolderException catch (error) {
+      if (!mounted) return;
+      _showNotice(_folderError(l10n, error), isError: true);
+    } catch (error) {
+      if (!mounted) return;
+      _showNotice(error.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
-    final service = AppScope.serviceOf(context);
     final l10n = AppLocalizations.of(context);
     final busy = state.busy || _choosing || _preparing;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1040),
+        constraints: const BoxConstraints(maxWidth: 720),
         child: Padding(
           padding: const EdgeInsets.all(AppDims.gutter),
           child: Column(
@@ -221,54 +284,29 @@ class _StartScreenState extends State<StartScreen> {
               ),
               const SizedBox(height: 24),
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _NewProjectCard(
-                        paper: _paper,
-                        preset: _preset,
-                        busy: busy,
-                        request: _request,
-                        evaluationCase: _evaluationCase,
-                        onPaperChanged: (value) {
-                          setState(() => _paper = value);
-                          AppScope.stateOf(context).setPaper(value);
-                        },
-                        onPresetChanged: (value) {
-                          setState(() => _preset = value);
-                          AppScope.stateOf(context).setReportPreset(value);
-                        },
-                        onReadClipboard: _readClipboard,
-                        onCreateFolder: _createFolder,
-                        onNext: () {
-                          final appState = AppScope.stateOf(context);
-                          appState.setPaper(_paper);
-                          appState.setReportPreset(_preset);
-                          appState.setStep(WorkflowStep.documents);
-                        },
-                        onChooseFolder: () => _runOnce(() async {
-                          final path = await pickFolder();
-                          if (path == null || !mounted) return;
-                          await _createIn(path);
-                        }),
-                      ),
-                    ),
-                    const SizedBox(width: AppDims.gutter),
-                    Expanded(
-                      child: _OpenProjectCard(
-                        busy: busy,
-                        onOpen: () => _runOnce(() async {
-                          final file = await pickPreviewFile();
-                          if (file == null || !mounted) return;
-                          final target = file.toLowerCase().endsWith('.json')
-                              ? file
-                              : _asProjectJson(file);
-                          await service.openProject(target);
-                        }),
-                      ),
-                    ),
-                  ],
+                child: _NewProjectCard(
+                  paper: _paper,
+                  preset: _preset,
+                  busy: busy,
+                  request: _request,
+                  evaluationCase: _evaluationCase,
+                  onPaperChanged: (value) {
+                    setState(() => _paper = value);
+                    AppScope.stateOf(context).setPaper(value);
+                  },
+                  onPresetChanged: (value) {
+                    setState(() => _preset = value);
+                    AppScope.stateOf(context).setReportPreset(value);
+                  },
+                  onReadClipboard: _readClipboard,
+                  onCreateFolder: _createFolder,
+                  onNext: () {
+                    final appState = AppScope.stateOf(context);
+                    appState.setPaper(_paper);
+                    appState.setReportPreset(_preset);
+                    appState.setStep(WorkflowStep.documents);
+                  },
+                  onChooseFolder: () => _runOnce(_chooseOtherFolder),
                 ),
               ),
               if (_notice != null) ...[
@@ -284,41 +322,6 @@ class _StartScreenState extends State<StartScreen> {
         ),
       ),
     );
-  }
-
-  Future<String?> _askExistingProject(BuildContext context) {
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        final l10n = AppLocalizations.of(dialogContext);
-        return AlertDialog(
-          title: Text(l10n.existingProjectTitle),
-          content: Text(l10n.existingProjectBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            TextButton(
-              key: const Key('start-open-existing'),
-              onPressed: () => Navigator.of(dialogContext).pop('open'),
-              child: Text(l10n.openExisting),
-            ),
-            FilledButton(
-              key: const Key('start-replace-existing'),
-              onPressed: () => Navigator.of(dialogContext).pop('replace'),
-              child: Text(l10n.recreateProject),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  String _asProjectJson(String pptx) {
-    // PPTX を選んだときは隣の project.json を推定する。
-    final directory = File(pptx).parent.path;
-    return '$directory${Platform.pathSeparator}project.json';
   }
 }
 
@@ -581,52 +584,6 @@ class _LabeledValue extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Text('$label: $value', style: style),
-    );
-  }
-}
-
-class _OpenProjectCard extends StatelessWidget {
-  const _OpenProjectCard({required this.busy, required this.onOpen});
-
-  final bool busy;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.folder_open_outlined),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.openProjectTitle,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              l10n.openProjectBody,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              key: const Key('start-open'),
-              onPressed: busy ? null : onOpen,
-              icon: const Icon(Icons.file_open_outlined, size: 18),
-              label: Text(l10n.openProjectButton),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

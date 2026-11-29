@@ -4,6 +4,18 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 
+/// 部品図の参照元。online = SharePoint List、offline = ローカルフォルダ。
+const svgSourceOnline = 'online';
+const svgSourceOffline = 'offline';
+
+const defaultSvgListSite =
+    'https://viscotech-my.sharepoint.com/personal/ysugimoto_visco-tech_com';
+const defaultSvgListId = '9368fc65-4cf5-4bfd-9dbe-3519212e3209';
+
+const defaultDimColor = '#C000C0';
+const defaultAxisColor = '#0070C0';
+const defaultLightLabelColor = '#008000';
+
 /// 個人の環境で変わる既定値。空欄はアプリ内蔵の場所とテンプレートを使う。
 class ReportDefaults {
   const ReportDefaults({
@@ -12,6 +24,12 @@ class ReportDefaults {
     this.landscapePptx = '',
     this.portraitPptx = '',
     this.svgRoot = '',
+    this.svgSource = svgSourceOnline,
+    this.svgListSite = '',
+    this.svgListId = '',
+    this.dimColor = '',
+    this.axisColor = '',
+    this.lightLabelColor = '',
   });
 
   /// 案件フォルダを作る場所。空ならドキュメントの 01_評価。
@@ -26,8 +44,28 @@ class ReportDefaults {
   /// 評価レポート縦の PPTX。空なら同梱テンプレート。
   final String portraitPptx;
 
-  /// カメラレイアウトが読む部品図フォルダ（svg_cache）。空なら初回に選ぶ。
+  /// オフライン時の部品図フォルダ、またはオンライン同期のキャッシュ先。
   final String svgRoot;
+
+  /// [svgSourceOnline] / [svgSourceOffline]。
+  final String svgSource;
+
+  /// SharePoint サイト URL（空なら既定）。
+  final String svgListSite;
+
+  /// List の GUID（空なら既定の「テンプレート図形」）。
+  final String svgListId;
+
+  /// 寸法線の色 #RRGGBB（空なら既定の紫）。
+  final String dimColor;
+
+  /// 光軸・カメララベルの色。
+  final String axisColor;
+
+  /// 照明ラベルの色。
+  final String lightLabelColor;
+
+  bool get usesOnlineSvg => svgSource.trim() != svgSourceOffline;
 
   String get caseRootOrDefault {
     final value = caseRoot.trim();
@@ -37,13 +75,40 @@ class ReportDefaults {
 
   String? get masterFolderOrNull => _blankToNull(masterFolder);
 
-  /// 設定の部品図フォルダ。空なら環境変数 OPTICAL_LAYOUT_SVG_ROOT。どちらも無ければ null。
+  String get svgListSiteOrDefault {
+    return _blankToNull(svgListSite) ?? defaultSvgListSite;
+  }
+
+  String get svgListIdOrDefault {
+    return _blankToNull(svgListId) ?? defaultSvgListId;
+  }
+
+  String get dimColorOrDefault => _blankToNull(dimColor) ?? defaultDimColor;
+  String get axisColorOrDefault => _blankToNull(axisColor) ?? defaultAxisColor;
+  String get lightLabelColorOrDefault =>
+      _blankToNull(lightLabelColor) ?? defaultLightLabelColor;
+
+  /// オンライン時は同期キャッシュ、オフライン時は選んだフォルダ／環境変数。
   String? get svgRootOrNull {
+    if (usesOnlineSvg) {
+      final saved = _blankToNull(svgRoot);
+      if (saved != null) return saved;
+      return defaultOnlineSvgCache();
+    }
     final saved = _blankToNull(svgRoot);
     if (saved != null) return saved;
     final env = Platform.environment['OPTICAL_LAYOUT_SVG_ROOT']?.trim();
     if (env == null || env.isEmpty) return null;
     return env;
+  }
+
+  /// optical_layout.json の appearance に書く色。
+  Map<String, String> layoutAppearance() {
+    return {
+      'dim_color': dimColorOrDefault,
+      'axis_color': axisColorOrDefault,
+      'light_label_color': lightLabelColorOrDefault,
+    };
   }
 
   /// [paper] が landscape / portrait で、設定があるときだけパスを返す。
@@ -64,6 +129,12 @@ class ReportDefaults {
     String? landscapePptx,
     String? portraitPptx,
     String? svgRoot,
+    String? svgSource,
+    String? svgListSite,
+    String? svgListId,
+    String? dimColor,
+    String? axisColor,
+    String? lightLabelColor,
   }) {
     return ReportDefaults(
       caseRoot: caseRoot ?? this.caseRoot,
@@ -71,6 +142,12 @@ class ReportDefaults {
       landscapePptx: landscapePptx ?? this.landscapePptx,
       portraitPptx: portraitPptx ?? this.portraitPptx,
       svgRoot: svgRoot ?? this.svgRoot,
+      svgSource: svgSource ?? this.svgSource,
+      svgListSite: svgListSite ?? this.svgListSite,
+      svgListId: svgListId ?? this.svgListId,
+      dimColor: dimColor ?? this.dimColor,
+      axisColor: axisColor ?? this.axisColor,
+      lightLabelColor: lightLabelColor ?? this.lightLabelColor,
     );
   }
 
@@ -86,6 +163,12 @@ class ReportDefaults {
     put('landscapePptx', landscapePptx);
     put('portraitPptx', portraitPptx);
     put('svgRoot', svgRoot);
+    put('svgSource', svgSource);
+    put('svgListSite', svgListSite);
+    put('svgListId', svgListId);
+    put('dimColor', dimColor);
+    put('axisColor', axisColor);
+    put('lightLabelColor', lightLabelColor);
     return payload;
   }
 
@@ -96,14 +179,26 @@ class ReportDefaults {
       return value is String ? value.trim() : '';
     }
 
+    final source = read('svgSource');
     return ReportDefaults(
       caseRoot: read('caseRoot'),
       masterFolder: read('masterFolder'),
       landscapePptx: read('landscapePptx'),
       portraitPptx: read('portraitPptx'),
       svgRoot: read('svgRoot'),
+      svgSource: source.isEmpty ? svgSourceOnline : source,
+      svgListSite: read('svgListSite'),
+      svgListId: read('svgListId'),
+      dimColor: read('dimColor'),
+      axisColor: read('axisColor'),
+      lightLabelColor: read('lightLabelColor'),
     );
   }
+}
+
+/// オンライン List を落とした部品図の既定キャッシュ。
+String defaultOnlineSvgCache() {
+  return '${smartReportStorageRoot()}${Platform.pathSeparator}svg_cache';
 }
 
 String? _blankToNull(String value) {
@@ -144,6 +239,14 @@ class AppSettings extends ChangeNotifier {
       landscapePptx: value.landscapePptx.trim(),
       portraitPptx: value.portraitPptx.trim(),
       svgRoot: value.svgRoot.trim(),
+      svgSource: value.svgSource.trim().isEmpty
+          ? svgSourceOnline
+          : value.svgSource.trim(),
+      svgListSite: value.svgListSite.trim(),
+      svgListId: value.svgListId.trim(),
+      dimColor: value.dimColor.trim(),
+      axisColor: value.axisColor.trim(),
+      lightLabelColor: value.lightLabelColor.trim(),
     );
     notifyListeners();
     try {

@@ -21,6 +21,7 @@ from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, fin
                           write_scene)
 from .scene import Scene, build_scene
 from .spec_reader import read_layout_spec
+from .theme import LayoutTheme
 
 SVG_ROOT_ENV = "OPTICAL_LAYOUT_SVG_ROOT"
 DEFAULT_PORTRAIT = (540.0, 720.0, (7.0, 76.0, 525.0, 528.0))
@@ -72,6 +73,7 @@ def layout_to_dict(layouts: dict[str, StageLayout]) -> dict:
             } for c in lay.cameras],
             "lights": [{
                 "id": l.id, "ok": l.ok, "message": l.message, "base": l.base, "distance_mm": _r(l.distance),
+                "lwd_mm": _r(l.distance), "lwd_source": l.distance_source,
                 "angle_deg": _r(l.angle), "face": [_r(v) for v in l.face], "focus": [_r(v) for v in l.focus],
                 "flags": l.flags,
             } for l in lay.lights],
@@ -152,7 +154,8 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         used.add(slide.slide_id)
         area, obst, arr = _region(slide, sw, sh, stage.area_pt)
         scene = build_scene(lib, lay, area, sw, sh, stage.views, spec.scale, spec.show_settings, obstacles=obst,
-                            arrangement=arr)
+                            arrangement=arr, show_lwd=spec.show_lwd, show_wd=spec.show_wd,
+                            theme=LayoutTheme.from_dict(spec.appearance))
         write_scene(prs, slide, scene, svgs)
         sl_index = next(i for i, s in enumerate(prs.slides) if s.slide_id == slide.slide_id)
         results.append(FilledSlide(st_name, slide_c_name(slide) or "", sl_index + 1, scene.scale, area, created,
@@ -191,8 +194,9 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
             area, obst, arr = _region(target, sw, sh, None)
     if st.area_pt:
         area, obst, arr = _region(None, sw, sh, st.area_pt)
+    theme = LayoutTheme.from_dict(spec.appearance)
     return build_scene(lib, lay, area, sw, sh, st.views, spec.scale, spec.show_settings, obstacles=obst,
-                       arrangement=arr)
+                       arrangement=arr, show_lwd=spec.show_lwd, show_wd=spec.show_wd, theme=theme)
 
 
 def _region(slide, sw: float, sh: float, area_pt):
@@ -203,11 +207,38 @@ def _region(slide, sw: float, sh: float, area_pt):
     return layout_region(slide, sw, sh)
 
 
+def _preview_spec_one_stage(spec: LayoutSpec, stage: str) -> LayoutSpec:
+    """プレビュー用に 1 ステージだけ残した仕様(配置の書き込みを軽くする)。"""
+    st = spec.stage(stage)
+    cameras = [c for c in spec.cameras if c.stage == stage]
+    lights = [light for light in spec.lights if light.stage == stage]
+    return LayoutSpec(
+        stages=[st],
+        cameras=cameras,
+        lights=lights,
+        svg_root=spec.svg_root,
+        work_width_mm=spec.work_width_mm,
+        scale=spec.scale,
+        show_settings=spec.show_settings,
+        show_lwd=spec.show_lwd,
+        show_wd=spec.show_wd,
+        appearance=spec.appearance,
+        schema_version=spec.schema_version,
+    )
+
+
 def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = None,
                    template_pptx: str | Path | None = None, svg_root: str | Path | None = None,
-                   px_per_pt: float = 2.0) -> dict:
-    """プレビュー: 確定配置の dict を返し、out_png があれば PNG も書く。"""
+                   px_per_pt: float = 2.0, *, fast: bool = True) -> dict:
+    """プレビュー: 確定配置の dict を返し、out_png があれば PNG も書く。
+
+    fast=True(既定): キャッシュしたスライド chrome にシーンを重ねる(LWD/ST 切替向け)。
+    fast=False: 一時 PPTX を PowerPoint で書き出す(実見た目確認用。数秒かかる)。
+    """
+    import tempfile
+
     from .preview import render_scene_png
+    from .slide_chrome import render_filled_slide_preview, template_background
 
     scene = stage_scene(spec, stage, template_pptx, svg_root)
     lay = build_layout(spec, svg_root)
@@ -220,8 +251,39 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
     data["labels"] = [{"name": t.name, "text": t.text, "x": round(t.x, 2), "y": round(t.y, 2), "w": round(t.w, 2),
                        "h": round(t.h, 2)} for t in scene.labels()]
     if out_png:
-        render_scene_png(scene, out_png, px_per_pt)
+        out_png = Path(out_png)
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        W = round(scene.slide_w * px_per_pt)
+        H = round(scene.slide_h * px_per_pt)
+        if not fast and template_pptx and Path(template_pptx).is_file():
+            exported = False
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    filled = Path(tmp) / "preview.pptx"
+                    one = _preview_spec_one_stage(spec, stage)
+                    results = fill_layout_slides(template_pptx, one, filled, svg_root=svg_root)
+                    if results:
+                        exported = render_filled_slide_preview(
+                            filled, results[0].slide_index, out_png, W, H
+                        )
+            except Exception:
+                exported = False
+            if exported:
+                data["png"] = str(out_png)
+                data["has_slide_chrome"] = True
+                data["preview_mode"] = "powerpoint"
+                return data
+        background = None
+        if template_pptx:
+            st = spec.stage(stage)
+            background = template_background(
+                template_pptx, st.slide_name, scene.slide_w, scene.slide_h, px_per_pt,
+                allow_powerpoint=False,
+            )
+        render_scene_png(scene, out_png, px_per_pt, background=background)
         data["png"] = str(out_png)
+        data["has_slide_chrome"] = background is not None
+        data["preview_mode"] = "composite"
     return data
 
 

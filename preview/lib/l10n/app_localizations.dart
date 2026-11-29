@@ -173,7 +173,7 @@ abstract class AppLocalizations {
   /// No description provided for @stepMaster.
   ///
   /// In ja, this message translates to:
-  /// **'撮像'**
+  /// **'結果レイアウト'**
   String get stepMaster;
 
   /// No description provided for @stepExpand.
@@ -2324,6 +2324,36 @@ abstract class AppLocalizations {
   /// **'別のフォルダを選ぶ'**
   String get evalChooseOtherFolder;
 
+  /// No description provided for @evalChooseFolderNeedRequest.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に依頼書を読み込むか、評価依頼書.txt のある案件フォルダを選んでください。'**
+  String get evalChooseFolderNeedRequest;
+
+  /// No description provided for @documentsEditEquipment.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストを編集'**
+  String get documentsEditEquipment;
+
+  /// No description provided for @documentsOpenFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを開く'**
+  String get documentsOpenFolder;
+
+  /// No description provided for @documentsOpenFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルまたはフォルダを開けませんでした'**
+  String get documentsOpenFailed;
+
+  /// No description provided for @coverPreviewTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙プレビュー'**
+  String get coverPreviewTitle;
+
   /// No description provided for @evalDestination.
   ///
   /// In ja, this message translates to:
@@ -2429,8 +2459,116 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgRootHint.
   ///
   /// In ja, this message translates to:
-  /// **'カメラレイアウトが読む部品図です。空欄のときは、初めて使うときにフォルダを選びます。'**
+  /// **'オフライン時に使う部品図フォルダです。空欄のときは、初めて使うときにフォルダを選びます。'**
   String get settingsSvgRootHint;
+
+  /// No description provided for @settingsSvgSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'部品図の参照元'**
+  String get settingsSvgSource;
+
+  /// No description provided for @settingsSvgOnline.
+  ///
+  /// In ja, this message translates to:
+  /// **'オンライン List'**
+  String get settingsSvgOnline;
+
+  /// No description provided for @settingsSvgOffline.
+  ///
+  /// In ja, this message translates to:
+  /// **'オフライン フォルダ'**
+  String get settingsSvgOffline;
+
+  /// No description provided for @settingsSvgListHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'基本は SharePoint の「テンプレート図形」List がマスターです。同期するとローカルにキャッシュします。'**
+  String get settingsSvgListHint;
+
+  /// No description provided for @settingsSvgListSite.
+  ///
+  /// In ja, this message translates to:
+  /// **'List のサイト URL'**
+  String get settingsSvgListSite;
+
+  /// No description provided for @settingsSvgListId.
+  ///
+  /// In ja, this message translates to:
+  /// **'List ID（GUID）'**
+  String get settingsSvgListId;
+
+  /// No description provided for @settingsSvgCache.
+  ///
+  /// In ja, this message translates to:
+  /// **'同期キャッシュ先'**
+  String get settingsSvgCache;
+
+  /// No description provided for @settingsSvgCacheHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄ならアプリの svg_cache フォルダに保存します。'**
+  String get settingsSvgCacheHint;
+
+  /// No description provided for @settingsSvgSync.
+  ///
+  /// In ja, this message translates to:
+  /// **'List から同期'**
+  String get settingsSvgSync;
+
+  /// No description provided for @settingsSvgSyncing.
+  ///
+  /// In ja, this message translates to:
+  /// **'同期しています…'**
+  String get settingsSvgSyncing;
+
+  /// No description provided for @settingsSvgSyncDone.
+  ///
+  /// In ja, this message translates to:
+  /// **'同期が完了しました'**
+  String get settingsSvgSyncDone;
+
+  /// No description provided for @settingsSvgSyncFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'List の同期に失敗しました'**
+  String get settingsSvgSyncFailed;
+
+  /// No description provided for @settingsLayoutColors.
+  ///
+  /// In ja, this message translates to:
+  /// **'レイアウトの色'**
+  String get settingsLayoutColors;
+
+  /// No description provided for @settingsLayoutColorsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'#RRGGBB で指定します。空欄は既定色です。'**
+  String get settingsLayoutColorsHint;
+
+  /// No description provided for @settingsDimColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'寸法線'**
+  String get settingsDimColor;
+
+  /// No description provided for @settingsAxisColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'光軸・カメララベル'**
+  String get settingsAxisColor;
+
+  /// No description provided for @settingsLightLabelColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'照明ラベル'**
+  String get settingsLightLabelColor;
+
+  /// No description provided for @settingsColorInvalid.
+  ///
+  /// In ja, this message translates to:
+  /// **'色は #RRGGBB の形式で入力してください'**
+  String get settingsColorInvalid;
 
   /// No description provided for @pptxFileFilter.
   ///
@@ -2491,6 +2629,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'平面図（上から）'**
   String get layoutViewTop;
+
+  /// No description provided for @layoutShowLwd.
+  ///
+  /// In ja, this message translates to:
+  /// **'LWD を表示'**
+  String get layoutShowLwd;
+
+  /// No description provided for @layoutShowWd.
+  ///
+  /// In ja, this message translates to:
+  /// **'WD を表示'**
+  String get layoutShowWd;
 
   /// No description provided for @layoutWorkWidth.
   ///
@@ -2570,29 +2720,23 @@ abstract class AppLocalizations {
   /// **'種類'**
   String get layoutKind;
 
-  /// No description provided for @layoutDistance.
+  /// No description provided for @layoutLwd.
   ///
   /// In ja, this message translates to:
-  /// **'距離 mm'**
-  String get layoutDistance;
+  /// **'LWD mm'**
+  String get layoutLwd;
 
-  /// No description provided for @layoutKindCoaxial.
+  /// No description provided for @layoutKindFront.
   ///
   /// In ja, this message translates to:
-  /// **'同軸'**
-  String get layoutKindCoaxial;
+  /// **'フロント'**
+  String get layoutKindFront;
 
   /// No description provided for @layoutKindBacklight.
   ///
   /// In ja, this message translates to:
-  /// **'面照明'**
+  /// **'バックライト'**
   String get layoutKindBacklight;
-
-  /// No description provided for @layoutKindOther.
-  ///
-  /// In ja, this message translates to:
-  /// **'その他'**
-  String get layoutKindOther;
 
   /// No description provided for @layoutReset.
   ///

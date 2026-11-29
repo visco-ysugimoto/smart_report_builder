@@ -1038,7 +1038,7 @@ def open_pptx_preview(pptx_path: Path, directory: Path) -> Path:
     template_copy = directory / "template.pptx"
     shutil.copyfile(source, template_copy)
     chrome = directory / "chrome.png"
-    render_chrome(spec, chrome)
+    render_chrome(spec, chrome, template_pptx=template_copy)
     design = project.design_master
     design.slide_width_pt = spec.slide_width_pt
     design.slide_height_pt = spec.slide_height_pt

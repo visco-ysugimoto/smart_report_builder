@@ -338,6 +338,7 @@ def _add_box(shapes, b: Box):
     shp.line.color.rgb = _rgb(b.line)
     shp.line.width = Pt(0.5)
     shp.shadow.inherit = False
+    _no_effects(shp)
     if shp.has_text_frame:
         shp.text_frame.text = ""
     shp.name = b.name
@@ -358,15 +359,34 @@ def _add_line(shapes, ln: Line):
     c.line.width = Pt(ln.width)
     if ln.dash:
         c.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    lnel = c._element.spPr.find(qn("a:ln"))
     if ln.arrows:
-        lnel = c._element.spPr.find(qn("a:ln"))
         for tag in ("a:headEnd", "a:tailEnd"):
             e = etree.SubElement(lnel, qn(tag))
             e.set("type", "triangle")
             e.set("w", "sm")
             e.set("len", "sm")
+    _no_effects(c)
     c.name = ln.name
     return c
+
+
+def _no_effects(shape) -> None:
+    """テーマの効果(影など)を使わない: 空の a:effectLst を置き、p:style の effectRef を 0 にする。
+    python-pptx のコネクタは p:style に effectRef idx="1" を持ち、テーマによっては影が付くため。"""
+    spPr = shape._element.spPr
+    if spPr.find(qn("a:effectLst")) is None:
+        eff = etree.Element(qn("a:effectLst"))
+        ln = spPr.find(qn("a:ln"))
+        if ln is not None:
+            ln.addnext(eff)
+        else:
+            spPr.append(eff)
+    style = shape._element.find(qn("p:style"))
+    if style is not None:
+        ref = style.find(qn("a:effectRef"))
+        if ref is not None:
+            ref.set("idx", "0")
 
 
 def _add_text(shapes, t: Text):

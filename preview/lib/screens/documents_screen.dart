@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:smart_report_preview/roi_persist.dart'
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
+import 'package:smart_report_preview/widgets/cover_form_panel.dart';
 
 /// 表紙・評価結果と、機器リスト・カメラ視野を評価レポートへ書く。
 class DocumentsScreen extends StatefulWidget {
@@ -22,20 +24,24 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   bool _writing = false;
   String? _notice;
   bool _noticeIsError = false;
+  CoverFormValues? _coverValues;
+  String? _formError;
 
   Future<void> _writeAndContinue() async {
     final state = AppScope.stateOf(context);
     final evaluation = state.evaluationCase;
-    if (evaluation == null || _writing) return;
+    final values = _coverValues;
+    if (evaluation == null || values == null || _writing) return;
+    if (values.account.isEmpty ||
+        values.contact.isEmpty ||
+        values.project.isEmpty) {
+      setState(() => _formError = AppLocalizations.of(context).coverRequired);
+      return;
+    }
+    setState(() => _formError = null);
     final l10n = AppLocalizations.of(context);
     final reportName = await _rename(evaluation, state.paper);
     if (reportName == null || !mounted) return;
-    final values = await showCoverFormDialog(
-      context,
-      request: evaluation.request,
-      reportName: reportName,
-    );
-    if (values == null || !mounted) return;
     setState(() {
       _writing = true;
       _notice = l10n.coverWriting;
@@ -58,9 +64,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       );
       state.reach(WorkflowStep.camera);
       state.setStep(WorkflowStep.camera);
+      setState(() {
+        _notice = l10n.coverWritten;
+        _noticeIsError = false;
+      });
     } catch (error) {
       if (!mounted) return;
-      final message = error is FormatException ? error.message : error.toString();
+      final message = error is FormatException
+          ? error.message
+          : error.toString();
       setState(() {
         _notice = message;
         _noticeIsError = true;
@@ -80,7 +92,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       return null;
     }
     final reportName =
-        evaluation.reportName ?? evaluation.request.reportNameFor(DateTime.now());
+        evaluation.reportName ??
+        evaluation.request.reportNameFor(DateTime.now());
     try {
       await renameEvaluationReportFiles(
         reportDirectory: evaluation.reportDirectory,
@@ -130,7 +143,10 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
-  Future<void> _writeEquipment(EvaluationCase evaluation, String reportName) async {
+  Future<void> _writeEquipment(
+    EvaluationCase evaluation,
+    String reportName,
+  ) async {
     final l10n = AppLocalizations.of(context);
     final xlsm = await findEquipmentXlsm(
       reportDirectory: evaluation.reportDirectory,
@@ -155,6 +171,54 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
+  Future<void> _openEquipmentList(EvaluationCase evaluation) async {
+    final l10n = AppLocalizations.of(context);
+    final reportName =
+        evaluation.reportName ??
+        evaluation.request.reportNameFor(DateTime.now());
+    final xlsm = await findEquipmentXlsm(
+      reportDirectory: evaluation.reportDirectory,
+      reportName: reportName,
+    );
+    if (!mounted) return;
+    if (xlsm == null) {
+      setState(() {
+        _notice = l10n.equipmentXlsmMissing;
+        _noticeIsError = true;
+      });
+      return;
+    }
+    await _openPath(xlsm);
+  }
+
+  Future<void> _openCaseFolder(EvaluationCase evaluation) async {
+    await _openPath(evaluation.reportDirectory);
+  }
+
+  Future<void> _openPath(String path) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      if (Platform.isWindows) {
+        await Process.start('cmd', [
+          '/c',
+          'start',
+          '',
+          path,
+        ], runInShell: false);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [path]);
+      } else {
+        await Process.start('xdg-open', [path]);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _notice = '${l10n.documentsOpenFailed}\n$error';
+        _noticeIsError = true;
+      });
+    }
+  }
+
   String _folderError(AppLocalizations l10n, EvaluationFolderException error) {
     switch (error.failure) {
       case EvaluationFolderFailure.rootMissing:
@@ -176,52 +240,97 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final l10n = AppLocalizations.of(context);
     final evaluation = state.evaluationCase;
     final busy = state.busy || _writing;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.documentsTitle,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+    final reportName = evaluation == null
+        ? null
+        : (evaluation.reportName ??
+              evaluation.request.reportNameFor(DateTime.now()));
+    final caseKey = evaluation == null
+        ? null
+        : '${evaluation.reportDirectory}|$reportName';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.documentsTitle,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(l10n.documentsBody),
+          const SizedBox(height: 12),
+          if (evaluation == null || reportName == null)
+            Expanded(child: Center(child: Text(l10n.documentsMissing)))
+          else ...[
+            Text('${l10n.evalReportName}: $reportName'),
+            const SizedBox(height: 2),
+            Text(
+              '${l10n.evalDestination}: ${evaluation.reportDirectory}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: CoverFormPanel(
+                key: ValueKey(caseKey),
+                request: evaluation.request,
+                reportName: reportName,
+                onChanged: (values) => _coverValues = values,
               ),
+            ),
+            if (_formError != null) ...[
               const SizedBox(height: 8),
-              Text(l10n.documentsBody),
-              const SizedBox(height: 20),
-              if (evaluation == null)
-                Text(l10n.documentsMissing)
-              else ...[
-                Text('${l10n.evalReportName}: ${evaluation.reportName ?? evaluation.request.reportNameFor(DateTime.now())}'),
-                const SizedBox(height: 4),
-                Text('${l10n.evalDestination}: ${evaluation.reportDirectory}'),
-                const SizedBox(height: 20),
+              Text(
+                _formError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('documents-edit-equipment'),
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_openEquipmentList(evaluation)),
+                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                  label: Text(l10n.documentsEditEquipment),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('documents-open-folder'),
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_openCaseFolder(evaluation)),
+                  icon: const Icon(Icons.folder_open, size: 18),
+                  label: Text(l10n.documentsOpenFolder),
+                ),
                 FilledButton.icon(
                   key: const Key('documents-next'),
-                  onPressed: busy ? null : _writeAndContinue,
+                  onPressed: busy ? null : () => unawaited(_writeAndContinue()),
                   icon: const Icon(Icons.arrow_forward, size: 18),
                   label: Text(_writing ? l10n.coverWriting : l10n.stepNext),
                 ),
               ],
-              if (_notice != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  _notice!,
-                  key: const Key('documents-notice'),
-                  style: TextStyle(
-                    color: _noticeIsError
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          ],
+          if (_notice != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _notice!,
+              key: const Key('documents-notice'),
+              style: TextStyle(
+                color: _noticeIsError
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

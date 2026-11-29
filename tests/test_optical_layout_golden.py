@@ -66,7 +66,7 @@ def test_light_defaults_reproduce_vba(lib):
     """距離・角度を空欄(自動)にしても、VBA 版の表読み込みと同じ値・同じ位置になる。"""
     g = load_golden(next(p for p in golden_files() if p.stem == "q5_v"))
     data = copy.deepcopy(g["spec"])
-    kinds = {"IFVA-50WHV": "coaxial", "IFVA-70WHV": "coaxial", "IPQC-78WHV": "backlight"}
+    kinds = {"IFVA-50WHV": "front", "IFVA-70WHV": "front", "IPQC-78WHV": "backlight"}
     for light in data["lights"]:
         light["kind"] = kinds[light["model"]]
         light["distance_mm"] = None

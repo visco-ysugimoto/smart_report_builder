@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
-import 'package:smart_report_preview/roi_persist.dart' show pickFolder, pickPptxFile;
+import 'package:smart_report_preview/roi_persist.dart'
+    show pickFolder, pickPptxFile, pythonExecutableNearLayout, reportSession;
 
-/// 案件フォルダの作成先と、縦横テンプレートの既定を変える。
+/// 案件フォルダの作成先と、縦横テンプレート・部品図・色の既定を変える。
 Future<void> showReportSettingsDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
@@ -37,7 +38,27 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _svgRoot = TextEditingController(
     text: AppSettings.instance.defaults.svgRoot,
   );
+  late final TextEditingController _svgListSite = TextEditingController(
+    text: AppSettings.instance.defaults.svgListSite,
+  );
+  late final TextEditingController _svgListId = TextEditingController(
+    text: AppSettings.instance.defaults.svgListId,
+  );
+  late final TextEditingController _dimColor = TextEditingController(
+    text: AppSettings.instance.defaults.dimColorOrDefault,
+  );
+  late final TextEditingController _axisColor = TextEditingController(
+    text: AppSettings.instance.defaults.axisColorOrDefault,
+  );
+  late final TextEditingController _lightLabelColor = TextEditingController(
+    text: AppSettings.instance.defaults.lightLabelColorOrDefault,
+  );
+  late String _svgSource = AppSettings.instance.defaults.usesOnlineSvg
+      ? svgSourceOnline
+      : svgSourceOffline;
   String? _error;
+  String? _syncNote;
+  bool _syncing = false;
 
   @override
   void dispose() {
@@ -46,16 +67,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _landscape.dispose();
     _portrait.dispose();
     _svgRoot.dispose();
+    _svgListSite.dispose();
+    _svgListId.dispose();
+    _dimColor.dispose();
+    _axisColor.dispose();
+    _lightLabelColor.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final online = _svgSource == svgSourceOnline;
     return AlertDialog(
       title: Text(l10n.settingsTitle),
       content: SizedBox(
-        width: 560,
+        width: 600,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,13 +117,74 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 onBrowse: () => _browsePptx(_portrait),
                 onReset: () => _portrait.clear(),
               ),
-              _PathField(
-                label: l10n.settingsSvgRoot,
-                hint: l10n.settingsSvgRootHint,
-                controller: _svgRoot,
-                onBrowse: () => _browseFolder(_svgRoot),
-                onReset: () => _svgRoot.clear(),
+              Text(l10n.settingsSvgSource, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(
+                    value: svgSourceOnline,
+                    label: Text(l10n.settingsSvgOnline),
+                  ),
+                  ButtonSegment(
+                    value: svgSourceOffline,
+                    label: Text(l10n.settingsSvgOffline),
+                  ),
+                ],
+                selected: {_svgSource},
+                onSelectionChanged: (next) {
+                  if (next.isEmpty) return;
+                  setState(() => _svgSource = next.first);
+                },
               ),
+              const SizedBox(height: 12),
+              if (online) ...[
+                Text(l10n.settingsSvgListHint, style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                _TextField(
+                  label: l10n.settingsSvgListSite,
+                  hint: defaultSvgListSite,
+                  controller: _svgListSite,
+                ),
+                _TextField(
+                  label: l10n.settingsSvgListId,
+                  hint: defaultSvgListId,
+                  controller: _svgListId,
+                ),
+                _PathField(
+                  label: l10n.settingsSvgCache,
+                  hint: '${l10n.settingsSvgCacheHint}\n${defaultOnlineSvgCache()}',
+                  controller: _svgRoot,
+                  onBrowse: () => _browseFolder(_svgRoot),
+                  onReset: () => _svgRoot.clear(),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.tonal(
+                    key: const Key('settings-sync-list'),
+                    onPressed: _syncing ? null : () => _syncList(),
+                    child: Text(_syncing ? l10n.settingsSvgSyncing : l10n.settingsSvgSync),
+                  ),
+                ),
+                if (_syncNote != null) ...[
+                  const SizedBox(height: 6),
+                  Text(_syncNote!, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ] else
+                _PathField(
+                  label: l10n.settingsSvgRoot,
+                  hint: l10n.settingsSvgRootHint,
+                  controller: _svgRoot,
+                  onBrowse: () => _browseFolder(_svgRoot),
+                  onReset: () => _svgRoot.clear(),
+                ),
+              const SizedBox(height: 8),
+              Text(l10n.settingsLayoutColors, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(l10n.settingsLayoutColorsHint, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              _ColorField(label: l10n.settingsDimColor, controller: _dimColor),
+              _ColorField(label: l10n.settingsAxisColor, controller: _axisColor),
+              _ColorField(label: l10n.settingsLightLabelColor, controller: _lightLabelColor),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -147,6 +235,68 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return null;
   }
 
+  String _resolvedSvgRoot() {
+    final text = _svgRoot.text.trim();
+    if (text.isNotEmpty) return text;
+    if (_svgSource == svgSourceOnline) return defaultOnlineSvgCache();
+    return '';
+  }
+
+  Future<void> _syncList() async {
+    final l10n = AppLocalizations.of(context);
+    final out = _resolvedSvgRoot();
+    if (out.isEmpty) {
+      setState(() => _error = l10n.settingsPathMissing);
+      return;
+    }
+    setState(() {
+      _syncing = true;
+      _error = null;
+      _syncNote = null;
+    });
+    try {
+      await Directory(out).create(recursive: true);
+      final python = pythonExecutableNearLayout(
+            '${Directory.current.path}${Platform.pathSeparator}layout.json',
+          ) ??
+          'python';
+      final site = _svgListSite.text.trim().isEmpty
+          ? defaultSvgListSite
+          : _svgListSite.text.trim();
+      final listId = _svgListId.text.trim().isEmpty
+          ? defaultSvgListId
+          : _svgListId.text.trim();
+      final result = await reportSession.run(python, [
+        'sync-svg-list',
+        '--out',
+        out,
+        '--site',
+        site,
+        '--list-id',
+        listId,
+      ]);
+      if (!mounted) return;
+      final note = result.stdout.toString().trim().isNotEmpty
+          ? result.stdout.toString().trim().split('\n').last
+          : result.stderr.toString().trim();
+      setState(() {
+        _syncing = false;
+        if (result.exitCode != 0) {
+          _error = note.isEmpty ? l10n.settingsSvgSyncFailed : note;
+        } else {
+          _syncNote = note.isEmpty ? l10n.settingsSvgSyncDone : note;
+          if (_svgRoot.text.trim().isEmpty) _svgRoot.text = out;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        _error = error.toString();
+      });
+    }
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     final caseRoot = _caseRoot.text.trim();
@@ -170,9 +320,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       setState(() => _error = l10n.settingsFileMissing);
       return;
     }
-    if (svgRoot.isNotEmpty && !Directory(svgRoot).existsSync()) {
+    if (_svgSource == svgSourceOffline &&
+        svgRoot.isNotEmpty &&
+        !Directory(svgRoot).existsSync()) {
       setState(() => _error = l10n.settingsPathMissing);
       return;
+    }
+    for (final color in [_dimColor.text, _axisColor.text, _lightLabelColor.text]) {
+      if (!_looksLikeHex(color)) {
+        setState(() => _error = l10n.settingsColorInvalid);
+        return;
+      }
     }
     await AppSettings.instance.save(
       ReportDefaults(
@@ -181,10 +339,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         landscapePptx: landscape,
         portraitPptx: portrait,
         svgRoot: svgRoot,
+        svgSource: _svgSource,
+        svgListSite: _svgListSite.text.trim(),
+        svgListId: _svgListId.text.trim(),
+        dimColor: _dimColor.text.trim(),
+        axisColor: _axisColor.text.trim(),
+        lightLabelColor: _lightLabelColor.text.trim(),
       ),
     );
     if (!mounted) return;
     Navigator.of(context).pop();
+  }
+
+  bool _looksLikeHex(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return true;
+    return RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(text);
   }
 }
 
@@ -237,6 +407,89 @@ class _PathField extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(onPressed: onReset, child: Text(l10n.settingsUseDefault)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextField extends StatelessWidget {
+  const _TextField({
+    required this.label,
+    required this.hint,
+    required this.controller,
+  });
+
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 6),
+          TextField(
+            controller: controller,
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              hintText: hint,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ColorField extends StatelessWidget {
+  const _ColorField({required this.label, required this.controller});
+
+  final String label;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    Color? swatch;
+    final text = controller.text.trim();
+    if (RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(text)) {
+      swatch = Color(int.parse('FF${text.substring(1)}', radix: 16));
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          if (swatch != null) ...[
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: swatch,
+                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          SizedBox(
+            width: 160,
+            child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+          ),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+                hintText: '#RRGGBB',
+              ),
+            ),
           ),
         ],
       ),

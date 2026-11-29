@@ -45,7 +45,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stepCamera => 'Cameras';
 
   @override
-  String get stepMaster => 'Imaging';
+  String get stepMaster => 'Result layout';
 
   @override
   String get stepExpand => 'Expand';
@@ -1230,6 +1230,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get evalChooseOtherFolder => 'Choose another folder';
 
   @override
+  String get evalChooseFolderNeedRequest =>
+      'Read the request first, or choose a case folder that contains 評価依頼書.txt.';
+
+  @override
+  String get documentsEditEquipment => 'Edit equipment list';
+
+  @override
+  String get documentsOpenFolder => 'Open folder';
+
+  @override
+  String get documentsOpenFailed => 'Could not open the file or folder';
+
+  @override
+  String get coverPreviewTitle => 'Cover preview';
+
+  @override
   String get evalDestination => 'Destination';
 
   @override
@@ -1285,7 +1301,64 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSvgRootHint =>
-      'Drawings read by the camera layout. When empty, you choose the folder the first time.';
+      'Local part drawings for offline mode. When empty, you choose the folder the first time.';
+
+  @override
+  String get settingsSvgSource => 'Part drawing source';
+
+  @override
+  String get settingsSvgOnline => 'Online List';
+
+  @override
+  String get settingsSvgOffline => 'Offline folder';
+
+  @override
+  String get settingsSvgListHint =>
+      'The SharePoint Template Shapes List is the master. Sync downloads it to a local cache.';
+
+  @override
+  String get settingsSvgListSite => 'List site URL';
+
+  @override
+  String get settingsSvgListId => 'List ID (GUID)';
+
+  @override
+  String get settingsSvgCache => 'Sync cache folder';
+
+  @override
+  String get settingsSvgCacheHint =>
+      'If empty, files go under the app svg_cache folder.';
+
+  @override
+  String get settingsSvgSync => 'Sync from List';
+
+  @override
+  String get settingsSvgSyncing => 'Syncing…';
+
+  @override
+  String get settingsSvgSyncDone => 'Sync finished';
+
+  @override
+  String get settingsSvgSyncFailed => 'Could not sync from the List';
+
+  @override
+  String get settingsLayoutColors => 'Layout colors';
+
+  @override
+  String get settingsLayoutColorsHint =>
+      'Use #RRGGBB. Empty means the default color.';
+
+  @override
+  String get settingsDimColor => 'Dimension lines';
+
+  @override
+  String get settingsAxisColor => 'Axis / camera labels';
+
+  @override
+  String get settingsLightLabelColor => 'Light labels';
+
+  @override
+  String get settingsColorInvalid => 'Colors must look like #RRGGBB';
 
   @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
@@ -1316,6 +1389,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutViewTop => 'Top view';
+
+  @override
+  String get layoutShowLwd => 'Show LWD';
+
+  @override
+  String get layoutShowWd => 'Show WD';
 
   @override
   String get layoutWorkWidth => 'Work width mm';
@@ -1357,16 +1436,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutKind => 'Kind';
 
   @override
-  String get layoutDistance => 'Distance mm';
+  String get layoutLwd => 'LWD mm';
 
   @override
-  String get layoutKindCoaxial => 'Coaxial';
+  String get layoutKindFront => 'Front';
 
   @override
   String get layoutKindBacklight => 'Backlight';
-
-  @override
-  String get layoutKindOther => 'Other';
 
   @override
   String get layoutReset => 'Restore defaults';

@@ -45,7 +45,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stepCamera => 'カメラ';
 
   @override
-  String get stepMaster => '撮像';
+  String get stepMaster => '結果レイアウト';
 
   @override
   String get stepExpand => '展開';
@@ -1208,6 +1208,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get evalChooseOtherFolder => '別のフォルダを選ぶ';
 
   @override
+  String get evalChooseFolderNeedRequest =>
+      '先に依頼書を読み込むか、評価依頼書.txt のある案件フォルダを選んでください。';
+
+  @override
+  String get documentsEditEquipment => '機器リストを編集';
+
+  @override
+  String get documentsOpenFolder => 'フォルダを開く';
+
+  @override
+  String get documentsOpenFailed => 'ファイルまたはフォルダを開けませんでした';
+
+  @override
+  String get coverPreviewTitle => '表紙プレビュー';
+
+  @override
   String get evalDestination => '保存先';
 
   @override
@@ -1261,7 +1277,62 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get settingsSvgRootHint =>
-      'カメラレイアウトが読む部品図です。空欄のときは、初めて使うときにフォルダを選びます。';
+      'オフライン時に使う部品図フォルダです。空欄のときは、初めて使うときにフォルダを選びます。';
+
+  @override
+  String get settingsSvgSource => '部品図の参照元';
+
+  @override
+  String get settingsSvgOnline => 'オンライン List';
+
+  @override
+  String get settingsSvgOffline => 'オフライン フォルダ';
+
+  @override
+  String get settingsSvgListHint =>
+      '基本は SharePoint の「テンプレート図形」List がマスターです。同期するとローカルにキャッシュします。';
+
+  @override
+  String get settingsSvgListSite => 'List のサイト URL';
+
+  @override
+  String get settingsSvgListId => 'List ID（GUID）';
+
+  @override
+  String get settingsSvgCache => '同期キャッシュ先';
+
+  @override
+  String get settingsSvgCacheHint => '空欄ならアプリの svg_cache フォルダに保存します。';
+
+  @override
+  String get settingsSvgSync => 'List から同期';
+
+  @override
+  String get settingsSvgSyncing => '同期しています…';
+
+  @override
+  String get settingsSvgSyncDone => '同期が完了しました';
+
+  @override
+  String get settingsSvgSyncFailed => 'List の同期に失敗しました';
+
+  @override
+  String get settingsLayoutColors => 'レイアウトの色';
+
+  @override
+  String get settingsLayoutColorsHint => '#RRGGBB で指定します。空欄は既定色です。';
+
+  @override
+  String get settingsDimColor => '寸法線';
+
+  @override
+  String get settingsAxisColor => '光軸・カメララベル';
+
+  @override
+  String get settingsLightLabelColor => '照明ラベル';
+
+  @override
+  String get settingsColorInvalid => '色は #RRGGBB の形式で入力してください';
 
   @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
@@ -1292,6 +1363,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get layoutViewTop => '平面図（上から）';
+
+  @override
+  String get layoutShowLwd => 'LWD を表示';
+
+  @override
+  String get layoutShowWd => 'WD を表示';
 
   @override
   String get layoutWorkWidth => 'ワーク幅 mm';
@@ -1333,16 +1410,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutKind => '種類';
 
   @override
-  String get layoutDistance => '距離 mm';
+  String get layoutLwd => 'LWD mm';
 
   @override
-  String get layoutKindCoaxial => '同軸';
+  String get layoutKindFront => 'フロント';
 
   @override
-  String get layoutKindBacklight => '面照明';
-
-  @override
-  String get layoutKindOther => 'その他';
+  String get layoutKindBacklight => 'バックライト';
 
   @override
   String get layoutReset => '既定に戻す';

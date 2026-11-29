@@ -61,11 +61,15 @@ def run_preview(argv: list[str]) -> int:
     p.add_argument("--template", default=None)
     p.add_argument("--svg-root", default=None)
     p.add_argument("--scale-px", type=float, default=2.0, help="PNG の解像度(px / pt)")
+    p.add_argument("--quality", action="store_true",
+                   help="PowerPoint で実スライド書き出し(遅い)。省略時は高速合成")
     a = p.parse_args(argv)
     try:
         spec = LayoutSpec.load(a.spec)
         if a.stage:
-            data = layout_preview(spec, a.stage, a.png, a.template, a.svg_root, a.scale_px)
+            data = layout_preview(
+                spec, a.stage, a.png, a.template, a.svg_root, a.scale_px, fast=not a.quality,
+            )
         else:
             from .api import layout_to_dict
             data = layout_to_dict(build_layout(spec, a.svg_root))
@@ -115,12 +119,19 @@ def run_schema(argv: list[str]) -> int:
     return 0
 
 
+def run_sync_list(argv: list[str]) -> int:
+    from .list_sync import main as sync_main
+
+    return sync_main(argv)
+
+
 HANDLERS = {
     "layout-spec": run_spec,
     "layout-preview": run_preview,
     "fill-layout": run,
     "layout-models": run_models,
     "layout-schema": run_schema,
+    "sync-svg-list": run_sync_list,
 }
 
 

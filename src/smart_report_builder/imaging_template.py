@@ -136,7 +136,7 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
     folder = Path(directory) if directory is not None else template.parent
     chrome = folder / "chrome.png"
     spec = read_imaging_template(template)
-    render_chrome(spec, chrome)
+    render_chrome(spec, chrome, template_pptx=template)
     design.chrome_image = str(chrome.resolve())
     design.slide_width_pt = spec.slide_width_pt
     design.slide_height_pt = spec.slide_height_pt
@@ -151,16 +151,100 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
     return True
 
 
-def render_chrome(spec: ImagingTemplate, destination: str | Path) -> None:
-    """ヘッダーとフッターを、プレビュー用の静画にする。タイトル文字は描かない。"""
+def render_chrome(
+    spec: ImagingTemplate,
+    destination: str | Path,
+    template_pptx: str | Path | None = None,
+) -> None:
+    """ヘッダーとフッターを、プレビュー用の静画にする。タイトル文字は描かない。
+
+    テンプレートがあれば PowerPoint で実スライドを書き出し(ロゴ・Confidential 込み)、
+    失敗時はレイアウト図形から近似合成する。
+    """
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     width = max(1, round(spec.slide_width_pt * CHROME_DPI / 72))
     height = max(1, round(spec.slide_height_pt * CHROME_DPI / 72))
+    if template_pptx and _render_chrome_via_powerpoint(template_pptx, spec, destination, width, height):
+        return
     canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
     for shape in spec.chrome:
         _paint_shape(canvas, shape)
-    destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(destination, format="PNG")
+
+
+def _render_chrome_via_powerpoint(
+    template_pptx: str | Path,
+    spec: ImagingTemplate,
+    destination: Path,
+    width: int,
+    height: int,
+) -> bool:
+    """撮像プロトタイプを PowerPoint で書き出し、タイトルだけ消した chrome.png にする。"""
+    import tempfile
+
+    from smart_report_builder.optical_layout.slide_chrome import export_slide_via_powerpoint
+
+    source = Path(template_pptx)
+    if not source.is_file():
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            copy = tmp_path / "chrome_src.pptx"
+            shutil.copy2(source, copy)
+            presentation = Presentation(str(copy))
+            slide = _prototype_slide(presentation)
+            index = next(
+                i
+                for i, item in enumerate(presentation.slides, 1)
+                if slide_c_name(item) == PROTOTYPE_NAME
+            )
+            try:
+                replace_shape_text(_title_shape(slide), "")
+            except ValueError:
+                pass
+            prepare_imaging_shell(
+                slide, int(presentation.slide_width), int(presentation.slide_height)
+            )
+            for shape in slide.shapes:
+                try:
+                    if (
+                        shape.is_placeholder
+                        and shape.placeholder_format.type == PP_PLACEHOLDER.OBJECT
+                        and shape.has_text_frame
+                    ):
+                        replace_shape_text(shape, "")
+                except Exception:
+                    continue
+            presentation.save(str(copy))
+            out = tmp_path / "slide.png"
+            if not export_slide_via_powerpoint(copy, index, out, width, height):
+                return False
+            image = Image.open(out).convert("RGB")
+            if image.size != (width, height):
+                image = image.resize((width, height), Image.Resampling.LANCZOS)
+            # タイトル枠をヘッダー色で塗って、Flutter 側のタイトルと二重にならないようにする
+            _blank_title_band(image, spec)
+            image.save(destination, format="PNG")
+            return True
+    except Exception:
+        return False
+
+
+def _blank_title_band(image: Image.Image, spec: ImagingTemplate) -> None:
+    """書き出した PNG のタイトル領域を、隣のヘッダー色で塗りつぶす。"""
+    frame = spec.title_frame
+    box = _pixel_box(image.size, frame)
+    if box is None:
+        return
+    left, top, right, bottom = box
+    sample_x = min(image.size[0] - 1, max(0, left - 2))
+    sample_y = min(image.size[1] - 1, max(0, (top + bottom) // 2))
+    fill = image.getpixel((sample_x, sample_y))
+    if isinstance(fill, int):
+        fill = (fill, fill, fill)
+    ImageDraw.Draw(image).rectangle([left, top, right, bottom], fill=fill[:3])
 
 
 def slide_c_name(slide) -> str | None:

@@ -61,10 +61,10 @@ def test_lights_kind_and_alias(xlsm):
     spec = read_layout_spec(xlsm, SVG_ROOT)
     ids = [(l.id, l.base, l.kind, l.model) for l in spec.lights]
     assert ids == [
-        ("Cam1-1_L1", "Cam1-1", "coaxial", "IFVA-50WHV"),
-        ("Cam1-2_L1", "Cam1-2", "coaxial", "IFVA-70WHV"),
+        ("Cam1-1_L1", "Cam1-1", "front", "IFVA-50WHV"),
+        ("Cam1-2_L1", "Cam1-2", "front", "IFVA-70WHV"),
         ("Cam1-2_L2", "Cam1-2", "backlight", "IPQC-78WHV"),
-        ("Cam1-3_L1", "Cam1-3", "coaxial", "IFVA-70WHV"),
+        ("Cam1-3_L1", "Cam1-3", "front", "IFVA-70WHV"),
         ("Cam1-3_L2", "Cam1-3", "backlight", "IPQC-78WHV"),
     ]
     assert spec.lights[2].table_model == "IPQC-78DWHV" and "後継品" in spec.lights[2].flags[0]
@@ -88,9 +88,10 @@ def test_missing_sheet_message(tmp_path):
 
 
 def test_light_kind_rules():
-    assert light_kind("疑似同軸落射照明") == "coaxial"
+    assert light_kind("疑似同軸落射照明") == "front"
     assert light_kind("角型面照明(白)") == "backlight"
-    assert light_kind("リング照明") == "other"
+    assert light_kind("リング照明") == "front"
+    assert light_kind("バックライト") == "backlight"
 
 
 def test_real_equipment_list():

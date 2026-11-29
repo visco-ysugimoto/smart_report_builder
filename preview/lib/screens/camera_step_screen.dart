@@ -10,7 +10,7 @@ import 'package:smart_report_preview/screens/camera_layout_screen.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
-/// カメラレイアウトのタブ。スライドへ書いたあと、撮像の編集へ進む。
+/// カメラレイアウトのタブ。スライドへ書いたあと、結果レイアウトの編集へ進む。
 class CameraStepScreen extends StatefulWidget {
   const CameraStepScreen({super.key});
 
@@ -55,11 +55,22 @@ class _CameraStepScreenState extends State<CameraStepScreen> {
         _loadGeneration++;
       }
       _activated = true;
+      final defaults = AppSettings.instance.defaults;
       if (_svgRoot == null && !_askedSvg) {
         _askedSvg = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _chooseSvgRoot();
-        });
+        if (defaults.usesOnlineSvg) {
+          final cache = defaults.svgRootOrNull ?? defaultOnlineSvgCache();
+          WidgetsBinding.instance.addPostFrameCallback((_) async {
+            if (!mounted) return;
+            await Directory(cache).create(recursive: true);
+            if (!mounted) return;
+            setState(() => _svgRoot = cache);
+          });
+        } else {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _chooseSvgRoot();
+          });
+        }
       }
     }
   }
@@ -89,7 +100,10 @@ class _CameraStepScreenState extends State<CameraStepScreen> {
     final picked = await pickFolder();
     if (picked == null || !mounted) return;
     await AppSettings.instance.save(
-      AppSettings.instance.defaults.copyWith(svgRoot: picked),
+      AppSettings.instance.defaults.copyWith(
+        svgRoot: picked,
+        svgSource: svgSourceOffline,
+      ),
     );
     setState(() => _svgRoot = picked);
   }

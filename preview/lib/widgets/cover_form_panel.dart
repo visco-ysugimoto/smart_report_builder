@@ -1,0 +1,317 @@
+import 'package:flutter/material.dart';
+import 'package:smart_report_preview/evaluation_request.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
+
+/// 表紙入力と、入力内容の見た目プレビュー。
+class CoverFormPanel extends StatefulWidget {
+  const CoverFormPanel({
+    super.key,
+    required this.request,
+    required this.reportName,
+    this.onChanged,
+  });
+
+  final EvaluationRequest request;
+  final String reportName;
+  final ValueChanged<CoverFormValues>? onChanged;
+
+  @override
+  State<CoverFormPanel> createState() => CoverFormPanelState();
+}
+
+class CoverFormPanelState extends State<CoverFormPanel> {
+  late final TextEditingController _account = TextEditingController(
+    text: widget.request.accountName,
+  );
+  late final TextEditingController _contact = TextEditingController(
+    text: widget.request.contactWithHonorific,
+  );
+  late final TextEditingController _project = TextEditingController(
+    text: widget.request.projectName,
+  );
+  late final TextEditingController _edition = TextEditingController(
+    text: editionFromReportName(widget.reportName),
+  );
+  late final TextEditingController _created = TextEditingController(
+    text: formatCoverDate(DateTime.now()),
+  );
+  late final TextEditingController _updated = TextEditingController(
+    text: formatCoverDate(DateTime.now()),
+  );
+  late final TextEditingController _product = TextEditingController(
+    text: widget.request.itemName,
+  );
+  late final TextEditingController _size = TextEditingController(
+    text: widget.request.workSize,
+  );
+  late final TextEditingController _inspection = TextEditingController(
+    text: widget.request.inspection,
+  );
+  late final TextEditingController _result = TextEditingController();
+  late final TextEditingController _opinion = TextEditingController();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in _controllers) {
+      c.addListener(_emit);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _emit());
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers) {
+      c.removeListener(_emit);
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  List<TextEditingController> get _controllers => [
+    _account,
+    _contact,
+    _project,
+    _edition,
+    _created,
+    _updated,
+    _product,
+    _size,
+    _inspection,
+    _result,
+    _opinion,
+  ];
+
+  CoverFormValues get values => CoverFormValues(
+    account: _account.text.trim(),
+    contact: _contact.text.trim(),
+    project: _project.text.trim(),
+    edition: _edition.text.trim(),
+    createdOn: _created.text.trim(),
+    updatedOn: _updated.text.trim(),
+    productName: _product.text.trim(),
+    productSize: _size.text.trim(),
+    inspection: _inspection.text.trim(),
+    result: _result.text.trim(),
+    opinion: _opinion.text.trim(),
+  );
+
+  void _emit() {
+    widget.onChanged?.call(values);
+    if (mounted) setState(() {});
+  }
+
+  /// 必須が足りなければ false。エラー文言を出す。
+  bool validate() {
+    final current = values;
+    if (current.account.isEmpty ||
+        current.contact.isEmpty ||
+        current.project.isEmpty) {
+      setState(() => _error = AppLocalizations.of(context).coverRequired);
+      return false;
+    }
+    setState(() => _error = null);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final current = values;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 5,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(right: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.coverBody),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.coverSectionCover,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                _field(_account, l10n.coverAccount, const Key('cover-account')),
+                _field(_contact, l10n.coverContact, const Key('cover-contact')),
+                _field(_project, l10n.coverProject, const Key('cover-project')),
+                _field(_edition, l10n.coverEdition, const Key('cover-edition')),
+                _field(_created, l10n.coverCreated, const Key('cover-created')),
+                _field(_updated, l10n.coverUpdated, const Key('cover-updated')),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.coverSectionWork,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                _field(_product, l10n.coverProduct, const Key('cover-product')),
+                _field(_size, l10n.coverSize, const Key('cover-size')),
+                _field(
+                  _inspection,
+                  l10n.coverInspection,
+                  const Key('cover-inspection'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.coverSectionResult,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                _field(_result, l10n.coverResult, const Key('cover-result')),
+                _field(
+                  _opinion,
+                  l10n.coverOpinion,
+                  const Key('cover-opinion'),
+                  lines: 4,
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error!,
+                    key: const Key('cover-error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(
+          flex: 4,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.coverPreviewTitle,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                Expanded(child: _CoverSlidePreview(values: current, l10n: l10n)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    String label,
+    Key key, {
+    int lines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        key: key,
+        controller: controller,
+        minLines: lines,
+        maxLines: lines,
+        textAlign: TextAlign.left,
+        keyboardType: lines == 1
+            ? TextInputType.text
+            : TextInputType.multiline,
+        decoration: InputDecoration(
+          labelText: label,
+          alignLabelWithHint: lines > 1,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoverSlidePreview extends StatelessWidget {
+  const _CoverSlidePreview({required this.values, required this.l10n});
+
+  final CoverFormValues values;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: AspectRatio(
+        aspectRatio: 4 / 3,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '評価レポート',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _line(l10n.coverAccount, values.account),
+              _line(l10n.coverContact, values.contact),
+              _line(l10n.coverProject, values.project),
+              _line(l10n.coverEdition, values.edition),
+              _line(l10n.coverCreated, values.createdOn),
+              _line(l10n.coverUpdated, values.updatedOn),
+              const Divider(height: 18),
+              _line(l10n.coverProduct, values.productName),
+              _line(l10n.coverSize, values.productSize),
+              _line(l10n.coverInspection, values.inspection),
+              const Spacer(),
+              Text(
+                l10n.coverSectionResult,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                values.result.isEmpty ? '（未記入）' : values.result,
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                values.opinion.isEmpty ? '（見解は未記入）' : values.opinion,
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _line(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Text(
+        '$label：${value.isEmpty ? '　' : value}',
+        style: const TextStyle(fontSize: 12, height: 1.25),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}

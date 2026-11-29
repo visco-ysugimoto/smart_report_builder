@@ -43,12 +43,16 @@ def test_chrome_includes_blue_header_band_and_white_title(tmp_path):
     assert any(shape.gradient for shape in landscape.chrome)
 
     destination = tmp_path / "chrome.png"
-    render_chrome(landscape, destination)
+    template = bundled_template("landscape")
+    render_chrome(landscape, destination, template_pptx=template)
     image = Image.open(destination).convert("RGB")
     left = image.getpixel((40, 40))
     # 紺〜青の帯（白背景ではない）
     assert left[2] > left[0] + 20
     assert left[0] < 100
+    # ロゴ付近が単色白ではない(実スライド書き出し or 図形合成)
+    logo = image.getpixel((image.size[0] - 40, 40))
+    assert logo != (255, 255, 255)
 
 
 def test_imaging_pages_use_the_template_and_keep_the_other_slides(tmp_path):
