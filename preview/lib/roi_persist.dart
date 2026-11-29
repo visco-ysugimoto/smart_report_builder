@@ -3,13 +3,24 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
+AppLocalizations get _l => AppLocale.current;
+
 /// 配置 JSON がディスクに書かれたとき。PPTX の書き出し完了は待たない。
 void Function(String layoutPath)? reportLayoutReady;
 
 /// 開いているプロジェクトの編集を、保存までメモリに留める。
 final reportSession = ReportSession();
 
-const _sessionDirectCommands = {'new-project', 'open-pptx', 'export-pptx'};
+const _sessionDirectCommands = {
+  'new-project',
+  'open-pptx',
+  'export-pptx',
+  'fill-cover',
+  'fill-equipment',
+};
 
 class ReportSession {
   Process? _process;
@@ -27,7 +38,10 @@ class ReportSession {
 
   bool covers(String layoutPath) {
     final opened = _layoutPath;
-    if (!_opened || opened == null || layoutJson == null || projectJson == null) {
+    if (!_opened ||
+        opened == null ||
+        layoutJson == null ||
+        projectJson == null) {
       return false;
     }
     return _samePath(opened, layoutPath);
@@ -58,7 +72,7 @@ class ReportSession {
       });
       _opened = reply['code'] == 0;
       if (!_opened) {
-        throw FormatException(_replyError(reply, 'プロジェクトを開けません'));
+        throw FormatException(_replyError(reply, _l.errCannotOpenProject));
       }
       _layoutPath = layoutPath;
       _takeDocuments(reply);
@@ -70,7 +84,7 @@ class ReportSession {
       await _requireProcess();
       final reply = await _request({'op': 'save'});
       if (reply['code'] != 0) {
-        throw FormatException(_replyError(reply, '保存に失敗しました'));
+        throw FormatException(_replyError(reply, _l.errSaveFailed));
       }
       _takeDocuments(reply);
       dirty = false;
@@ -90,8 +104,9 @@ class ReportSession {
       final args = _roiEditArgs(arguments);
       final command = args.isEmpty ? null : args.first;
       await _ensure(executable);
-      if (!_opened && (command == null || !_sessionDirectCommands.contains(command))) {
-        throw const FormatException('プロジェクトの準備が終わっていません');
+      if (!_opened &&
+          (command == null || !_sessionDirectCommands.contains(command))) {
+        throw FormatException(_l.errProjectNotReady);
       }
       final reply = await _request({'op': 'run', 'args': args});
       _takeDocuments(reply);
@@ -117,10 +132,7 @@ class ReportSession {
     final process = await Process.start(
       python,
       ['-m', 'smart_report_builder.roi_edit', 'session'],
-      environment: const {
-        'PYTHONIOENCODING': 'utf-8',
-        'PYTHONUTF8': '1',
-      },
+      environment: const {'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'},
     );
     _process = process;
     _opened = false;
@@ -143,14 +155,14 @@ class ReportSession {
 
   Future<void> _requireProcess() async {
     if (_process == null || !_opened) {
-      throw const FormatException('プロジェクトの準備が終わっていません');
+      throw FormatException(_l.errProjectNotReady);
     }
   }
 
   Future<Map<String, dynamic>> _request(Map<String, dynamic> body) async {
     final process = _process;
     if (process == null) {
-      throw const FormatException('編集処理が起動していません');
+      throw FormatException(_l.errEditorNotRunning);
     }
     final waiter = Completer<String>();
     _waiter = waiter;
@@ -158,11 +170,11 @@ class ReportSession {
     await process.stdin.flush();
     final line = await waiter.future.timeout(
       const Duration(minutes: 3),
-      onTimeout: () => throw const FormatException('編集処理が応答しません'),
+      onTimeout: () => throw FormatException(_l.errEditorTimeout),
     );
     final decoded = jsonDecode(line);
     if (decoded is! Map) {
-      throw const FormatException('編集処理の応答を読めません');
+      throw FormatException(_l.errEditorReply);
     }
     return Map<String, dynamic>.from(decoded);
   }
@@ -240,7 +252,7 @@ Future<String> createNormalizedRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の追加に失敗しました' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiAdd : message);
   }
   return _zoomLabel('${result.stdout}');
 }
@@ -288,7 +300,7 @@ Future<ZoomUpdate> setRoiZoom({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の連動を変更できません' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiLink : message);
   }
   return _zoomUpdate('${result.stdout}');
 }
@@ -331,7 +343,7 @@ DuplicateResult parseDuplicateResult(String stdout) {
     }
   }
   if (roiId == null || roiId.isEmpty) {
-    throw const FormatException('複製した ROI の ID がありません');
+    throw FormatException(_l.errRoiCopyId);
   }
   return DuplicateResult(roiId: roiId, shifted: shifted);
 }
@@ -357,7 +369,7 @@ Future<DuplicateResult> duplicateRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の複製に失敗しました' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiCopy : message);
   }
   return parseDuplicateResult('${result.stdout}');
 }
@@ -386,7 +398,7 @@ Future<void> renameRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の名前を保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiName : message);
   }
 }
 
@@ -409,7 +421,7 @@ Future<void> undoLastRoiEdit({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の操作を戻せません' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiUndo : message);
   }
 }
 
@@ -432,7 +444,7 @@ Future<void> redoLastRoiEdit({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の操作をやり直せません' : message);
+    throw FormatException(message.isEmpty ? _l.errRoiRedo : message);
   }
 }
 
@@ -452,41 +464,44 @@ Future<T> _oneFileDialog<T>(Future<T> Function() open, T ifBusy) async {
 /// 画像ファイルを選ぶ。キャンセルしたときは null。元ファイルは開かない。
 Future<String?> pickImageFile() {
   return _oneFileDialog(() async {
-  const script = r'''
+    final script =
+        r'''
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Filter = '画像|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|すべてのファイル|*.*'
+$dialog.Filter = '__FILTER__'
 $dialog.CheckFileExists = $true
 $result = $dialog.ShowDialog()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
   [Console]::Out.WriteLine($dialog.FileName)
 }
-''';
-  final result = await Process.run('powershell.exe', [
-    '-NoProfile',
-    '-STA',
-    '-Command',
-    script,
-  ]);
-  if (result.exitCode != 0) {
-    final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像を選択できません' : message);
-  }
-  final path = '${result.stdout}'.trim();
-  if (path.isEmpty) {
-    return null;
-  }
-  return path;
+'''
+            .replaceAll('__FILTER__', _l.imageFileFilter);
+    final result = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-STA',
+      '-Command',
+      script,
+    ]);
+    if (result.exitCode != 0) {
+      final message = '${result.stderr}'.trim();
+      throw FormatException(message.isEmpty ? _l.errPickImage : message);
+    }
+    final path = '${result.stdout}'.trim();
+    if (path.isEmpty) {
+      return null;
+    }
+    return path;
   }, null);
 }
 
 /// 画像ファイルを複数選ぶ。キャンセルしたときは空。
 Future<List<String>> pickImageFiles() {
   return _oneFileDialog(() async {
-  const script = r'''
+    final script =
+        r'''
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Filter = '画像|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|すべてのファイル|*.*'
+$dialog.Filter = '__FILTER__'
 $dialog.Multiselect = $true
 $dialog.CheckFileExists = $true
 $result = $dialog.ShowDialog()
@@ -495,24 +510,26 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
     [Console]::Out.WriteLine($name)
   }
 }
-''';
-  final output = await _dialogOutput(script, '画像を選択できません');
-  return [
-    for (final line in output.split(RegExp(r'\r?\n')))
-      if (line.trim().isNotEmpty) line.trim(),
-  ];
+'''
+            .replaceAll('__FILTER__', _l.imageFileFilter);
+    final output = await _dialogOutput(script, _l.errPickImage);
+    return [
+      for (final line in output.split(RegExp(r'\r?\n')))
+        if (line.trim().isNotEmpty) line.trim(),
+    ];
   }, const []);
 }
 
 /// プレビューする PPTX か配置 JSON を選ぶ。キャンセルしたときは null。
 Future<String?> pickPreviewFile({String? initialDirectory}) {
   return _oneFileDialog(() async {
-  final start = (initialDirectory ?? '').replaceAll("'", "''");
-  final script = r'''
+    final start = (initialDirectory ?? '').replaceAll("'", "''");
+    final script =
+        r'''
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = 'プレビューを開く'
-$dialog.Filter = 'PPTX と配置|*.pptx;*.json|PowerPoint|*.pptx|配置 JSON|*.json'
+$dialog.Title = '__TITLE__'
+$dialog.Filter = '__FILTER__'
 $dialog.CheckFileExists = $true
 $dialog.InitialDirectory = '__INITIAL__'
 $owner = New-Object System.Windows.Forms.Form
@@ -529,33 +546,38 @@ $owner.Dispose()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
   [Console]::Out.WriteLine($dialog.FileName)
 }
-'''.replaceAll('__INITIAL__', start);
-  final output = (await _dialogOutput(script, 'ファイルを選択できません')).trim();
-  if (output.isEmpty) {
-    return null;
-  }
-  return output;
+'''
+            .replaceAll('__INITIAL__', start)
+            .replaceAll('__TITLE__', _l.previewDialogTitle)
+            .replaceAll('__FILTER__', _l.previewFileFilter);
+    final output = (await _dialogOutput(script, _l.errPickFile)).trim();
+    if (output.isEmpty) {
+      return null;
+    }
+    return output;
   }, null);
 }
 
 /// タスクファイルを選ぶ。キャンセルしたときは null。
 Future<String?> pickTaskFile() {
   return _oneFileDialog(() async {
-  const script = r'''
+    final script =
+        r'''
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Filter = 'タスクファイル|*.ziq;*.zit;*.zii;*.zig;*.zia;*.zip|すべてのファイル|*.*'
+$dialog.Filter = '__FILTER__'
 $dialog.CheckFileExists = $true
 $result = $dialog.ShowDialog()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
   [Console]::Out.WriteLine($dialog.FileName)
 }
-''';
-  final output = (await _dialogOutput(script, 'タスクファイルを選択できません')).trim();
-  if (output.isEmpty) {
-    return null;
-  }
-  return output;
+'''
+            .replaceAll('__FILTER__', _l.taskFileFilter);
+    final output = (await _dialogOutput(script, _l.errPickTask)).trim();
+    if (output.isEmpty) {
+      return null;
+    }
+    return output;
   }, null);
 }
 
@@ -585,7 +607,7 @@ FolderRegistration parseFolderRegistration(String output) {
     r'^registered (\d+) skipped (\d+)$',
   ).firstMatch(output.trim());
   if (match == null) {
-    throw const FormatException('登録結果を読めません');
+    throw FormatException(_l.errRegistrationResult);
   }
   return FolderRegistration(
     added: int.parse(match.group(1)!),
@@ -594,31 +616,59 @@ FolderRegistration parseFolderRegistration(String output) {
 }
 
 /// フォルダを選ぶ。キャンセルしたときは null。
-Future<String?> pickFolder() {
+Future<String?> pickFolder({String? initialDirectory}) {
   return _oneFileDialog(() async {
-  const script = r'''
+    final start = (initialDirectory ?? '').replaceAll("'", "''");
+    final script =
+        r'''
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+if ('__INITIAL__' -ne '') { $dialog.SelectedPath = '__INITIAL__' }
 $result = $dialog.ShowDialog()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
   [Console]::Out.WriteLine($dialog.SelectedPath)
 }
-''';
-  final result = await Process.run('powershell.exe', [
-    '-NoProfile',
-    '-STA',
-    '-Command',
-    script,
-  ]);
-  if (result.exitCode != 0) {
-    final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'フォルダを選択できません' : message);
-  }
-  final path = '${result.stdout}'.trim();
-  if (path.isEmpty) {
-    return null;
-  }
-  return path;
+'''
+            .replaceAll('__INITIAL__', start);
+    final result = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-STA',
+      '-Command',
+      script,
+    ]);
+    if (result.exitCode != 0) {
+      final message = '${result.stderr}'.trim();
+      throw FormatException(message.isEmpty ? _l.errPickFolder : message);
+    }
+    final path = '${result.stdout}'.trim();
+    if (path.isEmpty) {
+      return null;
+    }
+    return path;
+  }, null);
+}
+
+/// テンプレートの PPTX を選ぶ。キャンセルしたときは null。
+Future<String?> pickPptxFile({String? initialDirectory}) {
+  return _oneFileDialog(() async {
+    final start = (initialDirectory ?? '').replaceAll("'", "''");
+    final script =
+        r'''
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Filter = '__FILTER__'
+$dialog.CheckFileExists = $true
+if ('__INITIAL__' -ne '') { $dialog.InitialDirectory = '__INITIAL__' }
+$result = $dialog.ShowDialog()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::Out.WriteLine($dialog.FileName)
+}
+'''
+            .replaceAll('__INITIAL__', start)
+            .replaceAll('__FILTER__', _l.pptxFileFilter);
+    final output = (await _dialogOutput(script, _l.errPickFile)).trim();
+    if (output.isEmpty) return null;
+    return output;
   }, null);
 }
 
@@ -656,7 +706,7 @@ class ReportPages {
 ReportPages parseReportPages(String projectJson) {
   final decoded = jsonDecode(projectJson);
   if (decoded is! Map<String, dynamic>) {
-    throw const FormatException('プロジェクトの形式が違います');
+    throw FormatException(_l.errProjectFormat);
   }
   final slides = decoded['slides'];
   final layouts = decoded['layouts'];
@@ -750,7 +800,7 @@ Future<void> addReportLayout({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'レイアウトを追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddLayout : message);
   }
 }
 
@@ -772,7 +822,7 @@ Future<void> addReportSlide({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'スライドを追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddSlide : message);
   }
 }
 
@@ -798,7 +848,7 @@ Future<void> setReportSlideLayout({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'スライドのレイアウトを変更できません' : message);
+    throw FormatException(message.isEmpty ? _l.errChangeSlideLayout : message);
   }
 }
 
@@ -822,7 +872,7 @@ Future<void> activateReportLayout({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'スライドを表示できません' : message);
+    throw FormatException(message.isEmpty ? _l.cannotShowSlide : message);
   }
 }
 
@@ -846,7 +896,7 @@ Future<void> removeReportLayout({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'スライドを削除できません' : message);
+    throw FormatException(message.isEmpty ? _l.errDeleteSlide : message);
   }
 }
 
@@ -866,7 +916,7 @@ Future<void> openPptxPreview({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'PPTX をプレビューできません' : message);
+    throw FormatException(message.isEmpty ? _l.errPreviewPptx : message);
   }
 }
 
@@ -892,7 +942,7 @@ Future<List<String>> registerOrderedAssets({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '一覧を登録できません' : message);
+    throw FormatException(message.isEmpty ? _l.errRegisterList : message);
   }
   return [
     for (final line in '${result.stdout}'.split(RegExp(r'\r?\n')))
@@ -921,7 +971,7 @@ Future<void> saveAssignmentRule({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '割付ルールを保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errSaveAssignment : message);
   }
 }
 
@@ -997,10 +1047,11 @@ OrderedProposal parseOrderedProposal(String stdout) {
   }
   final decoded = jsonDecode(line);
   if (decoded is! Map) {
-    throw const FormatException('割付候補を読めません');
+    throw FormatException(_l.errReadCandidates);
   }
   final warnings = [
-    for (final item in decoded['warnings'] as List? ?? const []) item.toString(),
+    for (final item in decoded['warnings'] as List? ?? const [])
+      item.toString(),
   ];
   final candidates = <OrderedCandidate>[];
   for (final item in decoded['candidates'] as List? ?? const []) {
@@ -1068,7 +1119,7 @@ Future<OrderedProposal> expandAssignment({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'スライドへ広げられません' : message);
+    throw FormatException(message.isEmpty ? _l.errSpreadSlides : message);
   }
   return parseOrderedProposal('${result.stdout}');
 }
@@ -1094,7 +1145,7 @@ Future<OrderedProposal> proposeOrderedAssignment({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '割付候補を作れません' : message);
+    throw FormatException(message.isEmpty ? _l.errMakeCandidates : message);
   }
   return parseOrderedProposal('${result.stdout}');
 }
@@ -1138,7 +1189,7 @@ Future<void> acceptOrderedAssignment({
   final result = await runReportCommand(pythonExecutable, arguments);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '割付候補を採用できません' : message);
+    throw FormatException(message.isEmpty ? _l.errApplyCandidates : message);
   }
 }
 
@@ -1166,7 +1217,7 @@ Future<void> setSlideFinding({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '見解を反映できません' : message);
+    throw FormatException(message.isEmpty ? _l.errApplyFinding : message);
   }
 }
 
@@ -1191,7 +1242,7 @@ Future<void> setReportPageTitle({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ページタイトルを保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errSavePageTitle : message);
   }
 }
 
@@ -1220,7 +1271,7 @@ Future<void> createReportProject({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'プロジェクトを作成できません' : message);
+    throw FormatException(message.isEmpty ? _l.errCreateProject : message);
   }
 }
 
@@ -1269,7 +1320,7 @@ Future<List<LayoutProposal>> loadLayoutProposals({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'レイアウト案を読めません' : message);
+    throw FormatException(message.isEmpty ? _l.errReadLayoutProposal : message);
   }
   return parseLayoutProposals('${result.stdout}');
 }
@@ -1294,7 +1345,9 @@ Future<void> applyLayoutProposal({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'レイアウト案を適用できません' : message);
+    throw FormatException(
+      message.isEmpty ? _l.errApplyLayoutProposal : message,
+    );
   }
 }
 
@@ -1318,7 +1371,7 @@ Future<void> captureMasterRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'マスター ROI を作れません' : message);
+    throw FormatException(message.isEmpty ? _l.errCreateMasterRoi : message);
   }
 }
 
@@ -1344,7 +1397,7 @@ Future<void> applyMasterRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'マスター ROI を展開できません' : message);
+    throw FormatException(message.isEmpty ? _l.errExpandMasterRoi : message);
   }
 }
 
@@ -1366,7 +1419,7 @@ Future<void> addMeasurementTable({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '表を追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddTable : message);
   }
 }
 
@@ -1390,7 +1443,7 @@ Future<void> addTableRow({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '行を追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddRow : message);
   }
 }
 
@@ -1414,7 +1467,7 @@ Future<void> addTableColumn({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '列を追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddColumn : message);
   }
 }
 
@@ -1443,7 +1496,7 @@ Future<void> resizeImageFrame({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像枠を変形できません' : message);
+    throw FormatException(message.isEmpty ? _l.errTransformFrame : message);
   }
 }
 
@@ -1468,7 +1521,7 @@ Future<void> arrangeRoiZooms({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '拡大画像を並べられません' : message);
+    throw FormatException(message.isEmpty ? _l.errArrangeZoom : message);
   }
 }
 
@@ -1490,12 +1543,12 @@ Future<String> addImageFrame({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像枠を追加できません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddFrame : message);
   }
   final line = '${result.stdout}'.trim();
   final match = RegExp(r'^frame\s+(\S+)$').firstMatch(line);
   if (match == null) {
-    throw const FormatException('画像枠を追加できません');
+    throw FormatException(_l.errAddFrame);
   }
   return match.group(1)!;
 }
@@ -1520,7 +1573,7 @@ Future<void> removeImageFrame({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像枠を削除できません' : message);
+    throw FormatException(message.isEmpty ? _l.errDeleteFrame : message);
   }
 }
 
@@ -1547,7 +1600,7 @@ Future<void> setImageFrameKind({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像の種類を変更できません' : message);
+    throw FormatException(message.isEmpty ? _l.errChangeImageKind : message);
   }
 }
 
@@ -1574,12 +1627,12 @@ Future<String> createDataset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'グループを作れません' : message);
+    throw FormatException(message.isEmpty ? _l.errCreateGroup : message);
   }
   final line = '${result.stdout}'.trim();
   final match = RegExp(r'^dataset\s+(\S+)$').firstMatch(line);
   if (match == null) {
-    throw const FormatException('グループを作れません');
+    throw FormatException(_l.errCreateGroup);
   }
   return match.group(1)!;
 }
@@ -1606,7 +1659,7 @@ Future<void> addDatasetAsset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'グループに加えられません' : message);
+    throw FormatException(message.isEmpty ? _l.errAddToGroup : message);
   }
 }
 
@@ -1632,7 +1685,7 @@ Future<void> removeDatasetAsset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'グループから外せません' : message);
+    throw FormatException(message.isEmpty ? _l.errRemoveFromGroup : message);
   }
 }
 
@@ -1663,7 +1716,7 @@ Future<void> setTableCell({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'セルを保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errSaveCell : message);
   }
 }
 
@@ -1688,7 +1741,7 @@ Future<FolderRegistration> registerFolderImages({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像を登録できません' : message);
+    throw FormatException(message.isEmpty ? _l.errRegisterImage : message);
   }
   return parseFolderRegistration('${result.stdout}');
 }
@@ -1714,7 +1767,7 @@ Future<void> removeUnusedAsset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '素材の記録を削除できません' : message);
+    throw FormatException(message.isEmpty ? _l.errDeleteAssetRecord : message);
   }
 }
 
@@ -1741,7 +1794,7 @@ Future<void> shareRegisteredAsset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '素材を共有できません' : message);
+    throw FormatException(message.isEmpty ? _l.errShareAsset : message);
   }
 }
 
@@ -1768,7 +1821,7 @@ Future<void> assignRegisteredAsset({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '素材を割り当てられません' : message);
+    throw FormatException(message.isEmpty ? _l.errAssignAsset : message);
   }
 }
 
@@ -1795,7 +1848,7 @@ Future<void> assignFrameImage({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像を割り当てられません' : message);
+    throw FormatException(message.isEmpty ? _l.errAssignImage : message);
   }
 }
 
@@ -1820,7 +1873,7 @@ Future<void> clearFrameImage({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '画像の割当を外せません' : message);
+    throw FormatException(message.isEmpty ? _l.errUnassignImage : message);
   }
 }
 
@@ -1848,7 +1901,7 @@ Future<void> placeRoiNote({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '注釈の位置を保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errSaveNotePosition : message);
   }
 }
 
@@ -1873,7 +1926,7 @@ Future<void> resetRoiNote({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? '注釈を自動位置へ戻せません' : message);
+    throw FormatException(message.isEmpty ? _l.errResetNotePosition : message);
   }
 }
 
@@ -1901,7 +1954,7 @@ Future<void> setRoiNote({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の注釈を保存できません' : message);
+    throw FormatException(message.isEmpty ? _l.errSaveRoiNote : message);
   }
 }
 
@@ -1926,7 +1979,7 @@ Future<void> deleteRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の削除に失敗しました' : message);
+    throw FormatException(message.isEmpty ? _l.errDeleteRoi : message);
   }
 }
 
@@ -1955,7 +2008,7 @@ Future<void> persistNormalizedRoi({
   ]);
   if (result.exitCode != 0) {
     final message = '${result.stderr}'.trim();
-    throw FormatException(message.isEmpty ? 'ROI の保存に失敗しました' : message);
+    throw FormatException(message.isEmpty ? _l.errSaveRoi : message);
   }
 }
 

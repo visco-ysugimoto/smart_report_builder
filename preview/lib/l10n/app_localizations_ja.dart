@@ -1,0 +1,1240 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Japanese (`ja`).
+class AppLocalizationsJa extends AppLocalizations {
+  AppLocalizationsJa([String locale = 'ja']) : super(locale);
+
+  @override
+  String get language => '言語';
+
+  @override
+  String get languageJapanese => '日本語';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get cancel => 'キャンセル';
+
+  @override
+  String get close => '閉じる';
+
+  @override
+  String get save => '保存';
+
+  @override
+  String get add => '追加';
+
+  @override
+  String get undoTooltip => '元に戻す (Ctrl+Z)';
+
+  @override
+  String get redoTooltip => 'やり直す (Ctrl+Y)';
+
+  @override
+  String get stepStart => '開始・ソース登録';
+
+  @override
+  String get stepMaster => '1枚目を型として編集';
+
+  @override
+  String get stepExpand => '展開して個別調整';
+
+  @override
+  String get startHeadline => 'レポートを素早く作る';
+
+  @override
+  String get startSubtitle => '1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。';
+
+  @override
+  String get existingProjectTitle => 'このフォルダにはプロジェクトがあります';
+
+  @override
+  String get existingProjectBody =>
+      '既存のプロジェクトを開くか、project.json と report.pptx を置き換えて新しく作ります。';
+
+  @override
+  String get openExisting => '既存を開く';
+
+  @override
+  String get recreateProject => '新しく作り直す';
+
+  @override
+  String get newProject => '新規プロジェクト';
+
+  @override
+  String get paper => '用紙';
+
+  @override
+  String get paperBlank => '16:9 (ブランク)';
+
+  @override
+  String get paperLandscape => '評価レポート 横';
+
+  @override
+  String get paperPortrait => '評価レポート 縦';
+
+  @override
+  String get firstSlideTemplate => '1 枚目の型';
+
+  @override
+  String get presetSingle => '1 枚';
+
+  @override
+  String get presetHorizontal2 => '横 2 枚';
+
+  @override
+  String get presetHorizontal3 => '横 3 枚';
+
+  @override
+  String get presetHorizontal4 => '横 4 枚';
+
+  @override
+  String get presetVertical2 => '縦 2 枚';
+
+  @override
+  String get presetVertical3 => '縦 3 枚';
+
+  @override
+  String get presetGrid => '2×2 グリッド';
+
+  @override
+  String get presetZoom => '画像 + 拡大';
+
+  @override
+  String get createHint => '保存先フォルダを選び、プロジェクトを作成します';
+
+  @override
+  String get createButton => 'フォルダを選んで作成';
+
+  @override
+  String get openProjectTitle => '既存を開く';
+
+  @override
+  String get openProjectBody =>
+      'project.json を選ぶと、同じフォルダの layout.json と report.pptx を使って続きから始められます。';
+
+  @override
+  String get openProjectButton => 'プロジェクトを開く';
+
+  @override
+  String get addText => 'テキストを追加';
+
+  @override
+  String get expandWithTemplate => 'この型でスライドを展開';
+
+  @override
+  String get exportTitle => 'PPTX を書き出す';
+
+  @override
+  String get exportPath => '保存先パス';
+
+  @override
+  String get exportAction => '書き出す';
+
+  @override
+  String get editFirstSlide => '1枚目を編集';
+
+  @override
+  String slideCountLabel(int count) {
+    return '$count 枚のスライド';
+  }
+
+  @override
+  String get reexpand => '再展開';
+
+  @override
+  String get saveAsPptx => 'PPTX として保存';
+
+  @override
+  String get findingTemplates => '展開時のテンプレート';
+
+  @override
+  String findingTokens(Object comment, Object index, Object n, Object page) {
+    return '差し込み $page $index $n $comment';
+  }
+
+  @override
+  String findingTokenHelp(
+    Object comment,
+    Object comment2,
+    Object file,
+    Object group,
+    Object index,
+    Object index1,
+    Object n,
+    Object page,
+    Object slide,
+    Object task,
+    Object txt,
+  ) {
+    return '$page ページ番号（$slide も同じ）\n$index 分類の中の番号\n$n 一覧の通し番号\n$group $task $txt $comment $file\n枠ごとなら $index1 $comment2';
+  }
+
+  @override
+  String get slideTitle => 'スライドタイトル';
+
+  @override
+  String slideTitleHint(Object comment, Object group, Object task) {
+    return '例: g$group/$task - $comment';
+  }
+
+  @override
+  String get captionLabel => '説明文 / 見解';
+
+  @override
+  String get useCaption => '使う';
+
+  @override
+  String captionHint(Object comment, Object index, Object n, Object page) {
+    return '例: $pageページ $comment の$index枚目（通し$n）';
+  }
+
+  @override
+  String get captionPlace => '説明文の位置';
+
+  @override
+  String get belowImage => '画像の下';
+
+  @override
+  String get aboveImage => '画像の上';
+
+  @override
+  String get belowCenter => '画像の下中央';
+
+  @override
+  String get captionSize => '説明文のサイズ';
+
+  @override
+  String get autosaveHint => '欄の外か 1 秒後に自動で保存されます';
+
+  @override
+  String get emptySlide => 'プロジェクトを開くと、ここにスライドが出ます';
+
+  @override
+  String get selectZoomSource => '拡大元を選択';
+
+  @override
+  String get captionPlaceholder => '（説明文・展開時に自動挿入されます）';
+
+  @override
+  String get dragResize => 'ドラッグで移動、角で拡大・縮小';
+
+  @override
+  String get kind => '種類';
+
+  @override
+  String get image => '画像';
+
+  @override
+  String get zoomImage => '拡大画像';
+
+  @override
+  String get heading => '見出し';
+
+  @override
+  String headingHint(Object comment, Object index) {
+    return '例: $comment $index';
+  }
+
+  @override
+  String get headingSize => '見出しのサイズ';
+
+  @override
+  String get zoomSource => '拡大元';
+
+  @override
+  String get noNormalFrame => '通常の画像枠がありません';
+
+  @override
+  String get zoomFrameHint => '拡大する枠';
+
+  @override
+  String get roiHint => '赤枠の内側で移動、辺や角で大きさを変えられます';
+
+  @override
+  String assignment(String name) {
+    return '割当: $name';
+  }
+
+  @override
+  String get fitFrame => '合わせる';
+
+  @override
+  String get shrink => '縮小';
+
+  @override
+  String get enlarge => '拡大';
+
+  @override
+  String get textLabel => 'テキスト';
+
+  @override
+  String get textSize => '文字サイズ';
+
+  @override
+  String get frameWidth => '枠の幅';
+
+  @override
+  String get deleteThisText => 'このテキストを削除';
+
+  @override
+  String get textDragHint => '枠の中をドラッグすると移動、辺や角で幅と高さを変えられます';
+
+  @override
+  String issueCount(int count) {
+    return '$count 件の不足';
+  }
+
+  @override
+  String get selectSlideHint => 'スライドを選ぶと、ここで編集できます';
+
+  @override
+  String get slideOnlyEdit => 'このスライドだけの編集';
+
+  @override
+  String get pageTitle => 'ページタイトル';
+
+  @override
+  String get findingBody => '見解・説明';
+
+  @override
+  String get deleteSelectedText => '選択中のテキストを削除';
+
+  @override
+  String get inspectorHelp =>
+      'タイトルと説明文はこのスライドだけに反映されます。画像の見出しは枠を選んで編集し、追加したテキストは枠の辺で幅を変えられます。';
+
+  @override
+  String get thisSlideLayout => 'このスライドの並び';
+
+  @override
+  String get frameLayout => '枠の並び';
+
+  @override
+  String get imageSources => '画像ソース';
+
+  @override
+  String imageCount(int count) {
+    return '$count 枚';
+  }
+
+  @override
+  String get filterByName => '名前で絞り込み';
+
+  @override
+  String get clearTray => 'トレイを空にする';
+
+  @override
+  String get addGroup => '分類を追加';
+
+  @override
+  String get classifyByName => 'ファイル名で分類に振り分ける';
+
+  @override
+  String get classifyPickedFiles => 'ファイルを選んで振り分け';
+
+  @override
+  String get classifyClipboard => 'クリップボードを振り分け';
+
+  @override
+  String get classifyWithAi => 'この一覧を AI で振り分け';
+
+  @override
+  String get classifyWithCloud => 'クラウドAIへ渡す文を作る';
+
+  @override
+  String get removeSource => 'このソースを外す';
+
+  @override
+  String movedToCatchAll(String label, int count, String dest) {
+    return '「$label」の画像 $count 枚を「$dest」へ移しました';
+  }
+
+  @override
+  String get importFromVtv => 'VTV から画像を取り込む';
+
+  @override
+  String get vtvHint => 'C:\\viscotech\\task のグループとタスクを指定します';
+
+  @override
+  String get groupLabel => 'グループ';
+
+  @override
+  String get taskLabel => 'タスク';
+
+  @override
+  String get importAction => '取り込む';
+
+  @override
+  String get noImagesToClassify => '分類する画像がありません';
+
+  @override
+  String get classifyingByPrefix => '先頭の記号で分類しています。';
+
+  @override
+  String get classifyingByName => 'ファイル名を分類しています。';
+
+  @override
+  String get classifyingByInstruction => '指示に沿ってファイル名を分類しています。';
+
+  @override
+  String classifyingMissingName(int completed, int total) {
+    return '分類名がファイル名に無い画像を見ています（$completed / $total）';
+  }
+
+  @override
+  String classifyingProgress(int completed, int total) {
+    return '指示に沿って分類しています（$completed / $total）';
+  }
+
+  @override
+  String get classificationUnchanged => '分類の変更はありません';
+
+  @override
+  String classificationUpdated(int count) {
+    return '$count 枚の分類を更新しました';
+  }
+
+  @override
+  String get classificationFailed => 'ファイル名の分類に失敗しました';
+
+  @override
+  String get noImagesToAdd => '追加できる画像がありません';
+
+  @override
+  String addedToGroups(int count) {
+    return '$count 枚を分類に追加しました';
+  }
+
+  @override
+  String unclassifiedImages(int count) {
+    return '分類できない画像が $count 枚あります';
+  }
+
+  @override
+  String get unclassifiedHelp => 'ファイル名に分類名が含まれていません。追加先を選ぶか、これらの画像は追加しません。';
+
+  @override
+  String get doNotAdd => '追加しない';
+
+  @override
+  String get addToThisGroup => 'この分類に追加';
+
+  @override
+  String addedImages(int count) {
+    return '$count 枚を追加しました';
+  }
+
+  @override
+  String get folder => 'フォルダ';
+
+  @override
+  String get file => 'ファイル';
+
+  @override
+  String get useAll => 'すべて使う';
+
+  @override
+  String get clearAll => 'すべて外す';
+
+  @override
+  String get sameIndex => '各コメントの同じ番目';
+
+  @override
+  String nthImage(int number) {
+    return '$number枚目';
+  }
+
+  @override
+  String get useOnly => 'だけ使う';
+
+  @override
+  String get useOnlyTooltip => 'この番目だけを使い、ほかは外します';
+
+  @override
+  String get alsoUse => 'この番目も使う対象に加えます';
+
+  @override
+  String get classifyInstruction => '分類の指示';
+
+  @override
+  String get howToSplit => 'どう分けるか';
+
+  @override
+  String get splitHint => '例: 先頭の記号（B や S）ごとに分ける';
+
+  @override
+  String get splitWithInstruction => 'この指示で振り分け';
+
+  @override
+  String get cloudClassify => 'クラウドAIで振り分け';
+
+  @override
+  String get cloudClassifyHelp =>
+      '普段使っているチャットAIに、下の文を貼り付けてください。返ってきた文章を貼ると、この一覧の分類に反映します。文に入るのはファイル名だけです。';
+
+  @override
+  String get copied => 'コピーしました';
+
+  @override
+  String get copyPrompt => '文をコピー';
+
+  @override
+  String get aiReply => 'AIの返答';
+
+  @override
+  String get applyResult => 'この結果を反映';
+
+  @override
+  String get groupName => '分類名';
+
+  @override
+  String get groupNameHint => '例: 傷';
+
+  @override
+  String get addImagesToGroup => 'この分類に画像を追加';
+
+  @override
+  String get addFiles => 'ファイルを追加';
+
+  @override
+  String get pasteClipboard => 'クリップボードから貼り付け';
+
+  @override
+  String get deleteEmptyGroup => 'この分類を削除';
+
+  @override
+  String get deleteGroupMove => 'この分類を削除し、画像はその他へ移す';
+
+  @override
+  String unusedImage(String name) {
+    return '$name（使わない）';
+  }
+
+  @override
+  String get removeFromList => '一覧から削除';
+
+  @override
+  String get emptyTrayHint => '上のアイコンから\n画像を取り込みます';
+
+  @override
+  String get slides => 'スライド';
+
+  @override
+  String get notExpanded => 'まだ展開していません';
+
+  @override
+  String get catchAll => 'その他';
+
+  @override
+  String get registeredImages => '登録した画像';
+
+  @override
+  String get slideOne => 'スライド1';
+
+  @override
+  String fileBatchLabel(int count) {
+    return 'ファイル $count 件';
+  }
+
+  @override
+  String get previewModeReal => '実データプレビュー';
+
+  @override
+  String get previewModePartial => '一部が実データ';
+
+  @override
+  String get previewModeProvisional => '仮プレビュー';
+
+  @override
+  String violationUnassigned(String name) {
+    return '$name に画像が割り当てられていません';
+  }
+
+  @override
+  String violationMissingAsset(String name) {
+    return '$name の画像ファイルが見つかりません';
+  }
+
+  @override
+  String violationTextOverflow(String name) {
+    return '$name の文章が枠に入りきりません。縦幅を広げるか、文字を小さくしてください';
+  }
+
+  @override
+  String violationOverlap(String name, String other) {
+    return '$name が $other と重なっています';
+  }
+
+  @override
+  String get violationRoiUnmapped => '拡大範囲を表示できません。拡大元の画像を割り当ててください';
+
+  @override
+  String get violationRoiConflict => '同じ拡大画像に拡大範囲が複数あるため、表示していません';
+
+  @override
+  String get violationRoiOutOfBounds => '拡大範囲が元画像の外にはみ出しています';
+
+  @override
+  String violationInvalidImageSize(String name) {
+    return '$name の画像サイズを読み取れません';
+  }
+
+  @override
+  String violationFrameTooSmall(String name) {
+    return '$name の枠が小さすぎます';
+  }
+
+  @override
+  String violationOutsideSlide(String name) {
+    return '$name がスライドの外にはみ出しています';
+  }
+
+  @override
+  String violationNoRoom(String name) {
+    return '$name を置く余白が足りません';
+  }
+
+  @override
+  String violationWithMessage(String name, String message) {
+    return '$name: $message';
+  }
+
+  @override
+  String get creatingProject => '新規プロジェクトを作成中';
+
+  @override
+  String get cannotCreateProject => 'プロジェクトを作れません';
+
+  @override
+  String get projectCreated => 'プロジェクトを作成しました';
+
+  @override
+  String get openingProject => 'プロジェクトを開いています';
+
+  @override
+  String get projectOpened => 'プロジェクトを開きました';
+
+  @override
+  String get undoing => '元に戻しています';
+
+  @override
+  String get cannotUndo => '操作を戻せません';
+
+  @override
+  String get undone => '元に戻しました';
+
+  @override
+  String get redoing => 'やり直しています';
+
+  @override
+  String get cannotRedo => '操作をやり直せません';
+
+  @override
+  String get redone => 'やり直しました';
+
+  @override
+  String get saving => '保存しています';
+
+  @override
+  String get saved => '保存しました';
+
+  @override
+  String get noSlideSelected => 'スライドが選ばれていません';
+
+  @override
+  String get updatingTemplate => '型を更新しています';
+
+  @override
+  String get cannotChangeTemplate => '型の変更に失敗しました';
+
+  @override
+  String get templateUpdated => '型を更新しました';
+
+  @override
+  String get updatingRoles => '役割を更新しています';
+
+  @override
+  String get cannotChangeRoles => '役割の変更に失敗しました';
+
+  @override
+  String get cannotSaveTemplates => 'テンプレートの保存に失敗しました';
+
+  @override
+  String get registeringImages => '画像を登録しています';
+
+  @override
+  String get cannotRegisterImages => '画像の登録に失敗しました';
+
+  @override
+  String registeredCount(int count) {
+    return '$count 件を登録しました';
+  }
+
+  @override
+  String get selectImages => '使う画像にチェックを入れてください';
+
+  @override
+  String get expandingSlides => 'スライドを展開しています';
+
+  @override
+  String get cannotExpand => '展開に失敗しました';
+
+  @override
+  String expandedSlides(int count) {
+    return '$count 枚のスライドに展開しました';
+  }
+
+  @override
+  String get showingSlide => 'スライドを表示しています';
+
+  @override
+  String get cannotShowSlide => 'スライドを表示できません';
+
+  @override
+  String get updatingSlide => 'スライドを更新しています';
+
+  @override
+  String get cannotUpdateSlide => 'スライドの更新に失敗しました';
+
+  @override
+  String get updatingImageSize => '画像の大きさを更新しています';
+
+  @override
+  String get cannotChangeImageSize => '画像の大きさの変更に失敗しました';
+
+  @override
+  String get exportingPptx => 'PPTX を書き出しています';
+
+  @override
+  String get cannotExportPptx => 'PPTX の書き出しに失敗しました';
+
+  @override
+  String exportedPptx(String path) {
+    return 'PPTX を書き出しました: $path';
+  }
+
+  @override
+  String get cannotRegisterAsAsset => 'この画像を素材として登録できませんでした';
+
+  @override
+  String get missingImageBody => '画像の実体がありません';
+
+  @override
+  String get missingSource => 'ソースが見つかりません';
+
+  @override
+  String get missingTaskCatalog => 'タスクファイルの一覧がありません';
+
+  @override
+  String get missingVenv => 'Python 仮想環境が見つかりません。.venv を作ってください';
+
+  @override
+  String get errGroupNameRequired => '分類名を入力してください';
+
+  @override
+  String get errLibraryMissing => '画像の一覧が見つかりません';
+
+  @override
+  String get errDuplicateGroup => '同じ名前の分類があります';
+
+  @override
+  String get errCannotOpenProject => 'プロジェクトを開けません';
+
+  @override
+  String get errSaveFailed => '保存に失敗しました';
+
+  @override
+  String get errProjectNotReady => 'プロジェクトの準備が終わっていません';
+
+  @override
+  String get errEditorNotRunning => '編集処理が起動していません';
+
+  @override
+  String get errEditorTimeout => '編集処理が応答しません';
+
+  @override
+  String get errEditorReply => '編集処理の応答を読めません';
+
+  @override
+  String get errRoiAdd => 'ROI の追加に失敗しました';
+
+  @override
+  String get errRoiLink => 'ROI の連動を変更できません';
+
+  @override
+  String get errRoiCopyId => '複製した ROI の ID がありません';
+
+  @override
+  String get errRoiCopy => 'ROI の複製に失敗しました';
+
+  @override
+  String get errRoiName => 'ROI の名前を保存できません';
+
+  @override
+  String get errRoiUndo => 'ROI の操作を戻せません';
+
+  @override
+  String get errRoiRedo => 'ROI の操作をやり直せません';
+
+  @override
+  String get imageFileFilter =>
+      '画像|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|すべてのファイル|*.*';
+
+  @override
+  String get errPickImage => '画像を選択できません';
+
+  @override
+  String get previewDialogTitle => 'プレビューを開く';
+
+  @override
+  String get previewFileFilter =>
+      'PPTX と配置|*.pptx;*.json|PowerPoint|*.pptx|配置 JSON|*.json';
+
+  @override
+  String get errPickFile => 'ファイルを選択できません';
+
+  @override
+  String get taskFileFilter =>
+      'タスクファイル|*.ziq;*.zit;*.zii;*.zig;*.zia;*.zip|すべてのファイル|*.*';
+
+  @override
+  String get errPickTask => 'タスクファイルを選択できません';
+
+  @override
+  String get errRegistrationResult => '登録結果を読めません';
+
+  @override
+  String get errPickFolder => 'フォルダを選択できません';
+
+  @override
+  String get errProjectFormat => 'プロジェクトの形式が違います';
+
+  @override
+  String get errAddLayout => 'レイアウトを追加できません';
+
+  @override
+  String get errAddSlide => 'スライドを追加できません';
+
+  @override
+  String get errChangeSlideLayout => 'スライドのレイアウトを変更できません';
+
+  @override
+  String get errDeleteSlide => 'スライドを削除できません';
+
+  @override
+  String get errPreviewPptx => 'PPTX をプレビューできません';
+
+  @override
+  String get errRegisterList => '一覧を登録できません';
+
+  @override
+  String get errSaveAssignment => '割付ルールを保存できません';
+
+  @override
+  String get errReadCandidates => '割付候補を読めません';
+
+  @override
+  String get errSpreadSlides => 'スライドへ広げられません';
+
+  @override
+  String get errMakeCandidates => '割付候補を作れません';
+
+  @override
+  String get errApplyCandidates => '割付候補を採用できません';
+
+  @override
+  String get errApplyFinding => '見解を反映できません';
+
+  @override
+  String get errSavePageTitle => 'ページタイトルを保存できません';
+
+  @override
+  String get errCreateProject => 'プロジェクトを作成できません';
+
+  @override
+  String get errReadLayoutProposal => 'レイアウト案を読めません';
+
+  @override
+  String get errApplyLayoutProposal => 'レイアウト案を適用できません';
+
+  @override
+  String get errCreateMasterRoi => 'マスター ROI を作れません';
+
+  @override
+  String get errExpandMasterRoi => 'マスター ROI を展開できません';
+
+  @override
+  String get errAddTable => '表を追加できません';
+
+  @override
+  String get errAddRow => '行を追加できません';
+
+  @override
+  String get errAddColumn => '列を追加できません';
+
+  @override
+  String get errTransformFrame => '画像枠を変形できません';
+
+  @override
+  String get errArrangeZoom => '拡大画像を並べられません';
+
+  @override
+  String get errAddFrame => '画像枠を追加できません';
+
+  @override
+  String get errDeleteFrame => '画像枠を削除できません';
+
+  @override
+  String get errChangeImageKind => '画像の種類を変更できません';
+
+  @override
+  String get errCreateGroup => 'グループを作れません';
+
+  @override
+  String get errAddToGroup => 'グループに加えられません';
+
+  @override
+  String get errRemoveFromGroup => 'グループから外せません';
+
+  @override
+  String get errSaveCell => 'セルを保存できません';
+
+  @override
+  String get errRegisterImage => '画像を登録できません';
+
+  @override
+  String get errDeleteAssetRecord => '素材の記録を削除できません';
+
+  @override
+  String get errShareAsset => '素材を共有できません';
+
+  @override
+  String get errAssignAsset => '素材を割り当てられません';
+
+  @override
+  String get errAssignImage => '画像を割り当てられません';
+
+  @override
+  String get errUnassignImage => '画像の割当を外せません';
+
+  @override
+  String get errSaveNotePosition => '注釈の位置を保存できません';
+
+  @override
+  String get errResetNotePosition => '注釈を自動位置へ戻せません';
+
+  @override
+  String get errSaveRoiNote => 'ROI の注釈を保存できません';
+
+  @override
+  String get errDeleteRoi => 'ROI の削除に失敗しました';
+
+  @override
+  String get errSaveRoi => 'ROI の保存に失敗しました';
+
+  @override
+  String get errClipboardEmpty => 'クリップボードに画像がありません';
+
+  @override
+  String get errClipboardRead => 'クリップボードを読めません';
+
+  @override
+  String get errFolderMissing => 'フォルダが見つかりません';
+
+  @override
+  String get errFolderNoImages => 'フォルダ内に画像がありません';
+
+  @override
+  String get errNoImageFiles => '画像ファイルがありません';
+
+  @override
+  String get errVtvRoot => 'VTVのtaskフォルダが見つかりません';
+
+  @override
+  String errVtvFolder(String group, String task) {
+    return 'グループ $group、タスク $task の画像フォルダが見つかりません';
+  }
+
+  @override
+  String errVtvNoImages(String group, String task) {
+    return 'グループ $group、タスク $task に画像がありません';
+  }
+
+  @override
+  String errVtvImagesMissing(String group, String task) {
+    return 'グループ $group、タスク $task の画像がありません';
+  }
+
+  @override
+  String get errTaskMissing => 'タスクファイルが見つかりません';
+
+  @override
+  String get errTaskRead => 'タスクファイルを読めません';
+
+  @override
+  String get errTaskCatalogTooBig => 'タスクファイルの目録が大きすぎます';
+
+  @override
+  String get errEncryptedImage => '暗号化された画像は読めません';
+
+  @override
+  String get errImageTooLarge => '画像が大きすぎて読み込めません';
+
+  @override
+  String get errUnsupportedCompression => 'この圧縮形式の画像は読めません';
+
+  @override
+  String get errTaskImageMissing => 'タスクファイル内の画像が見つかりません';
+
+  @override
+  String get errExtractImage => '画像を展開できません';
+
+  @override
+  String get errTaskUnsupported => 'このタスクファイルは読めません';
+
+  @override
+  String get errTaskTruncated => 'タスクファイルが途中で切れています';
+
+  @override
+  String get errClassifyUnreadable => '分類結果を読み取れませんでした';
+
+  @override
+  String get errClassifyLines =>
+      '分類結果を読み取れませんでした。各行が「ファイル名 => 分類名」になっているか確認してください。';
+
+  @override
+  String get errOllamaDown => 'Ollama が起動していません';
+
+  @override
+  String get errOllamaTimeout => '分類が時間内に終わりませんでした';
+
+  @override
+  String get errOllamaNetwork => 'Ollama と通信できません';
+
+  @override
+  String get errOllamaNoModel => 'Ollama にモデルがありません';
+
+  @override
+  String get errOllamaBadResponse => 'Ollama の応答が不正です';
+
+  @override
+  String get errElementShape => 'element がオブジェクトではない';
+
+  @override
+  String get errJsonObject => 'JSON オブジェクトではない';
+
+  @override
+  String get errTableRows => 'tableRows が配列ではない';
+
+  @override
+  String get errLineEnd => '線の端がオブジェクトではない';
+
+  @override
+  String get evalSectionTitle => '評価依頼書';
+
+  @override
+  String get evalSectionBody =>
+      '評価依頼書をクリップボードにコピーしてから読み込みます。フォルダを作ったあと、用紙の縦横を選んでプロジェクトを作成します。';
+
+  @override
+  String get evalReadClipboard => 'クリップボードから読み込む';
+
+  @override
+  String get evalReadAgain => '読み直す';
+
+  @override
+  String get evalClipboardEmpty => 'クリップボードに文字がありません';
+
+  @override
+  String get evalUnreadable =>
+      '評価依頼書を読み取れません。案件No、正式案件名、正式取引先名、正式取引担当者名を確認してください。';
+
+  @override
+  String get evalDealNo => '案件No';
+
+  @override
+  String get evalAccount => '取引先';
+
+  @override
+  String get evalProject => '案件名';
+
+  @override
+  String get evalContact => '担当者';
+
+  @override
+  String get evalFolder => 'フォルダ';
+
+  @override
+  String get evalReportName => 'レポート名';
+
+  @override
+  String get evalCreateFolder => 'フォルダを作成';
+
+  @override
+  String get evalCreatingFolder => 'フォルダを作成しています';
+
+  @override
+  String get evalFolderCreated => 'フォルダを作成しました。';
+
+  @override
+  String get evalFilesRenamed => 'フォルダを作成し、選んだ向きの評価レポートと機器リストの名前を変えました。';
+
+  @override
+  String get evalFolderExists =>
+      'この案件のフォルダは既にあります。選んだ向きの評価レポートと機器リストの名前を変えました。';
+
+  @override
+  String get evalChooseOrientation => '評価レポートの縦か横を選んでから作成してください。';
+
+  @override
+  String get evalReportFileMissing => '選んだ向きの評価レポート、または機器リストが見つかりません。';
+
+  @override
+  String get evalRootMissing => '評価フォルダの保存先が見つかりません';
+
+  @override
+  String get evalTemplateMissing => 'ひな形フォルダが見つかりません';
+
+  @override
+  String get evalCreateFailed => 'フォルダを作成できませんでした';
+
+  @override
+  String get evalCreateInFolder => '表紙を記入して進む';
+
+  @override
+  String get evalPreparedHint => '次のボタンで表紙・機器リスト・カメラ視野を記入し、レイアウト編集へ進みます。';
+
+  @override
+  String get coverTitle => '表紙と評価結果';
+
+  @override
+  String get coverBody =>
+      '依頼書の内容を確認して、表紙と評価結果のスライドに書き込みます。評価結果と見解は空欄のままにして、あとから書けます。';
+
+  @override
+  String get coverSectionCover => '表紙';
+
+  @override
+  String get coverSectionWork => '作業情報';
+
+  @override
+  String get coverSectionResult => '評価結果';
+
+  @override
+  String get coverAccount => '取引先';
+
+  @override
+  String get coverContact => '担当者';
+
+  @override
+  String get coverProject => '案件名';
+
+  @override
+  String get coverEdition => '版';
+
+  @override
+  String get coverCreated => '初版作成日';
+
+  @override
+  String get coverUpdated => '最終更新日';
+
+  @override
+  String get coverProduct => '製品名称';
+
+  @override
+  String get coverSize => '製品サイズ';
+
+  @override
+  String get coverInspection => '検査項目';
+
+  @override
+  String get coverResult => '評価結果';
+
+  @override
+  String get coverOpinion => '見解';
+
+  @override
+  String get coverWrite => '書き込んで進む';
+
+  @override
+  String get coverWritten => '表紙と評価結果を評価レポートに記入しました。';
+
+  @override
+  String get coverRequired => '取引先、担当者、案件名を入力してください。';
+
+  @override
+  String get coverWriting => '表紙と評価結果を書き込んでいます';
+
+  @override
+  String get coverWriteFailed => '表紙を書き込めませんでした';
+
+  @override
+  String get equipmentWriting => '機器リストとカメラ視野を書き込んでいます';
+
+  @override
+  String get equipmentWriteFailed => '機器リストを書き込めませんでした';
+
+  @override
+  String get equipmentXlsmMissing => '機器リストの xlsm が見つかりません';
+
+  @override
+  String get evalChooseOtherFolder => '別のフォルダを選ぶ';
+
+  @override
+  String get evalDestination => '保存先';
+
+  @override
+  String get settingsTooltip => '既定のフォルダとテンプレート';
+
+  @override
+  String get settingsTitle => '既定の場所';
+
+  @override
+  String get settingsBody => 'ここで変えた場所とテンプレートは保存され、次回からも使います。空欄は標準の場所です。';
+
+  @override
+  String get settingsCaseRoot => '案件フォルダの作成先';
+
+  @override
+  String get settingsCaseRootHint => '空欄のときは次の場所です。';
+
+  @override
+  String get settingsMasterFolder => 'ひな形フォルダ';
+
+  @override
+  String get settingsMasterFolderHint =>
+      '空欄のときは、作成先の中で名前が「●新規フォルダ」で始まるフォルダをコピーします。';
+
+  @override
+  String get settingsLandscapePptx => '評価レポート 横のテンプレート';
+
+  @override
+  String get settingsPortraitPptx => '評価レポート 縦のテンプレート';
+
+  @override
+  String get settingsTemplateHint => '空欄のときは、アプリに同梱されたテンプレートを使います。';
+
+  @override
+  String get settingsBrowse => '参照';
+
+  @override
+  String get settingsUseDefault => '標準に戻す';
+
+  @override
+  String get settingsSave => '保存';
+
+  @override
+  String get settingsPathMissing => '指定したフォルダが見つかりません';
+
+  @override
+  String get settingsFileMissing => '指定したテンプレートが見つかりません';
+
+  @override
+  String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
+}

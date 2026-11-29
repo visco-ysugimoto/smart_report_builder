@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
@@ -45,7 +47,8 @@ class _FindingEditorState extends State<FindingEditor> {
     if (state.titleTemplate != _seenTitle && _title.text == _seenTitle) {
       _title.text = state.titleTemplate;
     }
-    if (state.captionTemplate != _seenCaption && _caption.text == _seenCaption) {
+    if (state.captionTemplate != _seenCaption &&
+        _caption.text == _seenCaption) {
       _caption.text = state.captionTemplate;
     }
     _seenTitle = state.titleTemplate;
@@ -65,6 +68,7 @@ class _FindingEditorState extends State<FindingEditor> {
     final scheme = Theme.of(context).colorScheme;
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
+    final l10n = AppLocalizations.of(context);
     final caption = _captionStyle(state.projectJson);
     return Card(
       child: Padding(
@@ -77,60 +81,74 @@ class _FindingEditorState extends State<FindingEditor> {
                 const Icon(Icons.edit_note_outlined, size: 20),
                 const SizedBox(width: 8),
                 Text(
-                  '展開時のテンプレート',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  l10n.findingTemplates,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              data: Theme.of(
+                context,
+              ).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 key: const Key('finding-tokens'),
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: 8),
                 title: Text(
-                  '差し込み {page} {index} {n} {comment}',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                  findingTokenLine(l10n),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '{page} ページ番号（{slide} も同じ）\n'
-                      '{index} 分類の中の番号\n'
-                      '{n} 一覧の通し番号\n'
-                      '{group} {task} {txt} {comment} {file}\n'
-                      '枠ごとなら {index1} {comment2}',
-                      style: TextStyle(fontSize: 11, height: 1.35, color: scheme.onSurfaceVariant),
+                      findingTokenHelpText(l10n),
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.35,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            Text('スライドタイトル', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              l10n.slideTitle,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             const SizedBox(height: 4),
             TextField(
               key: const Key('finding-title'),
               controller: _title,
-              decoration: const InputDecoration(
-                hintText: '例: g{group}/{task} - {comment}',
-              ),
+              decoration: InputDecoration(hintText: slideTitleHintText(l10n)),
               onChanged: (_) => _schedule(),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: Text('説明文 / 見解', style: Theme.of(context).textTheme.labelMedium),
+                  child: Text(
+                    l10n.captionLabel,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
                 ),
-                Text('使う', style: Theme.of(context).textTheme.labelSmall),
+                Text(
+                  l10n.useCaption,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
                 Switch(
                   key: const Key('caption-shown'),
                   value: caption.shown,
-                  onChanged: state.busy ? null : (value) => service.setCaptionShown(value),
+                  onChanged: state.busy
+                      ? null
+                      : (value) => service.setCaptionShown(value),
                 ),
               ],
             ),
@@ -142,21 +160,22 @@ class _FindingEditorState extends State<FindingEditor> {
                 maxLines: null,
                 expands: true,
                 textAlignVertical: TextAlignVertical.top,
-                decoration: const InputDecoration(
-                  hintText: '例: {page}ページ {comment} の{index}枚目（通し{n}）',
-                ),
+                decoration: InputDecoration(hintText: captionHintText(l10n)),
                 onChanged: (_) => _schedule(),
               ),
             ),
             const SizedBox(height: 10),
-            Text('説明文の位置', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              l10n.captionPlace,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             const SizedBox(height: 4),
             SegmentedButton<String>(
               key: const Key('caption-place'),
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'below', label: Text('画像の下')),
-                ButtonSegment(value: 'above', label: Text('画像の上')),
+              segments: [
+                ButtonSegment(value: 'below', label: Text(l10n.belowImage)),
+                ButtonSegment(value: 'above', label: Text(l10n.aboveImage)),
               ],
               selected: {caption.place},
               onSelectionChanged: state.busy
@@ -169,7 +188,10 @@ class _FindingEditorState extends State<FindingEditor> {
                     },
             ),
             const SizedBox(height: 8),
-            Text('説明文のサイズ', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              l10n.captionSize,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             const SizedBox(height: 4),
             DropdownButtonFormField<int>(
               key: Key('caption-size:${caption.fontPt}'),
@@ -191,13 +213,16 @@ class _FindingEditorState extends State<FindingEditor> {
                   ? null
                   : (value) {
                       if (value != null && value != caption.fontPt) {
-                        service.setTextSize(textId: caption.id, size: value.toDouble());
+                        service.setTextSize(
+                          textId: caption.id,
+                          size: value.toDouble(),
+                        );
                       }
                     },
             ),
             const SizedBox(height: 8),
             Text(
-              '欄の外か 1 秒後に自動で保存されます',
+              l10n.autosaveHint,
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           ],
@@ -207,7 +232,12 @@ class _FindingEditorState extends State<FindingEditor> {
   }
 
   _CaptionStyle _captionStyle(String? projectJson) {
-    const fallback = _CaptionStyle(id: 'text-caption', shown: true, place: 'below', fontPt: 12);
+    const fallback = _CaptionStyle(
+      id: 'text-caption',
+      shown: true,
+      place: 'below',
+      fontPt: 12,
+    );
     if (projectJson == null) return fallback;
     try {
       final decoded = jsonDecode(projectJson);
@@ -230,7 +260,9 @@ class _FindingEditorState extends State<FindingEditor> {
         id: root['id']?.toString() ?? 'text-caption',
         shown: root['shown'] != false,
         place: root['place'] == 'before' ? 'above' : 'below',
-        fontPt: const {9, 10, 11, 12, 14, 16, 18, 22, 28, 36}.contains(font) ? font : 12,
+        fontPt: const {9, 10, 11, 12, 14, 16, 18, 22, 28, 36}.contains(font)
+            ? font
+            : 12,
       );
     }
     final children = root['children'];
@@ -253,9 +285,6 @@ class _FindingEditorState extends State<FindingEditor> {
     final state = _state;
     if (state == null || !state.hasOpenProject) return;
     final service = AppScope.serviceOf(context);
-    await service.setTemplates(
-      title: _title.text,
-      caption: _caption.text,
-    );
+    await service.setTemplates(title: _title.text, caption: _caption.text);
   }
 }

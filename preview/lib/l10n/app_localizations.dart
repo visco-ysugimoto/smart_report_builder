@@ -1,0 +1,2420 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_en.dart';
+import 'app_localizations_ja.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('ja'),
+  ];
+
+  /// No description provided for @language.
+  ///
+  /// In ja, this message translates to:
+  /// **'言語'**
+  String get language;
+
+  /// No description provided for @languageJapanese.
+  ///
+  /// In ja, this message translates to:
+  /// **'日本語'**
+  String get languageJapanese;
+
+  /// No description provided for @languageEnglish.
+  ///
+  /// In ja, this message translates to:
+  /// **'English'**
+  String get languageEnglish;
+
+  /// No description provided for @cancel.
+  ///
+  /// In ja, this message translates to:
+  /// **'キャンセル'**
+  String get cancel;
+
+  /// No description provided for @close.
+  ///
+  /// In ja, this message translates to:
+  /// **'閉じる'**
+  String get close;
+
+  /// No description provided for @save.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存'**
+  String get save;
+
+  /// No description provided for @add.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加'**
+  String get add;
+
+  /// No description provided for @undoTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'元に戻す (Ctrl+Z)'**
+  String get undoTooltip;
+
+  /// No description provided for @redoTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'やり直す (Ctrl+Y)'**
+  String get redoTooltip;
+
+  /// No description provided for @stepStart.
+  ///
+  /// In ja, this message translates to:
+  /// **'開始・ソース登録'**
+  String get stepStart;
+
+  /// No description provided for @stepMaster.
+  ///
+  /// In ja, this message translates to:
+  /// **'1枚目を型として編集'**
+  String get stepMaster;
+
+  /// No description provided for @stepExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'展開して個別調整'**
+  String get stepExpand;
+
+  /// No description provided for @startHeadline.
+  ///
+  /// In ja, this message translates to:
+  /// **'レポートを素早く作る'**
+  String get startHeadline;
+
+  /// No description provided for @startSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。'**
+  String get startSubtitle;
+
+  /// No description provided for @existingProjectTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'このフォルダにはプロジェクトがあります'**
+  String get existingProjectTitle;
+
+  /// No description provided for @existingProjectBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存のプロジェクトを開くか、project.json と report.pptx を置き換えて新しく作ります。'**
+  String get existingProjectBody;
+
+  /// No description provided for @openExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存を開く'**
+  String get openExisting;
+
+  /// No description provided for @recreateProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'新しく作り直す'**
+  String get recreateProject;
+
+  /// No description provided for @newProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'新規プロジェクト'**
+  String get newProject;
+
+  /// No description provided for @paper.
+  ///
+  /// In ja, this message translates to:
+  /// **'用紙'**
+  String get paper;
+
+  /// No description provided for @paperBlank.
+  ///
+  /// In ja, this message translates to:
+  /// **'16:9 (ブランク)'**
+  String get paperBlank;
+
+  /// No description provided for @paperLandscape.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポート 横'**
+  String get paperLandscape;
+
+  /// No description provided for @paperPortrait.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポート 縦'**
+  String get paperPortrait;
+
+  /// No description provided for @firstSlideTemplate.
+  ///
+  /// In ja, this message translates to:
+  /// **'1 枚目の型'**
+  String get firstSlideTemplate;
+
+  /// No description provided for @presetSingle.
+  ///
+  /// In ja, this message translates to:
+  /// **'1 枚'**
+  String get presetSingle;
+
+  /// No description provided for @presetHorizontal2.
+  ///
+  /// In ja, this message translates to:
+  /// **'横 2 枚'**
+  String get presetHorizontal2;
+
+  /// No description provided for @presetHorizontal3.
+  ///
+  /// In ja, this message translates to:
+  /// **'横 3 枚'**
+  String get presetHorizontal3;
+
+  /// No description provided for @presetHorizontal4.
+  ///
+  /// In ja, this message translates to:
+  /// **'横 4 枚'**
+  String get presetHorizontal4;
+
+  /// No description provided for @presetVertical2.
+  ///
+  /// In ja, this message translates to:
+  /// **'縦 2 枚'**
+  String get presetVertical2;
+
+  /// No description provided for @presetVertical3.
+  ///
+  /// In ja, this message translates to:
+  /// **'縦 3 枚'**
+  String get presetVertical3;
+
+  /// No description provided for @presetGrid.
+  ///
+  /// In ja, this message translates to:
+  /// **'2×2 グリッド'**
+  String get presetGrid;
+
+  /// No description provided for @presetZoom.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像 + 拡大'**
+  String get presetZoom;
+
+  /// No description provided for @createHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存先フォルダを選び、プロジェクトを作成します'**
+  String get createHint;
+
+  /// No description provided for @createButton.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを選んで作成'**
+  String get createButton;
+
+  /// No description provided for @openProjectTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存を開く'**
+  String get openProjectTitle;
+
+  /// No description provided for @openProjectBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'project.json を選ぶと、同じフォルダの layout.json と report.pptx を使って続きから始められます。'**
+  String get openProjectBody;
+
+  /// No description provided for @openProjectButton.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを開く'**
+  String get openProjectButton;
+
+  /// No description provided for @addText.
+  ///
+  /// In ja, this message translates to:
+  /// **'テキストを追加'**
+  String get addText;
+
+  /// No description provided for @expandWithTemplate.
+  ///
+  /// In ja, this message translates to:
+  /// **'この型でスライドを展開'**
+  String get expandWithTemplate;
+
+  /// No description provided for @exportTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX を書き出す'**
+  String get exportTitle;
+
+  /// No description provided for @exportPath.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存先パス'**
+  String get exportPath;
+
+  /// No description provided for @exportAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き出す'**
+  String get exportAction;
+
+  /// No description provided for @editFirstSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'1枚目を編集'**
+  String get editFirstSlide;
+
+  /// No description provided for @slideCountLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚のスライド'**
+  String slideCountLabel(int count);
+
+  /// No description provided for @reexpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'再展開'**
+  String get reexpand;
+
+  /// No description provided for @saveAsPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX として保存'**
+  String get saveAsPptx;
+
+  /// No description provided for @findingTemplates.
+  ///
+  /// In ja, this message translates to:
+  /// **'展開時のテンプレート'**
+  String get findingTemplates;
+
+  /// No description provided for @findingTokens.
+  ///
+  /// In ja, this message translates to:
+  /// **'差し込み {page} {index} {n} {comment}'**
+  String findingTokens(Object comment, Object index, Object n, Object page);
+
+  /// No description provided for @findingTokenHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'{page} ページ番号（{slide} も同じ）\n{index} 分類の中の番号\n{n} 一覧の通し番号\n{group} {task} {txt} {comment} {file}\n枠ごとなら {index1} {comment2}'**
+  String findingTokenHelp(
+    Object comment,
+    Object comment2,
+    Object file,
+    Object group,
+    Object index,
+    Object index1,
+    Object n,
+    Object page,
+    Object slide,
+    Object task,
+    Object txt,
+  );
+
+  /// No description provided for @slideTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドタイトル'**
+  String get slideTitle;
+
+  /// No description provided for @slideTitleHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: g{group}/{task} - {comment}'**
+  String slideTitleHint(Object comment, Object group, Object task);
+
+  /// No description provided for @captionLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'説明文 / 見解'**
+  String get captionLabel;
+
+  /// No description provided for @useCaption.
+  ///
+  /// In ja, this message translates to:
+  /// **'使う'**
+  String get useCaption;
+
+  /// No description provided for @captionHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: {page}ページ {comment} の{index}枚目（通し{n}）'**
+  String captionHint(Object comment, Object index, Object n, Object page);
+
+  /// No description provided for @captionPlace.
+  ///
+  /// In ja, this message translates to:
+  /// **'説明文の位置'**
+  String get captionPlace;
+
+  /// No description provided for @belowImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の下'**
+  String get belowImage;
+
+  /// No description provided for @aboveImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の上'**
+  String get aboveImage;
+
+  /// No description provided for @belowCenter.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の下中央'**
+  String get belowCenter;
+
+  /// No description provided for @captionSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'説明文のサイズ'**
+  String get captionSize;
+
+  /// No description provided for @autosaveHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'欄の外か 1 秒後に自動で保存されます'**
+  String get autosaveHint;
+
+  /// No description provided for @emptySlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを開くと、ここにスライドが出ます'**
+  String get emptySlide;
+
+  /// No description provided for @selectZoomSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大元を選択'**
+  String get selectZoomSource;
+
+  /// No description provided for @captionPlaceholder.
+  ///
+  /// In ja, this message translates to:
+  /// **'（説明文・展開時に自動挿入されます）'**
+  String get captionPlaceholder;
+
+  /// No description provided for @dragResize.
+  ///
+  /// In ja, this message translates to:
+  /// **'ドラッグで移動、角で拡大・縮小'**
+  String get dragResize;
+
+  /// No description provided for @kind.
+  ///
+  /// In ja, this message translates to:
+  /// **'種類'**
+  String get kind;
+
+  /// No description provided for @image.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像'**
+  String get image;
+
+  /// No description provided for @zoomImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大画像'**
+  String get zoomImage;
+
+  /// No description provided for @heading.
+  ///
+  /// In ja, this message translates to:
+  /// **'見出し'**
+  String get heading;
+
+  /// No description provided for @headingHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: {comment} {index}'**
+  String headingHint(Object comment, Object index);
+
+  /// No description provided for @headingSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'見出しのサイズ'**
+  String get headingSize;
+
+  /// No description provided for @zoomSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大元'**
+  String get zoomSource;
+
+  /// No description provided for @noNormalFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'通常の画像枠がありません'**
+  String get noNormalFrame;
+
+  /// No description provided for @zoomFrameHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大する枠'**
+  String get zoomFrameHint;
+
+  /// No description provided for @roiHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'赤枠の内側で移動、辺や角で大きさを変えられます'**
+  String get roiHint;
+
+  /// No description provided for @assignment.
+  ///
+  /// In ja, this message translates to:
+  /// **'割当: {name}'**
+  String assignment(String name);
+
+  /// No description provided for @fitFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'合わせる'**
+  String get fitFrame;
+
+  /// No description provided for @shrink.
+  ///
+  /// In ja, this message translates to:
+  /// **'縮小'**
+  String get shrink;
+
+  /// No description provided for @enlarge.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大'**
+  String get enlarge;
+
+  /// No description provided for @textLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'テキスト'**
+  String get textLabel;
+
+  /// No description provided for @textSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'文字サイズ'**
+  String get textSize;
+
+  /// No description provided for @frameWidth.
+  ///
+  /// In ja, this message translates to:
+  /// **'枠の幅'**
+  String get frameWidth;
+
+  /// No description provided for @deleteThisText.
+  ///
+  /// In ja, this message translates to:
+  /// **'このテキストを削除'**
+  String get deleteThisText;
+
+  /// No description provided for @textDragHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'枠の中をドラッグすると移動、辺や角で幅と高さを変えられます'**
+  String get textDragHint;
+
+  /// No description provided for @issueCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 件の不足'**
+  String issueCount(int count);
+
+  /// No description provided for @selectSlideHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを選ぶと、ここで編集できます'**
+  String get selectSlideHint;
+
+  /// No description provided for @slideOnlyEdit.
+  ///
+  /// In ja, this message translates to:
+  /// **'このスライドだけの編集'**
+  String get slideOnlyEdit;
+
+  /// No description provided for @pageTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページタイトル'**
+  String get pageTitle;
+
+  /// No description provided for @findingBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'見解・説明'**
+  String get findingBody;
+
+  /// No description provided for @deleteSelectedText.
+  ///
+  /// In ja, this message translates to:
+  /// **'選択中のテキストを削除'**
+  String get deleteSelectedText;
+
+  /// No description provided for @inspectorHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'タイトルと説明文はこのスライドだけに反映されます。画像の見出しは枠を選んで編集し、追加したテキストは枠の辺で幅を変えられます。'**
+  String get inspectorHelp;
+
+  /// No description provided for @thisSlideLayout.
+  ///
+  /// In ja, this message translates to:
+  /// **'このスライドの並び'**
+  String get thisSlideLayout;
+
+  /// No description provided for @frameLayout.
+  ///
+  /// In ja, this message translates to:
+  /// **'枠の並び'**
+  String get frameLayout;
+
+  /// No description provided for @imageSources.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像ソース'**
+  String get imageSources;
+
+  /// No description provided for @imageCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚'**
+  String imageCount(int count);
+
+  /// No description provided for @filterByName.
+  ///
+  /// In ja, this message translates to:
+  /// **'名前で絞り込み'**
+  String get filterByName;
+
+  /// No description provided for @clearTray.
+  ///
+  /// In ja, this message translates to:
+  /// **'トレイを空にする'**
+  String get clearTray;
+
+  /// No description provided for @addGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類を追加'**
+  String get addGroup;
+
+  /// No description provided for @classifyByName.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル名で分類に振り分ける'**
+  String get classifyByName;
+
+  /// No description provided for @classifyPickedFiles.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを選んで振り分け'**
+  String get classifyPickedFiles;
+
+  /// No description provided for @classifyClipboard.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードを振り分け'**
+  String get classifyClipboard;
+
+  /// No description provided for @classifyWithAi.
+  ///
+  /// In ja, this message translates to:
+  /// **'この一覧を AI で振り分け'**
+  String get classifyWithAi;
+
+  /// No description provided for @classifyWithCloud.
+  ///
+  /// In ja, this message translates to:
+  /// **'クラウドAIへ渡す文を作る'**
+  String get classifyWithCloud;
+
+  /// No description provided for @removeSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'このソースを外す'**
+  String get removeSource;
+
+  /// No description provided for @movedToCatchAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'「{label}」の画像 {count} 枚を「{dest}」へ移しました'**
+  String movedToCatchAll(String label, int count, String dest);
+
+  /// No description provided for @importFromVtv.
+  ///
+  /// In ja, this message translates to:
+  /// **'VTV から画像を取り込む'**
+  String get importFromVtv;
+
+  /// No description provided for @vtvHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'C:\\viscotech\\task のグループとタスクを指定します'**
+  String get vtvHint;
+
+  /// No description provided for @groupLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループ'**
+  String get groupLabel;
+
+  /// No description provided for @taskLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスク'**
+  String get taskLabel;
+
+  /// No description provided for @importAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'取り込む'**
+  String get importAction;
+
+  /// No description provided for @noImagesToClassify.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類する画像がありません'**
+  String get noImagesToClassify;
+
+  /// No description provided for @classifyingByPrefix.
+  ///
+  /// In ja, this message translates to:
+  /// **'先頭の記号で分類しています。'**
+  String get classifyingByPrefix;
+
+  /// No description provided for @classifyingByName.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル名を分類しています。'**
+  String get classifyingByName;
+
+  /// No description provided for @classifyingByInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'指示に沿ってファイル名を分類しています。'**
+  String get classifyingByInstruction;
+
+  /// No description provided for @classifyingMissingName.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類名がファイル名に無い画像を見ています（{completed} / {total}）'**
+  String classifyingMissingName(int completed, int total);
+
+  /// No description provided for @classifyingProgress.
+  ///
+  /// In ja, this message translates to:
+  /// **'指示に沿って分類しています（{completed} / {total}）'**
+  String classifyingProgress(int completed, int total);
+
+  /// No description provided for @classificationUnchanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類の変更はありません'**
+  String get classificationUnchanged;
+
+  /// No description provided for @classificationUpdated.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚の分類を更新しました'**
+  String classificationUpdated(int count);
+
+  /// No description provided for @classificationFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル名の分類に失敗しました'**
+  String get classificationFailed;
+
+  /// No description provided for @noImagesToAdd.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加できる画像がありません'**
+  String get noImagesToAdd;
+
+  /// No description provided for @addedToGroups.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚を分類に追加しました'**
+  String addedToGroups(int count);
+
+  /// No description provided for @unclassifiedImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類できない画像が {count} 枚あります'**
+  String unclassifiedImages(int count);
+
+  /// No description provided for @unclassifiedHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル名に分類名が含まれていません。追加先を選ぶか、これらの画像は追加しません。'**
+  String get unclassifiedHelp;
+
+  /// No description provided for @doNotAdd.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加しない'**
+  String get doNotAdd;
+
+  /// No description provided for @addToThisGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'この分類に追加'**
+  String get addToThisGroup;
+
+  /// No description provided for @addedImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚を追加しました'**
+  String addedImages(int count);
+
+  /// No description provided for @folder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ'**
+  String get folder;
+
+  /// No description provided for @file.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル'**
+  String get file;
+
+  /// No description provided for @useAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべて使う'**
+  String get useAll;
+
+  /// No description provided for @clearAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべて外す'**
+  String get clearAll;
+
+  /// No description provided for @sameIndex.
+  ///
+  /// In ja, this message translates to:
+  /// **'各コメントの同じ番目'**
+  String get sameIndex;
+
+  /// No description provided for @nthImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'{number}枚目'**
+  String nthImage(int number);
+
+  /// No description provided for @useOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'だけ使う'**
+  String get useOnly;
+
+  /// No description provided for @useOnlyTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'この番目だけを使い、ほかは外します'**
+  String get useOnlyTooltip;
+
+  /// No description provided for @alsoUse.
+  ///
+  /// In ja, this message translates to:
+  /// **'この番目も使う対象に加えます'**
+  String get alsoUse;
+
+  /// No description provided for @classifyInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類の指示'**
+  String get classifyInstruction;
+
+  /// No description provided for @howToSplit.
+  ///
+  /// In ja, this message translates to:
+  /// **'どう分けるか'**
+  String get howToSplit;
+
+  /// No description provided for @splitHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: 先頭の記号（B や S）ごとに分ける'**
+  String get splitHint;
+
+  /// No description provided for @splitWithInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'この指示で振り分け'**
+  String get splitWithInstruction;
+
+  /// No description provided for @cloudClassify.
+  ///
+  /// In ja, this message translates to:
+  /// **'クラウドAIで振り分け'**
+  String get cloudClassify;
+
+  /// No description provided for @cloudClassifyHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'普段使っているチャットAIに、下の文を貼り付けてください。返ってきた文章を貼ると、この一覧の分類に反映します。文に入るのはファイル名だけです。'**
+  String get cloudClassifyHelp;
+
+  /// No description provided for @copied.
+  ///
+  /// In ja, this message translates to:
+  /// **'コピーしました'**
+  String get copied;
+
+  /// No description provided for @copyPrompt.
+  ///
+  /// In ja, this message translates to:
+  /// **'文をコピー'**
+  String get copyPrompt;
+
+  /// No description provided for @aiReply.
+  ///
+  /// In ja, this message translates to:
+  /// **'AIの返答'**
+  String get aiReply;
+
+  /// No description provided for @applyResult.
+  ///
+  /// In ja, this message translates to:
+  /// **'この結果を反映'**
+  String get applyResult;
+
+  /// No description provided for @groupName.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類名'**
+  String get groupName;
+
+  /// No description provided for @groupNameHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: 傷'**
+  String get groupNameHint;
+
+  /// No description provided for @addImagesToGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'この分類に画像を追加'**
+  String get addImagesToGroup;
+
+  /// No description provided for @addFiles.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを追加'**
+  String get addFiles;
+
+  /// No description provided for @pasteClipboard.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードから貼り付け'**
+  String get pasteClipboard;
+
+  /// No description provided for @deleteEmptyGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'この分類を削除'**
+  String get deleteEmptyGroup;
+
+  /// No description provided for @deleteGroupMove.
+  ///
+  /// In ja, this message translates to:
+  /// **'この分類を削除し、画像はその他へ移す'**
+  String get deleteGroupMove;
+
+  /// No description provided for @unusedImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}（使わない）'**
+  String unusedImage(String name);
+
+  /// No description provided for @removeFromList.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧から削除'**
+  String get removeFromList;
+
+  /// No description provided for @emptyTrayHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'上のアイコンから\n画像を取り込みます'**
+  String get emptyTrayHint;
+
+  /// No description provided for @slides.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライド'**
+  String get slides;
+
+  /// No description provided for @notExpanded.
+  ///
+  /// In ja, this message translates to:
+  /// **'まだ展開していません'**
+  String get notExpanded;
+
+  /// No description provided for @catchAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'その他'**
+  String get catchAll;
+
+  /// No description provided for @registeredImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'登録した画像'**
+  String get registeredImages;
+
+  /// No description provided for @slideOne.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライド1'**
+  String get slideOne;
+
+  /// No description provided for @fileBatchLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル {count} 件'**
+  String fileBatchLabel(int count);
+
+  /// No description provided for @previewModeReal.
+  ///
+  /// In ja, this message translates to:
+  /// **'実データプレビュー'**
+  String get previewModeReal;
+
+  /// No description provided for @previewModePartial.
+  ///
+  /// In ja, this message translates to:
+  /// **'一部が実データ'**
+  String get previewModePartial;
+
+  /// No description provided for @previewModeProvisional.
+  ///
+  /// In ja, this message translates to:
+  /// **'仮プレビュー'**
+  String get previewModeProvisional;
+
+  /// No description provided for @violationUnassigned.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} に画像が割り当てられていません'**
+  String violationUnassigned(String name);
+
+  /// No description provided for @violationMissingAsset.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} の画像ファイルが見つかりません'**
+  String violationMissingAsset(String name);
+
+  /// No description provided for @violationTextOverflow.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} の文章が枠に入りきりません。縦幅を広げるか、文字を小さくしてください'**
+  String violationTextOverflow(String name);
+
+  /// No description provided for @violationOverlap.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} が {other} と重なっています'**
+  String violationOverlap(String name, String other);
+
+  /// No description provided for @violationRoiUnmapped.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲を表示できません。拡大元の画像を割り当ててください'**
+  String get violationRoiUnmapped;
+
+  /// No description provided for @violationRoiConflict.
+  ///
+  /// In ja, this message translates to:
+  /// **'同じ拡大画像に拡大範囲が複数あるため、表示していません'**
+  String get violationRoiConflict;
+
+  /// No description provided for @violationRoiOutOfBounds.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲が元画像の外にはみ出しています'**
+  String get violationRoiOutOfBounds;
+
+  /// No description provided for @violationInvalidImageSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} の画像サイズを読み取れません'**
+  String violationInvalidImageSize(String name);
+
+  /// No description provided for @violationFrameTooSmall.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} の枠が小さすぎます'**
+  String violationFrameTooSmall(String name);
+
+  /// No description provided for @violationOutsideSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} がスライドの外にはみ出しています'**
+  String violationOutsideSlide(String name);
+
+  /// No description provided for @violationNoRoom.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} を置く余白が足りません'**
+  String violationNoRoom(String name);
+
+  /// No description provided for @violationWithMessage.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}: {message}'**
+  String violationWithMessage(String name, String message);
+
+  /// No description provided for @creatingProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'新規プロジェクトを作成中'**
+  String get creatingProject;
+
+  /// No description provided for @cannotCreateProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを作れません'**
+  String get cannotCreateProject;
+
+  /// No description provided for @projectCreated.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを作成しました'**
+  String get projectCreated;
+
+  /// No description provided for @openingProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを開いています'**
+  String get openingProject;
+
+  /// No description provided for @projectOpened.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを開きました'**
+  String get projectOpened;
+
+  /// No description provided for @undoing.
+  ///
+  /// In ja, this message translates to:
+  /// **'元に戻しています'**
+  String get undoing;
+
+  /// No description provided for @cannotUndo.
+  ///
+  /// In ja, this message translates to:
+  /// **'操作を戻せません'**
+  String get cannotUndo;
+
+  /// No description provided for @undone.
+  ///
+  /// In ja, this message translates to:
+  /// **'元に戻しました'**
+  String get undone;
+
+  /// No description provided for @redoing.
+  ///
+  /// In ja, this message translates to:
+  /// **'やり直しています'**
+  String get redoing;
+
+  /// No description provided for @cannotRedo.
+  ///
+  /// In ja, this message translates to:
+  /// **'操作をやり直せません'**
+  String get cannotRedo;
+
+  /// No description provided for @redone.
+  ///
+  /// In ja, this message translates to:
+  /// **'やり直しました'**
+  String get redone;
+
+  /// No description provided for @saving.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存しています'**
+  String get saving;
+
+  /// No description provided for @saved.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存しました'**
+  String get saved;
+
+  /// No description provided for @noSlideSelected.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドが選ばれていません'**
+  String get noSlideSelected;
+
+  /// No description provided for @updatingTemplate.
+  ///
+  /// In ja, this message translates to:
+  /// **'型を更新しています'**
+  String get updatingTemplate;
+
+  /// No description provided for @cannotChangeTemplate.
+  ///
+  /// In ja, this message translates to:
+  /// **'型の変更に失敗しました'**
+  String get cannotChangeTemplate;
+
+  /// No description provided for @templateUpdated.
+  ///
+  /// In ja, this message translates to:
+  /// **'型を更新しました'**
+  String get templateUpdated;
+
+  /// No description provided for @updatingRoles.
+  ///
+  /// In ja, this message translates to:
+  /// **'役割を更新しています'**
+  String get updatingRoles;
+
+  /// No description provided for @cannotChangeRoles.
+  ///
+  /// In ja, this message translates to:
+  /// **'役割の変更に失敗しました'**
+  String get cannotChangeRoles;
+
+  /// No description provided for @cannotSaveTemplates.
+  ///
+  /// In ja, this message translates to:
+  /// **'テンプレートの保存に失敗しました'**
+  String get cannotSaveTemplates;
+
+  /// No description provided for @registeringImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を登録しています'**
+  String get registeringImages;
+
+  /// No description provided for @cannotRegisterImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の登録に失敗しました'**
+  String get cannotRegisterImages;
+
+  /// No description provided for @registeredCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 件を登録しました'**
+  String registeredCount(int count);
+
+  /// No description provided for @selectImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'使う画像にチェックを入れてください'**
+  String get selectImages;
+
+  /// No description provided for @expandingSlides.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを展開しています'**
+  String get expandingSlides;
+
+  /// No description provided for @cannotExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'展開に失敗しました'**
+  String get cannotExpand;
+
+  /// No description provided for @expandedSlides.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枚のスライドに展開しました'**
+  String expandedSlides(int count);
+
+  /// No description provided for @showingSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを表示しています'**
+  String get showingSlide;
+
+  /// No description provided for @cannotShowSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを表示できません'**
+  String get cannotShowSlide;
+
+  /// No description provided for @updatingSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを更新しています'**
+  String get updatingSlide;
+
+  /// No description provided for @cannotUpdateSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドの更新に失敗しました'**
+  String get cannotUpdateSlide;
+
+  /// No description provided for @updatingImageSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の大きさを更新しています'**
+  String get updatingImageSize;
+
+  /// No description provided for @cannotChangeImageSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の大きさの変更に失敗しました'**
+  String get cannotChangeImageSize;
+
+  /// No description provided for @exportingPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX を書き出しています'**
+  String get exportingPptx;
+
+  /// No description provided for @cannotExportPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX の書き出しに失敗しました'**
+  String get cannotExportPptx;
+
+  /// No description provided for @exportedPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX を書き出しました: {path}'**
+  String exportedPptx(String path);
+
+  /// No description provided for @cannotRegisterAsAsset.
+  ///
+  /// In ja, this message translates to:
+  /// **'この画像を素材として登録できませんでした'**
+  String get cannotRegisterAsAsset;
+
+  /// No description provided for @missingImageBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の実体がありません'**
+  String get missingImageBody;
+
+  /// No description provided for @missingSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'ソースが見つかりません'**
+  String get missingSource;
+
+  /// No description provided for @missingTaskCatalog.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルの一覧がありません'**
+  String get missingTaskCatalog;
+
+  /// No description provided for @missingVenv.
+  ///
+  /// In ja, this message translates to:
+  /// **'Python 仮想環境が見つかりません。.venv を作ってください'**
+  String get missingVenv;
+
+  /// No description provided for @errGroupNameRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類名を入力してください'**
+  String get errGroupNameRequired;
+
+  /// No description provided for @errLibraryMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の一覧が見つかりません'**
+  String get errLibraryMissing;
+
+  /// No description provided for @errDuplicateGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'同じ名前の分類があります'**
+  String get errDuplicateGroup;
+
+  /// No description provided for @errCannotOpenProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを開けません'**
+  String get errCannotOpenProject;
+
+  /// No description provided for @errSaveFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存に失敗しました'**
+  String get errSaveFailed;
+
+  /// No description provided for @errProjectNotReady.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトの準備が終わっていません'**
+  String get errProjectNotReady;
+
+  /// No description provided for @errEditorNotRunning.
+  ///
+  /// In ja, this message translates to:
+  /// **'編集処理が起動していません'**
+  String get errEditorNotRunning;
+
+  /// No description provided for @errEditorTimeout.
+  ///
+  /// In ja, this message translates to:
+  /// **'編集処理が応答しません'**
+  String get errEditorTimeout;
+
+  /// No description provided for @errEditorReply.
+  ///
+  /// In ja, this message translates to:
+  /// **'編集処理の応答を読めません'**
+  String get errEditorReply;
+
+  /// No description provided for @errRoiAdd.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の追加に失敗しました'**
+  String get errRoiAdd;
+
+  /// No description provided for @errRoiLink.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の連動を変更できません'**
+  String get errRoiLink;
+
+  /// No description provided for @errRoiCopyId.
+  ///
+  /// In ja, this message translates to:
+  /// **'複製した ROI の ID がありません'**
+  String get errRoiCopyId;
+
+  /// No description provided for @errRoiCopy.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の複製に失敗しました'**
+  String get errRoiCopy;
+
+  /// No description provided for @errRoiName.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の名前を保存できません'**
+  String get errRoiName;
+
+  /// No description provided for @errRoiUndo.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の操作を戻せません'**
+  String get errRoiUndo;
+
+  /// No description provided for @errRoiRedo.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の操作をやり直せません'**
+  String get errRoiRedo;
+
+  /// No description provided for @imageFileFilter.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|すべてのファイル|*.*'**
+  String get imageFileFilter;
+
+  /// No description provided for @errPickImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を選択できません'**
+  String get errPickImage;
+
+  /// No description provided for @previewDialogTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューを開く'**
+  String get previewDialogTitle;
+
+  /// No description provided for @previewFileFilter.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX と配置|*.pptx;*.json|PowerPoint|*.pptx|配置 JSON|*.json'**
+  String get previewFileFilter;
+
+  /// No description provided for @errPickFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを選択できません'**
+  String get errPickFile;
+
+  /// No description provided for @taskFileFilter.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル|*.ziq;*.zit;*.zii;*.zig;*.zia;*.zip|すべてのファイル|*.*'**
+  String get taskFileFilter;
+
+  /// No description provided for @errPickTask.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルを選択できません'**
+  String get errPickTask;
+
+  /// No description provided for @errRegistrationResult.
+  ///
+  /// In ja, this message translates to:
+  /// **'登録結果を読めません'**
+  String get errRegistrationResult;
+
+  /// No description provided for @errPickFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを選択できません'**
+  String get errPickFolder;
+
+  /// No description provided for @errProjectFormat.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトの形式が違います'**
+  String get errProjectFormat;
+
+  /// No description provided for @errAddLayout.
+  ///
+  /// In ja, this message translates to:
+  /// **'レイアウトを追加できません'**
+  String get errAddLayout;
+
+  /// No description provided for @errAddSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを追加できません'**
+  String get errAddSlide;
+
+  /// No description provided for @errChangeSlideLayout.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドのレイアウトを変更できません'**
+  String get errChangeSlideLayout;
+
+  /// No description provided for @errDeleteSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドを削除できません'**
+  String get errDeleteSlide;
+
+  /// No description provided for @errPreviewPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'PPTX をプレビューできません'**
+  String get errPreviewPptx;
+
+  /// No description provided for @errRegisterList.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧を登録できません'**
+  String get errRegisterList;
+
+  /// No description provided for @errSaveAssignment.
+  ///
+  /// In ja, this message translates to:
+  /// **'割付ルールを保存できません'**
+  String get errSaveAssignment;
+
+  /// No description provided for @errReadCandidates.
+  ///
+  /// In ja, this message translates to:
+  /// **'割付候補を読めません'**
+  String get errReadCandidates;
+
+  /// No description provided for @errSpreadSlides.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドへ広げられません'**
+  String get errSpreadSlides;
+
+  /// No description provided for @errMakeCandidates.
+  ///
+  /// In ja, this message translates to:
+  /// **'割付候補を作れません'**
+  String get errMakeCandidates;
+
+  /// No description provided for @errApplyCandidates.
+  ///
+  /// In ja, this message translates to:
+  /// **'割付候補を採用できません'**
+  String get errApplyCandidates;
+
+  /// No description provided for @errApplyFinding.
+  ///
+  /// In ja, this message translates to:
+  /// **'見解を反映できません'**
+  String get errApplyFinding;
+
+  /// No description provided for @errSavePageTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページタイトルを保存できません'**
+  String get errSavePageTitle;
+
+  /// No description provided for @errCreateProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを作成できません'**
+  String get errCreateProject;
+
+  /// No description provided for @errReadLayoutProposal.
+  ///
+  /// In ja, this message translates to:
+  /// **'レイアウト案を読めません'**
+  String get errReadLayoutProposal;
+
+  /// No description provided for @errApplyLayoutProposal.
+  ///
+  /// In ja, this message translates to:
+  /// **'レイアウト案を適用できません'**
+  String get errApplyLayoutProposal;
+
+  /// No description provided for @errCreateMasterRoi.
+  ///
+  /// In ja, this message translates to:
+  /// **'マスター ROI を作れません'**
+  String get errCreateMasterRoi;
+
+  /// No description provided for @errExpandMasterRoi.
+  ///
+  /// In ja, this message translates to:
+  /// **'マスター ROI を展開できません'**
+  String get errExpandMasterRoi;
+
+  /// No description provided for @errAddTable.
+  ///
+  /// In ja, this message translates to:
+  /// **'表を追加できません'**
+  String get errAddTable;
+
+  /// No description provided for @errAddRow.
+  ///
+  /// In ja, this message translates to:
+  /// **'行を追加できません'**
+  String get errAddRow;
+
+  /// No description provided for @errAddColumn.
+  ///
+  /// In ja, this message translates to:
+  /// **'列を追加できません'**
+  String get errAddColumn;
+
+  /// No description provided for @errTransformFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を変形できません'**
+  String get errTransformFrame;
+
+  /// No description provided for @errArrangeZoom.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大画像を並べられません'**
+  String get errArrangeZoom;
+
+  /// No description provided for @errAddFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を追加できません'**
+  String get errAddFrame;
+
+  /// No description provided for @errDeleteFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を削除できません'**
+  String get errDeleteFrame;
+
+  /// No description provided for @errChangeImageKind.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の種類を変更できません'**
+  String get errChangeImageKind;
+
+  /// No description provided for @errCreateGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループを作れません'**
+  String get errCreateGroup;
+
+  /// No description provided for @errAddToGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループに加えられません'**
+  String get errAddToGroup;
+
+  /// No description provided for @errRemoveFromGroup.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループから外せません'**
+  String get errRemoveFromGroup;
+
+  /// No description provided for @errSaveCell.
+  ///
+  /// In ja, this message translates to:
+  /// **'セルを保存できません'**
+  String get errSaveCell;
+
+  /// No description provided for @errRegisterImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を登録できません'**
+  String get errRegisterImage;
+
+  /// No description provided for @errDeleteAssetRecord.
+  ///
+  /// In ja, this message translates to:
+  /// **'素材の記録を削除できません'**
+  String get errDeleteAssetRecord;
+
+  /// No description provided for @errShareAsset.
+  ///
+  /// In ja, this message translates to:
+  /// **'素材を共有できません'**
+  String get errShareAsset;
+
+  /// No description provided for @errAssignAsset.
+  ///
+  /// In ja, this message translates to:
+  /// **'素材を割り当てられません'**
+  String get errAssignAsset;
+
+  /// No description provided for @errAssignImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を割り当てられません'**
+  String get errAssignImage;
+
+  /// No description provided for @errUnassignImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の割当を外せません'**
+  String get errUnassignImage;
+
+  /// No description provided for @errSaveNotePosition.
+  ///
+  /// In ja, this message translates to:
+  /// **'注釈の位置を保存できません'**
+  String get errSaveNotePosition;
+
+  /// No description provided for @errResetNotePosition.
+  ///
+  /// In ja, this message translates to:
+  /// **'注釈を自動位置へ戻せません'**
+  String get errResetNotePosition;
+
+  /// No description provided for @errSaveRoiNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の注釈を保存できません'**
+  String get errSaveRoiNote;
+
+  /// No description provided for @errDeleteRoi.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の削除に失敗しました'**
+  String get errDeleteRoi;
+
+  /// No description provided for @errSaveRoi.
+  ///
+  /// In ja, this message translates to:
+  /// **'ROI の保存に失敗しました'**
+  String get errSaveRoi;
+
+  /// No description provided for @errClipboardEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードに画像がありません'**
+  String get errClipboardEmpty;
+
+  /// No description provided for @errClipboardRead.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードを読めません'**
+  String get errClipboardRead;
+
+  /// No description provided for @errFolderMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダが見つかりません'**
+  String get errFolderMissing;
+
+  /// No description provided for @errFolderNoImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ内に画像がありません'**
+  String get errFolderNoImages;
+
+  /// No description provided for @errNoImageFiles.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像ファイルがありません'**
+  String get errNoImageFiles;
+
+  /// No description provided for @errVtvRoot.
+  ///
+  /// In ja, this message translates to:
+  /// **'VTVのtaskフォルダが見つかりません'**
+  String get errVtvRoot;
+
+  /// No description provided for @errVtvFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループ {group}、タスク {task} の画像フォルダが見つかりません'**
+  String errVtvFolder(String group, String task);
+
+  /// No description provided for @errVtvNoImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループ {group}、タスク {task} に画像がありません'**
+  String errVtvNoImages(String group, String task);
+
+  /// No description provided for @errVtvImagesMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'グループ {group}、タスク {task} の画像がありません'**
+  String errVtvImagesMissing(String group, String task);
+
+  /// No description provided for @errTaskMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルが見つかりません'**
+  String get errTaskMissing;
+
+  /// No description provided for @errTaskRead.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルを読めません'**
+  String get errTaskRead;
+
+  /// No description provided for @errTaskCatalogTooBig.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルの目録が大きすぎます'**
+  String get errTaskCatalogTooBig;
+
+  /// No description provided for @errEncryptedImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'暗号化された画像は読めません'**
+  String get errEncryptedImage;
+
+  /// No description provided for @errImageTooLarge.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像が大きすぎて読み込めません'**
+  String get errImageTooLarge;
+
+  /// No description provided for @errUnsupportedCompression.
+  ///
+  /// In ja, this message translates to:
+  /// **'この圧縮形式の画像は読めません'**
+  String get errUnsupportedCompression;
+
+  /// No description provided for @errTaskImageMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル内の画像が見つかりません'**
+  String get errTaskImageMissing;
+
+  /// No description provided for @errExtractImage.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を展開できません'**
+  String get errExtractImage;
+
+  /// No description provided for @errTaskUnsupported.
+  ///
+  /// In ja, this message translates to:
+  /// **'このタスクファイルは読めません'**
+  String get errTaskUnsupported;
+
+  /// No description provided for @errTaskTruncated.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイルが途中で切れています'**
+  String get errTaskTruncated;
+
+  /// No description provided for @errClassifyUnreadable.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類結果を読み取れませんでした'**
+  String get errClassifyUnreadable;
+
+  /// No description provided for @errClassifyLines.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類結果を読み取れませんでした。各行が「ファイル名 => 分類名」になっているか確認してください。'**
+  String get errClassifyLines;
+
+  /// No description provided for @errOllamaDown.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ollama が起動していません'**
+  String get errOllamaDown;
+
+  /// No description provided for @errOllamaTimeout.
+  ///
+  /// In ja, this message translates to:
+  /// **'分類が時間内に終わりませんでした'**
+  String get errOllamaTimeout;
+
+  /// No description provided for @errOllamaNetwork.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ollama と通信できません'**
+  String get errOllamaNetwork;
+
+  /// No description provided for @errOllamaNoModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ollama にモデルがありません'**
+  String get errOllamaNoModel;
+
+  /// No description provided for @errOllamaBadResponse.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ollama の応答が不正です'**
+  String get errOllamaBadResponse;
+
+  /// No description provided for @errElementShape.
+  ///
+  /// In ja, this message translates to:
+  /// **'element がオブジェクトではない'**
+  String get errElementShape;
+
+  /// No description provided for @errJsonObject.
+  ///
+  /// In ja, this message translates to:
+  /// **'JSON オブジェクトではない'**
+  String get errJsonObject;
+
+  /// No description provided for @errTableRows.
+  ///
+  /// In ja, this message translates to:
+  /// **'tableRows が配列ではない'**
+  String get errTableRows;
+
+  /// No description provided for @errLineEnd.
+  ///
+  /// In ja, this message translates to:
+  /// **'線の端がオブジェクトではない'**
+  String get errLineEnd;
+
+  /// No description provided for @evalSectionTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価依頼書'**
+  String get evalSectionTitle;
+
+  /// No description provided for @evalSectionBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価依頼書をクリップボードにコピーしてから読み込みます。フォルダを作ったあと、用紙の縦横を選んでプロジェクトを作成します。'**
+  String get evalSectionBody;
+
+  /// No description provided for @evalReadClipboard.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードから読み込む'**
+  String get evalReadClipboard;
+
+  /// No description provided for @evalReadAgain.
+  ///
+  /// In ja, this message translates to:
+  /// **'読み直す'**
+  String get evalReadAgain;
+
+  /// No description provided for @evalClipboardEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリップボードに文字がありません'**
+  String get evalClipboardEmpty;
+
+  /// No description provided for @evalUnreadable.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価依頼書を読み取れません。案件No、正式案件名、正式取引先名、正式取引担当者名を確認してください。'**
+  String get evalUnreadable;
+
+  /// No description provided for @evalDealNo.
+  ///
+  /// In ja, this message translates to:
+  /// **'案件No'**
+  String get evalDealNo;
+
+  /// No description provided for @evalAccount.
+  ///
+  /// In ja, this message translates to:
+  /// **'取引先'**
+  String get evalAccount;
+
+  /// No description provided for @evalProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'案件名'**
+  String get evalProject;
+
+  /// No description provided for @evalContact.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当者'**
+  String get evalContact;
+
+  /// No description provided for @evalFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ'**
+  String get evalFolder;
+
+  /// No description provided for @evalReportName.
+  ///
+  /// In ja, this message translates to:
+  /// **'レポート名'**
+  String get evalReportName;
+
+  /// No description provided for @evalCreateFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを作成'**
+  String get evalCreateFolder;
+
+  /// No description provided for @evalCreatingFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを作成しています'**
+  String get evalCreatingFolder;
+
+  /// No description provided for @evalFolderCreated.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを作成しました。'**
+  String get evalFolderCreated;
+
+  /// No description provided for @evalFilesRenamed.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを作成し、選んだ向きの評価レポートと機器リストの名前を変えました。'**
+  String get evalFilesRenamed;
+
+  /// No description provided for @evalFolderExists.
+  ///
+  /// In ja, this message translates to:
+  /// **'この案件のフォルダは既にあります。選んだ向きの評価レポートと機器リストの名前を変えました。'**
+  String get evalFolderExists;
+
+  /// No description provided for @evalChooseOrientation.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポートの縦か横を選んでから作成してください。'**
+  String get evalChooseOrientation;
+
+  /// No description provided for @evalReportFileMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'選んだ向きの評価レポート、または機器リストが見つかりません。'**
+  String get evalReportFileMissing;
+
+  /// No description provided for @evalRootMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価フォルダの保存先が見つかりません'**
+  String get evalRootMissing;
+
+  /// No description provided for @evalTemplateMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'ひな形フォルダが見つかりません'**
+  String get evalTemplateMissing;
+
+  /// No description provided for @evalCreateFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダを作成できませんでした'**
+  String get evalCreateFailed;
+
+  /// No description provided for @evalCreateInFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙を記入して進む'**
+  String get evalCreateInFolder;
+
+  /// No description provided for @evalPreparedHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'次のボタンで表紙・機器リスト・カメラ視野を記入し、レイアウト編集へ進みます。'**
+  String get evalPreparedHint;
+
+  /// No description provided for @coverTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙と評価結果'**
+  String get coverTitle;
+
+  /// No description provided for @coverBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼書の内容を確認して、表紙と評価結果のスライドに書き込みます。評価結果と見解は空欄のままにして、あとから書けます。'**
+  String get coverBody;
+
+  /// No description provided for @coverSectionCover.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙'**
+  String get coverSectionCover;
+
+  /// No description provided for @coverSectionWork.
+  ///
+  /// In ja, this message translates to:
+  /// **'作業情報'**
+  String get coverSectionWork;
+
+  /// No description provided for @coverSectionResult.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価結果'**
+  String get coverSectionResult;
+
+  /// No description provided for @coverAccount.
+  ///
+  /// In ja, this message translates to:
+  /// **'取引先'**
+  String get coverAccount;
+
+  /// No description provided for @coverContact.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当者'**
+  String get coverContact;
+
+  /// No description provided for @coverProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'案件名'**
+  String get coverProject;
+
+  /// No description provided for @coverEdition.
+  ///
+  /// In ja, this message translates to:
+  /// **'版'**
+  String get coverEdition;
+
+  /// No description provided for @coverCreated.
+  ///
+  /// In ja, this message translates to:
+  /// **'初版作成日'**
+  String get coverCreated;
+
+  /// No description provided for @coverUpdated.
+  ///
+  /// In ja, this message translates to:
+  /// **'最終更新日'**
+  String get coverUpdated;
+
+  /// No description provided for @coverProduct.
+  ///
+  /// In ja, this message translates to:
+  /// **'製品名称'**
+  String get coverProduct;
+
+  /// No description provided for @coverSize.
+  ///
+  /// In ja, this message translates to:
+  /// **'製品サイズ'**
+  String get coverSize;
+
+  /// No description provided for @coverInspection.
+  ///
+  /// In ja, this message translates to:
+  /// **'検査項目'**
+  String get coverInspection;
+
+  /// No description provided for @coverResult.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価結果'**
+  String get coverResult;
+
+  /// No description provided for @coverOpinion.
+  ///
+  /// In ja, this message translates to:
+  /// **'見解'**
+  String get coverOpinion;
+
+  /// No description provided for @coverWrite.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き込んで進む'**
+  String get coverWrite;
+
+  /// No description provided for @coverWritten.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙と評価結果を評価レポートに記入しました。'**
+  String get coverWritten;
+
+  /// No description provided for @coverRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'取引先、担当者、案件名を入力してください。'**
+  String get coverRequired;
+
+  /// No description provided for @coverWriting.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙と評価結果を書き込んでいます'**
+  String get coverWriting;
+
+  /// No description provided for @coverWriteFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙を書き込めませんでした'**
+  String get coverWriteFailed;
+
+  /// No description provided for @equipmentWriting.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストとカメラ視野を書き込んでいます'**
+  String get equipmentWriting;
+
+  /// No description provided for @equipmentWriteFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストを書き込めませんでした'**
+  String get equipmentWriteFailed;
+
+  /// No description provided for @equipmentXlsmMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストの xlsm が見つかりません'**
+  String get equipmentXlsmMissing;
+
+  /// No description provided for @evalChooseOtherFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'別のフォルダを選ぶ'**
+  String get evalChooseOtherFolder;
+
+  /// No description provided for @evalDestination.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存先'**
+  String get evalDestination;
+
+  /// No description provided for @settingsTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定のフォルダとテンプレート'**
+  String get settingsTooltip;
+
+  /// No description provided for @settingsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定の場所'**
+  String get settingsTitle;
+
+  /// No description provided for @settingsBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'ここで変えた場所とテンプレートは保存され、次回からも使います。空欄は標準の場所です。'**
+  String get settingsBody;
+
+  /// No description provided for @settingsCaseRoot.
+  ///
+  /// In ja, this message translates to:
+  /// **'案件フォルダの作成先'**
+  String get settingsCaseRoot;
+
+  /// No description provided for @settingsCaseRootHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄のときは次の場所です。'**
+  String get settingsCaseRootHint;
+
+  /// No description provided for @settingsMasterFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'ひな形フォルダ'**
+  String get settingsMasterFolder;
+
+  /// No description provided for @settingsMasterFolderHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄のときは、作成先の中で名前が「●新規フォルダ」で始まるフォルダをコピーします。'**
+  String get settingsMasterFolderHint;
+
+  /// No description provided for @settingsLandscapePptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポート 横のテンプレート'**
+  String get settingsLandscapePptx;
+
+  /// No description provided for @settingsPortraitPptx.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポート 縦のテンプレート'**
+  String get settingsPortraitPptx;
+
+  /// No description provided for @settingsTemplateHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄のときは、アプリに同梱されたテンプレートを使います。'**
+  String get settingsTemplateHint;
+
+  /// No description provided for @settingsBrowse.
+  ///
+  /// In ja, this message translates to:
+  /// **'参照'**
+  String get settingsBrowse;
+
+  /// No description provided for @settingsUseDefault.
+  ///
+  /// In ja, this message translates to:
+  /// **'標準に戻す'**
+  String get settingsUseDefault;
+
+  /// No description provided for @settingsSave.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存'**
+  String get settingsSave;
+
+  /// No description provided for @settingsPathMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'指定したフォルダが見つかりません'**
+  String get settingsPathMissing;
+
+  /// No description provided for @settingsFileMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'指定したテンプレートが見つかりません'**
+  String get settingsFileMissing;
+
+  /// No description provided for @pptxFileFilter.
+  ///
+  /// In ja, this message translates to:
+  /// **'PowerPoint (*.pptx)|*.pptx'**
+  String get pptxFileFilter;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['en', 'ja'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
+    case 'ja':
+      return AppLocalizationsJa();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

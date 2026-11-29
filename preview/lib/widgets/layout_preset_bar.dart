@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
 /// 中央上のプリセットチップ。選んだ瞬間に Python へ pick-layout を送る。
@@ -13,20 +14,22 @@ class LayoutPresetBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
+    final l10n = AppLocalizations.of(context);
     final selectedPreset = forSlide
         ? (state.slidePreset(state.selectedSlideId) ?? state.currentPreset)
         : state.currentPreset;
-    final presets = const [
-      ('horizontal-2', '横 2 枚', Icons.view_agenda_outlined),
-      ('horizontal-3', '横 3 枚', Icons.view_week_outlined),
-      ('horizontal-4', '横 4 枚', Icons.view_column_outlined),
-      ('vertical-2', '縦 2 枚', Icons.view_stream_outlined),
-      ('vertical-3', '縦 3 枚', Icons.vertical_split_outlined),
+    final presets = [
+      ('horizontal-1', l10n.presetSingle, Icons.crop_square_outlined),
+      ('horizontal-2', l10n.presetHorizontal2, Icons.view_agenda_outlined),
+      ('horizontal-3', l10n.presetHorizontal3, Icons.view_week_outlined),
+      ('horizontal-4', l10n.presetHorizontal4, Icons.view_column_outlined),
+      ('vertical-2', l10n.presetVertical2, Icons.view_stream_outlined),
+      ('vertical-3', l10n.presetVertical3, Icons.vertical_split_outlined),
       ('grid-2x2', '2×2', Icons.grid_view_outlined),
       ('grid-2x3', '2×3', Icons.grid_on_outlined),
       ('grid-3x2', '3×2', Icons.apps_outlined),
       ('grid-3x3', '3×3', Icons.dashboard_outlined),
-      ('overall-zoom', '画像 + 拡大', Icons.aspect_ratio_outlined),
+      ('overall-zoom', l10n.presetZoom, Icons.aspect_ratio_outlined),
     ];
     return Container(
       height: 48,
@@ -39,7 +42,7 @@ class LayoutPresetBar extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            forSlide ? 'このスライドの並び' : '枠の並び',
+            forSlide ? l10n.thisSlideLayout : l10n.frameLayout,
             style: Theme.of(
               context,
             ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),

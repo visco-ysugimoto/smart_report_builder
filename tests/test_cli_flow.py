@@ -835,6 +835,20 @@ def test_one_slide_can_change_its_layout_after_expand(tmp_path: Path):
     assert pick_layout.run([str(project_path), "--preset", "horizontal-2", "--slide", "missing"]) == 1
 
 
+def test_pick_layout_accepts_a_single_image_preset(tmp_path: Path):
+    project_path = _save_initial_project(tmp_path)
+    assert pick_layout.run([str(project_path), "--preset", "horizontal-1"]) == 0
+    project = load_project(project_path)
+    assert project.content_master.name == "画像1枚"
+    frames = [
+        child
+        for child in _walk(project.content_master.root)
+        if isinstance(child, ImageFrameNode)
+    ]
+    assert len(frames) == 1
+    assert frames[0].display_name == "画像1"
+
+
 def test_resizing_one_slide_leaves_the_other_slide_untouched(tmp_path: Path):
     project_path = _save_initial_project(tmp_path)
     assert pick_layout.run([str(project_path), "--preset", "horizontal-2"]) == 0

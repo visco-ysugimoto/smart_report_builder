@@ -1,8 +1,15 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
 /// 枠の変形に合わせて、中の画像矩形を同じ比率で追従させる。
-SlideRect? scaleContainedRect(SlideRect oldFrame, SlideRect newFrame, SlideRect? content) {
+SlideRect? scaleContainedRect(
+  SlideRect oldFrame,
+  SlideRect newFrame,
+  SlideRect? content,
+) {
   if (content == null || oldFrame.width == 0 || oldFrame.height == 0) {
     return content;
   }
@@ -58,7 +65,7 @@ class LayoutResult {
     final skipped = <String>[];
     for (final item in rawElements) {
       if (item is! Map) {
-        throw const FormatException('element がオブジェクトではない');
+        throw FormatException(AppLocale.current.errElementShape);
       }
       final data = Map<String, dynamic>.from(item);
       final kind = _string(data, 'kind');
@@ -89,8 +96,12 @@ class LayoutResult {
       titleText: json['titleText'] as String?,
       titleFrame: json['titleFrame'] == null
           ? null
-          : SlideRect.fromJson(Map<String, dynamic>.from(json['titleFrame'] as Map)),
-      titleFontPt: json['titleFontPt'] == null ? null : _number(json, 'titleFontPt'),
+          : SlideRect.fromJson(
+              Map<String, dynamic>.from(json['titleFrame'] as Map),
+            ),
+      titleFontPt: json['titleFontPt'] == null
+          ? null
+          : _number(json, 'titleFontPt'),
       titleColor: json['titleColor'] as String?,
     );
   }
@@ -128,7 +139,11 @@ class LayoutResult {
           if (element.elementId == elementId && element.kind == 'image_frame')
             element.copyWith(
               frame: frame,
-              contentRect: scaleContainedRect(element.frame, frame, element.contentRect),
+              contentRect: scaleContainedRect(
+                element.frame,
+                frame,
+                element.contentRect,
+              ),
             )
           else
             element,
@@ -244,12 +259,16 @@ class PlacedElement {
       tableRows: _tableRows(json['tableRows']),
       groupFrame: json['groupFrame'] == null
           ? null
-          : SlideRect.fromJson(Map<String, dynamic>.from(json['groupFrame'] as Map)),
+          : SlideRect.fromJson(
+              Map<String, dynamic>.from(json['groupFrame'] as Map),
+            ),
       zoomElementId: json['zoomElementId'] as String?,
       textAnchor: json['textAnchor'] as String?,
       labelFrame: json['labelFrame'] == null
           ? null
-          : SlideRect.fromJson(Map<String, dynamic>.from(json['labelFrame'] as Map)),
+          : SlideRect.fromJson(
+              Map<String, dynamic>.from(json['labelFrame'] as Map),
+            ),
       fontPt: (json['fontPt'] as num?)?.toDouble(),
       renderedText: json['renderedText'] as String?,
     );
@@ -307,7 +326,8 @@ class SlideRect {
 }
 
 /// 枠の中で実際に画像が描かれている範囲。未割当のときは枠そのもの。
-SlideRect pictureBox(PlacedElement element) => element.contentRect ?? element.frame;
+SlideRect pictureBox(PlacedElement element) =>
+    element.contentRect ?? element.frame;
 
 /// 見出しを含めた保存用の枠。移動はこの大きさのまま行う。
 SlideRect frameSlot(PlacedElement element) {
@@ -338,7 +358,10 @@ SlideRect slotAroundPicture(SlideRect picture, PlacedElement element) {
 
 /// 画像の縦横比を保ったまま、親の範囲の中で拡大・縮小する。
 SlideRect scalePicture(SlideRect box, SlideRect limit, double factor) {
-  if (box.width <= 0 || box.height <= 0 || limit.width <= 0 || limit.height <= 0) {
+  if (box.width <= 0 ||
+      box.height <= 0 ||
+      limit.width <= 0 ||
+      limit.height <= 0) {
     return box;
   }
   return _placePicture(
@@ -375,7 +398,10 @@ SlideRect resizePicture(
   required int horizontal,
   required int vertical,
 }) {
-  if (box.width <= 0 || box.height <= 0 || limit.width <= 0 || limit.height <= 0) {
+  if (box.width <= 0 ||
+      box.height <= 0 ||
+      limit.width <= 0 ||
+      limit.height <= 0) {
     return box;
   }
   final aspect = box.width / box.height;
@@ -469,7 +495,8 @@ SlideRect _placePicture(SlideRect box, SlideRect limit, double aspect) {
 String previewModeOf(List<PlacedElement> elements) {
   final contain = [
     for (final element in elements)
-      if (element.kind == 'image_frame' && element.fitMode == 'contain') element,
+      if (element.kind == 'image_frame' && element.fitMode == 'contain')
+        element,
   ];
   final filled = [
     for (final element in contain)
@@ -485,33 +512,41 @@ String previewModeOf(List<PlacedElement> elements) {
 }
 
 /// 違反を、編集画面でそのまま読める文にする。
-String describeViolation(LayoutViolation violation, List<PlacedElement> elements) {
+String describeViolation(
+  LayoutViolation violation,
+  List<PlacedElement> elements,
+  AppLocalizations l10n,
+) {
   final name = _elementLabel(violation.elementId, elements);
   switch (violation.code) {
     case 'unassigned_image':
-      return '$name に画像が割り当てられていません';
+      return l10n.violationUnassigned(name);
     case 'missing_asset':
-      return '$name の画像ファイルが見つかりません';
+      return l10n.violationMissingAsset(name);
     case 'text_overflow':
-      return '$name の文章が枠に入りきりません。縦幅を広げるか、文字を小さくしてください';
+      return l10n.violationTextOverflow(name);
     case 'overlap':
       final otherId = violation.message.split(' ').first;
       final other = _elementLabel(otherId, elements);
-      return '$name が $other と重なっています';
+      return l10n.violationOverlap(name, other);
     case 'roi_unmapped':
-      return '拡大範囲を表示できません。拡大元の画像を割り当ててください';
+      return l10n.violationRoiUnmapped;
     case 'roi_conflict':
-      return '同じ拡大画像に拡大範囲が複数あるため、表示していません';
+      return l10n.violationRoiConflict;
     case 'roi_out_of_bounds':
-      return '拡大範囲が元画像の外にはみ出しています';
+      return l10n.violationRoiOutOfBounds;
     case 'invalid_image_size':
-      return '$name の画像サイズを読み取れません';
+      return l10n.violationInvalidImageSize(name);
     default:
-      if (violation.message.contains('小さすぎ')) return '$name の枠が小さすぎます';
-      if (violation.message.contains('はみ出')) return '$name がスライドの外にはみ出しています';
-      if (violation.message.contains('負')) return '$name を置く余白が足りません';
+      if (violation.message.contains('小さすぎ')) {
+        return l10n.violationFrameTooSmall(name);
+      }
+      if (violation.message.contains('はみ出')) {
+        return l10n.violationOutsideSlide(name);
+      }
+      if (violation.message.contains('負')) return l10n.violationNoRoom(name);
       if (name == violation.elementId) return violation.message;
-      return '$name: ${violation.message}';
+      return l10n.violationWithMessage(name, violation.message);
   }
 }
 
@@ -524,19 +559,21 @@ String _elementLabel(String id, List<PlacedElement> elements) {
     }
   }
   if (name == null || name.isEmpty) return id;
-  final duplicates = elements.where((element) => element.displayName.trim() == name).length;
+  final duplicates = elements
+      .where((element) => element.displayName.trim() == name)
+      .length;
   if (duplicates > 1) return '$name（$id）';
   return name;
 }
 
-String previewModeLabel(String mode) {
+String previewModeLabel(String mode, AppLocalizations l10n) {
   switch (mode) {
     case 'real':
-      return '実データプレビュー';
+      return l10n.previewModeReal;
     case 'partial':
-      return '一部が実データ';
+      return l10n.previewModePartial;
     default:
-      return '仮プレビュー';
+      return l10n.previewModeProvisional;
   }
 }
 
@@ -551,7 +588,7 @@ String _previewMode(Map<String, dynamic> json, List<PlacedElement> elements) {
 LayoutResult parseLayoutResult(String source) {
   final decoded = jsonDecode(source);
   if (decoded is! Map) {
-    throw const FormatException('JSON オブジェクトではない');
+    throw FormatException(AppLocale.current.errJsonObject);
   }
   return LayoutResult.fromJson(Map<String, dynamic>.from(decoded));
 }
@@ -585,7 +622,7 @@ List<List<String>>? _tableRows(Object? value) {
     return null;
   }
   if (value is! List) {
-    throw const FormatException('tableRows が配列ではない');
+    throw FormatException(AppLocale.current.errTableRows);
   }
   return [
     for (final row in value)
@@ -598,7 +635,7 @@ LayoutPoint? _point(Object? value) {
     return null;
   }
   if (value is! Map) {
-    throw const FormatException('線の端がオブジェクトではない');
+    throw FormatException(AppLocale.current.errLineEnd);
   }
   final data = Map<String, dynamic>.from(value);
   return LayoutPoint(_number(data, 'x'), _number(data, 'y'));

@@ -8,6 +8,11 @@ import 'package:smart_report_preview/roi_persist.dart'
     show pickFolder, pickImageFiles, pickTaskFile;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/l10n/labels.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
+AppLocalizations get _l => AppLocale.current;
 
 /// 左ペイン: 画像ソースの統合トレイ。
 ///
@@ -54,7 +59,7 @@ class _SourceTrayState extends State<SourceTray> {
                 const Icon(Icons.photo_library_outlined, size: 20),
                 const SizedBox(width: 8),
                 Text(
-                  '画像ソース',
+                  _l.imageSources,
                   style: Theme.of(
                     context,
                   ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
@@ -63,7 +68,7 @@ class _SourceTrayState extends State<SourceTray> {
                 Text(
                   state.totalLibraryImages == 0
                       ? '-'
-                      : '${state.totalLibraryImages} 枚',
+                      : _l.imageCount(state.totalLibraryImages),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -83,9 +88,9 @@ class _SourceTrayState extends State<SourceTray> {
               key: Key('${widget.scope}-search'),
               controller: _search,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search, size: 18),
-                hintText: '名前で絞り込み',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search, size: 18),
+                hintText: _l.filterByName,
               ),
             ),
             const SizedBox(height: 10),
@@ -126,7 +131,7 @@ class _SourceTrayState extends State<SourceTray> {
                 key: Key('${widget.scope}-clear'),
                 onPressed: _loading ? null : state.clearLibrary,
                 icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                label: const Text('トレイを空にする'),
+                label: Text(_l.clearTray),
               ),
             ],
           ],
@@ -171,7 +176,7 @@ class _SourceTrayState extends State<SourceTray> {
                 children: [
                   Expanded(
                     child: Text(
-                      source.label,
+                      localizeUiLabel(source.label, _l),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
@@ -181,8 +186,11 @@ class _SourceTrayState extends State<SourceTray> {
                   ),
                   IconButton(
                     key: Key('${widget.scope}-add-group:${source.id}'),
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-                    tooltip: '分類を追加',
+                    icon: const Icon(
+                      Icons.create_new_folder_outlined,
+                      size: 16,
+                    ),
+                    tooltip: _l.addGroup,
                     onPressed: () => _addGroup(source),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -193,7 +201,7 @@ class _SourceTrayState extends State<SourceTray> {
                   if (source.imageCount > 0 || sourceGroupsByComment(source))
                     PopupMenuButton<String>(
                       key: Key('${widget.scope}-classify:${source.id}'),
-                      tooltip: 'ファイル名で分類に振り分ける',
+                      tooltip: _l.classifyByName,
                       padding: EdgeInsets.zero,
                       icon: const Icon(
                         Icons.drive_file_move_outlined,
@@ -206,29 +214,29 @@ class _SourceTrayState extends State<SourceTray> {
                         if (value == 'ai') _classifyWithOllama(source);
                         if (value == 'cloud') _classifyWithCloud(source);
                       },
-                      itemBuilder: (context) => const [
+                      itemBuilder: (context) => [
                         PopupMenuItem(
                           value: 'files',
-                          child: Text('ファイルを選んで振り分け'),
+                          child: Text(_l.classifyPickedFiles),
                         ),
                         PopupMenuItem(
                           value: 'paste',
-                          child: Text('クリップボードを振り分け'),
+                          child: Text(_l.classifyClipboard),
                         ),
                         PopupMenuItem(
                           value: 'ai',
-                          child: Text('この一覧を AI で振り分け'),
+                          child: Text(_l.classifyWithAi),
                         ),
                         PopupMenuItem(
                           value: 'cloud',
-                          child: Text('クラウドAIへ渡す文を作る'),
+                          child: Text(_l.classifyWithCloud),
                         ),
                       ],
                     ),
                   IconButton(
                     key: Key('tray-remove:${source.id}'),
                     icon: const Icon(Icons.close, size: 16),
-                    tooltip: 'このソースを外す',
+                    tooltip: _l.removeSource,
                     onPressed: () => state.removeLibrarySource(source.id),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -320,20 +328,24 @@ class _SourceTrayState extends State<SourceTray> {
       builder: (context) => const _NewGroupDialog(),
     );
     if (!mounted || name == null) return;
-    final error = AppScope.stateOf(context).addLibraryGroup(
-      sourceId: source.id,
-      name: name,
-    );
+    final error = AppScope.stateOf(
+      context,
+    ).addLibraryGroup(sourceId: source.id, name: name);
     if (error != null) AppScope.stateOf(context).setError(error);
   }
 
   void _deleteGroup(LibrarySource source, LibraryGroup group) {
-    final moved = AppScope.stateOf(context).removeLibraryGroup(
-      sourceId: source.id,
-      groupId: group.id,
-    );
+    final moved = AppScope.stateOf(
+      context,
+    ).removeLibraryGroup(sourceId: source.id, groupId: group.id);
     if (moved > 0) {
-      AppScope.stateOf(context).setStatus('「${group.label}」の画像 $moved 枚を「その他」へ移しました');
+      AppScope.stateOf(context).setStatus(
+        _l.movedToCatchAll(
+          localizeUiLabel(group.label, _l),
+          moved,
+          _l.catchAll,
+        ),
+      );
     }
   }
 
@@ -342,12 +354,12 @@ class _SourceTrayState extends State<SourceTray> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('VTV から画像を取り込む'),
+          title: Text(_l.importFromVtv),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                r'C:\viscotech\task のグループとタスクを指定します',
+                _l.vtvHint,
                 style: Theme.of(dialogContext).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -357,7 +369,7 @@ class _SourceTrayState extends State<SourceTray> {
                     child: TextField(
                       key: const Key('vtv-group'),
                       controller: _vtvGroup,
-                      decoration: const InputDecoration(labelText: 'グループ'),
+                      decoration: InputDecoration(labelText: _l.groupLabel),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -365,7 +377,7 @@ class _SourceTrayState extends State<SourceTray> {
                     child: TextField(
                       key: const Key('vtv-task'),
                       controller: _vtvTask,
-                      decoration: const InputDecoration(labelText: 'タスク'),
+                      decoration: InputDecoration(labelText: _l.taskLabel),
                     ),
                   ),
                 ],
@@ -375,7 +387,7 @@ class _SourceTrayState extends State<SourceTray> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('キャンセル'),
+              child: Text(_l.cancel),
             ),
             FilledButton(
               key: const Key('vtv-load'),
@@ -383,7 +395,7 @@ class _SourceTrayState extends State<SourceTray> {
                 Navigator.of(dialogContext).pop();
                 _loadVtv();
               },
-              child: const Text('取り込む'),
+              child: Text(_l.importAction),
             ),
           ],
         );
@@ -485,7 +497,7 @@ class _SourceTrayState extends State<SourceTray> {
           if (image.name.trim().isNotEmpty) image.name,
     ];
     if (names.isEmpty) {
-      _tell('分類する画像がありません');
+      _tell(_l.noImagesToClassify);
       return;
     }
     final instruction = await showDialog<String>(
@@ -499,10 +511,10 @@ class _SourceTrayState extends State<SourceTray> {
       state.setBusy(
         true,
         status: instructionUsesLeadingSymbol(guidance)
-            ? '先頭の記号で分類しています。'
+            ? _l.classifyingByPrefix
             : guidance.isEmpty
-            ? 'ファイル名を分類しています。'
-            : '指示に沿ってファイル名を分類しています。',
+            ? _l.classifyingByName
+            : _l.classifyingByInstruction,
       );
       try {
         final assigned = await OllamaFilenameClassifier().classify(
@@ -512,8 +524,8 @@ class _SourceTrayState extends State<SourceTray> {
           onProgress: (completed, total) {
             state.setStatus(
               guidance.isEmpty
-                  ? '分類名がファイル名に無い画像を見ています（$completed / $total）'
-                  : '指示に沿って分類しています（$completed / $total）',
+                  ? _l.classifyingMissingName(completed, total)
+                  : _l.classifyingProgress(completed, total),
             );
           },
         );
@@ -521,14 +533,22 @@ class _SourceTrayState extends State<SourceTray> {
           sourceId: source.id,
           categoryByName: assigned,
         );
-        state.setStatus(moved == 0 ? '分類の変更はありません' : '$moved 枚の分類を更新しました');
+        state.setStatus(
+          moved == 0
+              ? _l.classificationUnchanged
+              : _l.classificationUpdated(moved),
+        );
         if (mounted) {
-          _tell(moved == 0 ? '分類の変更はありません' : '$moved 枚の分類を更新しました');
+          _tell(
+            moved == 0
+                ? _l.classificationUnchanged
+                : _l.classificationUpdated(moved),
+          );
         }
       } on OllamaClassifyException catch (exc) {
         state.setError(exc.message);
       } catch (_) {
-        state.setError('ファイル名の分類に失敗しました');
+        state.setError(_l.classificationFailed);
       } finally {
         state.setBusy(false);
       }
@@ -546,13 +566,14 @@ class _SourceTrayState extends State<SourceTray> {
       }
     }
     if (names.isEmpty) {
-      _tell('分類する画像がありません');
+      _tell(_l.noImagesToClassify);
       return;
     }
     final categories = classificationLabels(source);
     final result = await showDialog<({String instruction, String reply})>(
       context: context,
-      builder: (context) => _CloudClassifyDialog(names: names, categories: categories),
+      builder: (context) =>
+          _CloudClassifyDialog(names: names, categories: categories),
     );
     if (!mounted || result == null) return;
     final state = AppScope.stateOf(context);
@@ -563,14 +584,19 @@ class _SourceTrayState extends State<SourceTray> {
         categories: categories,
         instruction: result.instruction,
       );
-      final moved = state.reclassifyLibrary(sourceId: source.id, categoryByName: assigned);
-      final message = moved == 0 ? '分類の変更はありません' : '$moved 枚の分類を更新しました';
+      final moved = state.reclassifyLibrary(
+        sourceId: source.id,
+        categoryByName: assigned,
+      );
+      final message = moved == 0
+          ? _l.classificationUnchanged
+          : _l.classificationUpdated(moved);
       state.setStatus(message);
       _tell(message);
     } on OllamaClassifyException catch (exc) {
       state.setError(exc.message);
     } catch (_) {
-      state.setError('ファイル名の分類に失敗しました');
+      state.setError(_l.classificationFailed);
     }
   }
 
@@ -598,7 +624,7 @@ class _SourceTrayState extends State<SourceTray> {
       }
     }
     if (!mounted) return;
-    _tell(added == 0 ? '追加できる画像がありません' : '$added 枚を分類に追加しました');
+    _tell(added == 0 ? _l.noImagesToAdd : _l.addedToGroups(added));
   }
 
   Future<String?> _askUnmatchedGroup(List<LibraryGroup> groups, int count) {
@@ -609,12 +635,12 @@ class _SourceTrayState extends State<SourceTray> {
         return StatefulBuilder(
           builder: (context, setLocal) {
             return AlertDialog(
-              title: Text('分類できない画像が $count 枚あります'),
+              title: Text(_l.unclassifiedImages(count)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('ファイル名に分類名が含まれていません。追加先を選ぶか、これらの画像は追加しません。'),
+                  Text(_l.unclassifiedHelp),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     key: const Key('unmatched-group'),
@@ -624,7 +650,7 @@ class _SourceTrayState extends State<SourceTray> {
                       for (final group in groups)
                         DropdownMenuItem(
                           value: group.id,
-                          child: Text(group.label),
+                          child: Text(localizeUiLabel(group.label, _l)),
                         ),
                     ],
                     onChanged: (value) => setLocal(() => selected = value),
@@ -634,14 +660,14 @@ class _SourceTrayState extends State<SourceTray> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('追加しない'),
+                  child: Text(_l.doNotAdd),
                 ),
                 FilledButton(
                   key: const Key('unmatched-accept'),
                   onPressed: selected == null
                       ? null
                       : () => Navigator.of(dialogContext).pop(selected),
-                  child: const Text('この分類に追加'),
+                  child: Text(_l.addToThisGroup),
                 ),
               ],
             );
@@ -655,7 +681,7 @@ class _SourceTrayState extends State<SourceTray> {
     final added = AppScope.stateOf(
       context,
     ).appendLibraryImages(sourceId: sourceId, groupId: groupId, paths: paths);
-    _tell(added == 0 ? '追加できる画像がありません' : '$added 枚を追加しました');
+    _tell(added == 0 ? _l.noImagesToAdd : _l.addedImages(added));
   }
 
   void _tell(String message) {
@@ -758,19 +784,19 @@ class _ActionRow extends StatelessWidget {
         _IconAction(
           key: const Key('tray-add-folder'),
           icon: Icons.folder_outlined,
-          label: 'フォルダ',
+          label: _l.folder,
           onPressed: loading ? null : onFolder,
         ),
         _IconAction(
           key: const Key('tray-add-files'),
           icon: Icons.image_outlined,
-          label: 'ファイル',
+          label: _l.file,
           onPressed: loading ? null : onFiles,
         ),
         _IconAction(
           key: const Key('tray-add-task'),
           icon: Icons.archive_outlined,
-          label: 'タスク',
+          label: _l.taskLabel,
           onPressed: loading ? null : onTaskFile,
         ),
       ],
@@ -852,19 +878,19 @@ class _InclusionBar extends StatelessWidget {
           children: [
             _CompactButton(
               buttonKey: Key('$scope-include-all'),
-              label: 'すべて使う',
+              label: _l.useAll,
               onPressed: onAll,
             ),
             _CompactButton(
               buttonKey: Key('$scope-include-none'),
-              label: 'すべて外す',
+              label: _l.clearAll,
               onPressed: onNone,
             ),
           ],
         ),
         if (maxOrdinal >= 2) ...[
           const SizedBox(height: 4),
-          Text('各コメントの同じ番目', style: Theme.of(context).textTheme.labelSmall),
+          Text(_l.sameIndex, style: Theme.of(context).textTheme.labelSmall),
           const SizedBox(height: 2),
           Row(
             children: [
@@ -876,7 +902,10 @@ class _InclusionBar extends StatelessWidget {
                   isExpanded: true,
                   items: [
                     for (var number = 1; number <= maxOrdinal; number++)
-                      DropdownMenuItem(value: number, child: Text('$number枚目')),
+                      DropdownMenuItem(
+                        value: number,
+                        child: Text(_l.nthImage(number)),
+                      ),
                   ],
                   onChanged: (value) {
                     if (value != null) onOrdinal(value);
@@ -885,14 +914,14 @@ class _InclusionBar extends StatelessWidget {
               ),
               _CompactButton(
                 buttonKey: Key('$scope-ordinal-only'),
-                label: 'だけ使う',
-                tooltip: 'この番目だけを使い、ほかは外します',
+                label: _l.useOnly,
+                tooltip: _l.useOnlyTooltip,
                 onPressed: onOnlyOrdinal,
               ),
               _CompactButton(
                 buttonKey: Key('$scope-ordinal-add'),
-                label: '追加',
-                tooltip: 'この番目も使う対象に加えます',
+                label: _l.add,
+                tooltip: _l.alsoUse,
                 onPressed: onAddOrdinal,
               ),
             ],
@@ -939,10 +968,12 @@ class _ClassifyInstructionDialog extends StatefulWidget {
   const _ClassifyInstructionDialog();
 
   @override
-  State<_ClassifyInstructionDialog> createState() => _ClassifyInstructionDialogState();
+  State<_ClassifyInstructionDialog> createState() =>
+      _ClassifyInstructionDialogState();
 }
 
-class _ClassifyInstructionDialogState extends State<_ClassifyInstructionDialog> {
+class _ClassifyInstructionDialogState
+    extends State<_ClassifyInstructionDialog> {
   final TextEditingController _instruction = TextEditingController();
 
   @override
@@ -954,7 +985,7 @@ class _ClassifyInstructionDialogState extends State<_ClassifyInstructionDialog> 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('分類の指示'),
+      title: Text(_l.classifyInstruction),
       content: SizedBox(
         width: 420,
         child: TextField(
@@ -963,9 +994,9 @@ class _ClassifyInstructionDialogState extends State<_ClassifyInstructionDialog> 
           autofocus: true,
           minLines: 3,
           maxLines: 6,
-          decoration: const InputDecoration(
-            labelText: 'どう分けるか',
-            hintText: '例: 先頭の記号（B や S）ごとに分ける',
+          decoration: InputDecoration(
+            labelText: _l.howToSplit,
+            hintText: _l.splitHint,
             alignLabelWithHint: true,
           ),
           onSubmitted: (_) => Navigator.of(context).pop(_instruction.text),
@@ -974,12 +1005,12 @@ class _ClassifyInstructionDialogState extends State<_ClassifyInstructionDialog> 
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('キャンセル'),
+          child: Text(_l.cancel),
         ),
         FilledButton(
           key: const Key('classify-instruction-run'),
           onPressed: () => Navigator.of(context).pop(_instruction.text),
-          child: const Text('この指示で振り分け'),
+          child: Text(_l.splitWithInstruction),
         ),
       ],
     );
@@ -1024,26 +1055,23 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('クラウドAIで振り分け'),
+      title: Text(_l.cloudClassify),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '普段使っているチャットAIに、下の文を貼り付けてください。返ってきた文章を貼ると、この一覧の分類に反映します。文に入るのはファイル名だけです。',
-                style: theme.textTheme.bodyMedium,
-              ),
+              Text(_l.cloudClassifyHelp, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 12),
               TextField(
                 key: const Key('cloud-classify-instruction'),
                 controller: _instruction,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'どう分けるか',
-                  hintText: '例: 先頭の記号（B や S）ごとに分ける',
+                decoration: InputDecoration(
+                  labelText: _l.howToSplit,
+                  hintText: _l.splitHint,
                   alignLabelWithHint: true,
                 ),
                 onChanged: (_) => setState(() => _copied = false),
@@ -1053,7 +1081,7 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
                 child: TextButton(
                   key: const Key('cloud-classify-copy'),
                   onPressed: _copyPrompt,
-                  child: Text(_copied ? 'コピーしました' : '文をコピー'),
+                  child: Text(_copied ? _l.copied : _l.copyPrompt),
                 ),
               ),
               Container(
@@ -1067,7 +1095,9 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
                   child: SelectableText(
                     _prompt,
                     key: const Key('cloud-classify-prompt'),
-                    style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                    ),
                   ),
                 ),
               ),
@@ -1077,8 +1107,8 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
                 controller: _reply,
                 minLines: 6,
                 maxLines: 10,
-                decoration: const InputDecoration(
-                  labelText: 'AIの返答',
+                decoration: InputDecoration(
+                  labelText: _l.aiReply,
                   alignLabelWithHint: true,
                 ),
                 onChanged: (_) => setState(() {}),
@@ -1090,17 +1120,16 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('キャンセル'),
+          child: Text(_l.cancel),
         ),
         FilledButton(
           key: const Key('cloud-classify-apply'),
           onPressed: _reply.text.trim().isEmpty
               ? null
-              : () => Navigator.of(context).pop((
-                  instruction: _instruction.text,
-                  reply: _reply.text,
-                )),
-          child: const Text('この結果を反映'),
+              : () => Navigator.of(
+                  context,
+                ).pop((instruction: _instruction.text, reply: _reply.text)),
+          child: Text(_l.applyResult),
         ),
       ],
     );
@@ -1126,23 +1155,26 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('分類を追加'),
+      title: Text(_l.addGroup),
       content: TextField(
         key: const Key('new-group-name'),
         controller: _name,
         autofocus: true,
-        decoration: const InputDecoration(labelText: '分類名', hintText: '例: 傷'),
+        decoration: InputDecoration(
+          labelText: _l.groupName,
+          hintText: _l.groupNameHint,
+        ),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('キャンセル'),
+          child: Text(_l.cancel),
         ),
         TextButton(
           key: const Key('new-group-create'),
           onPressed: () => Navigator.of(context).pop(_name.text),
-          child: const Text('追加'),
+          child: Text(_l.add),
         ),
       ],
     );
@@ -1189,7 +1221,7 @@ class _GroupHeader extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              group.label,
+              localizeUiLabel(group.label, _l),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall,
@@ -1198,7 +1230,7 @@ class _GroupHeader extends StatelessWidget {
           if (onAddFiles != null || onPaste != null)
             PopupMenuButton<String>(
               key: Key('$scope-add:${group.id}'),
-              tooltip: 'この分類に画像を追加',
+              tooltip: _l.addImagesToGroup,
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 visualDensity: VisualDensity.compact,
@@ -1211,16 +1243,18 @@ class _GroupHeader extends StatelessWidget {
                 if (value == 'files') onAddFiles?.call();
                 if (value == 'paste') onPaste?.call();
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'files', child: Text('ファイルを追加')),
-                PopupMenuItem(value: 'paste', child: Text('クリップボードから貼り付け')),
+              itemBuilder: (context) => [
+                PopupMenuItem(value: 'files', child: Text(_l.addFiles)),
+                PopupMenuItem(value: 'paste', child: Text(_l.pasteClipboard)),
               ],
             ),
           if (onDelete != null)
             IconButton(
               key: Key('$scope-remove-group:${group.id}'),
               icon: const Icon(Icons.delete_outline, size: 16),
-              tooltip: group.images.isEmpty ? 'この分類を削除' : 'この分類を削除し、画像はその他へ移す',
+              tooltip: group.images.isEmpty
+                  ? _l.deleteEmptyGroup
+                  : _l.deleteGroupMove,
               onPressed: onDelete,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -1321,7 +1355,7 @@ class _Thumbnail extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Tooltip(
-          message: image.included ? image.name : '${image.name}（使わない）',
+          message: image.included ? image.name : _l.unusedImage(image.name),
           child: SizedBox(
             width: 72,
             height: 72,
@@ -1349,7 +1383,7 @@ class _Thumbnail extends StatelessWidget {
                     color: Colors.white.withValues(alpha: 0.92),
                     shape: const CircleBorder(),
                     child: Tooltip(
-                      message: '一覧から削除',
+                      message: _l.removeFromList,
                       child: InkWell(
                         key: Key('$scope-delete:${image.id}'),
                         customBorder: const CircleBorder(),
@@ -1438,7 +1472,7 @@ class _EmptyPlaceholder extends StatelessWidget {
             Icon(Icons.collections_outlined, size: 40, color: scheme.outline),
             const SizedBox(height: 10),
             Text(
-              '上のアイコンから\n画像を取り込みます',
+              _l.emptyTrayHint,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),

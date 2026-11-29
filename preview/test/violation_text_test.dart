@@ -1,7 +1,16 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
 
 void main() {
+  late AppLocalizations ja;
+  late AppLocalizations en;
+
+  setUpAll(() async {
+    ja = await AppLocalizations.delegate.load(const Locale('ja'));
+    en = await AppLocalizations.delegate.load(const Locale('en'));
+  });
   const image = PlacedElement(
     elementId: 'frame-1',
     kind: 'image_frame',
@@ -34,7 +43,7 @@ void main() {
       message: '画像枠に素材が割り当てられていない',
     );
     expect(
-      describeViolation(violation, const [image, caption]),
+      describeViolation(violation, const [image, caption], ja),
       '画像 に画像が割り当てられていません',
     );
   });
@@ -46,7 +55,7 @@ void main() {
       message: '文章が枠に入りきらない',
     );
     expect(
-      describeViolation(violation, const [image, caption]),
+      describeViolation(violation, const [image, caption], ja),
       contains('説明 の文章が枠に入りきりません'),
     );
   });
@@ -70,8 +79,12 @@ void main() {
       message: 'frame-1 と重なっている',
     );
     expect(
-      describeViolation(violation, const [image, other]),
+      describeViolation(violation, const [image, other], ja),
       '拡大画像 が 画像 と重なっています',
+    );
+    expect(
+      describeViolation(violation, const [image, other], en),
+      '拡大画像 overlaps 画像',
     );
   });
 }

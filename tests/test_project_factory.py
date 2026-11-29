@@ -132,10 +132,20 @@ def test_a_frame_that_becomes_too_small_is_flagged_without_shortening_text():
 
 
 def test_rejected_image_counts_do_not_build_a_project():
-    with pytest.raises(ValueError, match="2〜4"):
-        create_report(image_count=1)
-    with pytest.raises(ValueError, match="2〜4"):
+    with pytest.raises(ValueError, match="1〜4"):
+        create_report(image_count=0)
+    with pytest.raises(ValueError, match="1〜4"):
         create_report(image_count=5)
+
+
+def test_single_image_layout_builds_one_frame():
+    project = create_report(image_count=1)
+    frames = [
+        child
+        for child in project.content_master.root.children[0].children
+    ]
+    assert len(frames) == 1
+    assert frames[0].display_name == "画像1"
 
 
 def test_new_project_command_saves_and_refuses_to_overwrite(tmp_path: Path):

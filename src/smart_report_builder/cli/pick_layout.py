@@ -27,6 +27,10 @@ from smart_report_builder.models import (
 
 
 _PRESETS = {
+    "horizontal-1": {
+        "arrangement": "horizontal",
+        "roles": ["image"],
+    },
     "horizontal-2": {
         "arrangement": "horizontal",
         "roles": ["image", "image"],
@@ -273,6 +277,7 @@ def _existing_caption(project) -> str:
 
 def _preset_label(preset: str) -> str:
     return {
+        "horizontal-1": "画像1枚",
         "horizontal-2": "画像2枚 横並び",
         "horizontal-3": "画像3枚 横並び",
         "horizontal-4": "画像4枚 横並び",

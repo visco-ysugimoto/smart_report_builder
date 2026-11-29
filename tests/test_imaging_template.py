@@ -1,3 +1,6 @@
+import zipfile
+from pathlib import Path
+
 from pptx import Presentation
 from pptx.util import Inches
 from PIL import Image
@@ -7,6 +10,7 @@ from smart_report_builder.imaging_template import (
     bundled_template,
     materialize_template,
     read_imaging_template,
+    render_chrome,
     slide_c_name,
 )
 from smart_report_builder.layout import layout_slide
@@ -30,6 +34,21 @@ def test_portrait_and_landscape_templates_expose_the_imaging_body():
     assert landscape.title_font
     assert portrait.chrome
     assert any(shape.kind == "picture" for shape in landscape.chrome)
+
+
+def test_chrome_includes_blue_header_band_and_white_title(tmp_path):
+    """ヘッダー帯はグラデーション塗り。タイトルは白（bg1）。"""
+    landscape = read_imaging_template(bundled_template("landscape"))
+    assert landscape.title_color.upper() == "#FFFFFF"
+    assert any(shape.gradient for shape in landscape.chrome)
+
+    destination = tmp_path / "chrome.png"
+    render_chrome(landscape, destination)
+    image = Image.open(destination).convert("RGB")
+    left = image.getpixel((40, 40))
+    # 紺〜青の帯（白背景ではない）
+    assert left[2] > left[0] + 20
+    assert left[0] < 100
 
 
 def test_imaging_pages_use_the_template_and_keep_the_other_slides(tmp_path):
@@ -147,6 +166,36 @@ def _first_text(slide) -> str:
         if shape.has_text_frame and shape.text_frame.text.strip():
             return shape.text_frame.text.strip().splitlines()[0]
     return ""
+
+
+def test_custom_template_pptx_is_the_file_copied_into_the_project(tmp_path):
+    custom = tmp_path / "custom.pptx"
+    custom.write_bytes(bundled_template("landscape").read_bytes())
+    with zipfile.ZipFile(custom, "a") as package:
+        package.comment = b"custom-template"
+    project = create_report(
+        paper="landscape",
+        image_count=2,
+        template_path=str(custom),
+    )
+    assert Path(project.design_master.template_path).resolve() == custom.resolve()
+
+    out = tmp_path / "project"
+    materialize_template(project, out)
+    copied = (out / "template.pptx").read_bytes()
+    assert copied == custom.read_bytes()
+    assert copied != bundled_template("landscape").read_bytes()
+
+    missing = tmp_path / "missing.pptx"
+    try:
+        create_report(paper="portrait", template_path=str(missing))
+    except ValueError as exc:
+        assert "テンプレート" in str(exc)
+    else:
+        raise AssertionError("missing template should be rejected")
+    assert main(
+        ["new-project", str(tmp_path / "out"), "--paper", "portrait", "--template-pptx", str(missing)]
+    ) == 1
 
 
 def _title_text(slide) -> str:

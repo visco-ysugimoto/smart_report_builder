@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:smart_report_preview/app_settings.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/screens/expand_screen.dart';
 import 'package:smart_report_preview/screens/master_slide_screen.dart';
 import 'package:smart_report_preview/screens/start_screen.dart';
@@ -9,8 +12,10 @@ import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/step_header.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppLocale.instance.load();
+  await AppSettings.instance.load();
   runApp(const PreviewApp());
 }
 
@@ -26,10 +31,30 @@ class _PreviewAppState extends State<PreviewApp> {
   late final ReportService _service = ReportService(_state);
 
   @override
+  void initState() {
+    super.initState();
+    AppLocale.instance.addListener(_onLocale);
+  }
+
+  @override
+  void dispose() {
+    AppLocale.instance.removeListener(_onLocale);
+    super.dispose();
+  }
+
+  void _onLocale() {
+    _state.clearMessages();
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Smart Report Builder',
       debugShowCheckedModeBanner: false,
+      locale: AppLocale.instance.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: AppTheme.light(),
       home: AppScope(
         state: _state,
@@ -59,22 +84,22 @@ class _RootRouter extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-      body: Column(
-              children: [
-          const StepHeader(),
-                Expanded(
-            child: IndexedStack(
-              index: state.step.index,
-              sizing: StackFit.expand,
-              children: const [
-                StartScreen(),
-                MasterSlideScreen(),
-                ExpandScreen(),
-              ],
-            ),
+          body: Column(
+            children: [
+              const StepHeader(),
+              Expanded(
+                child: IndexedStack(
+                  index: state.step.index,
+                  sizing: StackFit.expand,
+                  children: const [
+                    StartScreen(),
+                    MasterSlideScreen(),
+                    ExpandScreen(),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
         ),
       ),
     );

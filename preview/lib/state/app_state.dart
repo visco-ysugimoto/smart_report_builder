@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:smart_report_preview/image_library.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/layout_result.dart';
 
 /// 3 ステップのどこにいるか。
@@ -16,6 +17,8 @@ class AppState extends ChangeNotifier {
 
   WorkflowStep _step = WorkflowStep.start;
   String? _projectDirectory;
+  String? _evaluationDirectory;
+  String? _evaluationReportPath;
   String? _projectPath;
   String? _layoutPath;
   String? _pptxPath;
@@ -38,6 +41,12 @@ class AppState extends ChangeNotifier {
 
   WorkflowStep get step => _step;
   String? get projectDirectory => _projectDirectory;
+
+  /// PPTX 出力の初期フォルダ。評価依頼書から作った案件の「評価」。
+  String? get evaluationDirectory => _evaluationDirectory;
+
+  /// 表紙を書いた評価レポート。出力はこのファイルへ撮像内容を書く。
+  String? get evaluationReportPath => _evaluationReportPath;
   String? get projectPath => _projectPath;
   String? get layoutPath => _layoutPath;
   String? get pptxPath => _pptxPath;
@@ -114,6 +123,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 言語を切り替えたとき、前の言語のまま残る状態表示を消す。
+  void clearMessages() {
+    if (_statusMessage == null && _errorMessage == null) return;
+    _statusMessage = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   void setProject({
     required String directory,
     required String projectPath,
@@ -127,6 +144,26 @@ class AppState extends ChangeNotifier {
     _selectedFrameId = null;
     _selectedSlideId = null;
     notifyListeners();
+  }
+
+  void setEvaluationDirectory(String? path) {
+    final value = _blankToNull(path);
+    if (_evaluationDirectory == value) return;
+    _evaluationDirectory = value;
+    notifyListeners();
+  }
+
+  void setEvaluationReportPath(String? path) {
+    final value = _blankToNull(path);
+    if (_evaluationReportPath == value) return;
+    _evaluationReportPath = value;
+    notifyListeners();
+  }
+
+  String? _blankToNull(String? path) {
+    final next = path?.trim();
+    if (next == null || next.isEmpty) return null;
+    return next;
   }
 
   void updateDocuments({LayoutResult? layout, String? projectJson}) {
@@ -240,12 +277,12 @@ class AppState extends ChangeNotifier {
   /// 分類を足す。同じ名前があるときや空のときは、その理由を返す。
   String? addLibraryGroup({required String sourceId, required String name}) {
     final label = name.trim();
-    if (label.isEmpty) return '分類名を入力してください';
+    if (label.isEmpty) return AppLocale.current.errGroupNameRequired;
     final index = _librarySources.indexWhere((item) => item.id == sourceId);
-    if (index < 0) return '画像の一覧が見つかりません';
+    if (index < 0) return AppLocale.current.errLibraryMissing;
     final source = _librarySources[index];
     if (source.groups.any((group) => _sameClassification(group, label))) {
-      return '同じ名前の分類があります';
+      return AppLocale.current.errDuplicateGroup;
     }
     final group = LibraryGroup(
       id: _freshGroupId(source, label),
@@ -341,7 +378,10 @@ class AppState extends ChangeNotifier {
         final comment = isCatchAllGroup(target)
             ? null
             : (commentToken(target) ?? target.label);
-        final next = image.copyWith(listComment: comment, clearComment: comment == null);
+        final next = image.copyWith(
+          listComment: comment,
+          clearComment: comment == null,
+        );
         if (target.id == group.id) {
           staying.putIfAbsent(target.id, () => []).add(next);
         } else {
@@ -472,7 +512,10 @@ class AppState extends ChangeNotifier {
     final targets = source.groups.where((group) => group.id == groupId);
     if (targets.isEmpty) return;
     final comment = _commentForGroup(targets.first);
-    final moved = image.copyWith(listComment: comment, clearComment: comment == null);
+    final moved = image.copyWith(
+      listComment: comment,
+      clearComment: comment == null,
+    );
     _librarySources[index] = LibrarySource(
       id: source.id,
       kind: source.kind,

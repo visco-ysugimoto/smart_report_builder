@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/screens/expand_screen.dart';
 import 'package:smart_report_preview/screens/master_slide_screen.dart';
@@ -42,63 +43,69 @@ void main() {
     );
   });
 
-  testWidgets('the image list is still there after returning to the first slide', (tester) async {
-    tester.view.physicalSize = const Size(2400, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'the image list is still there after returning to the first slide',
+    (tester) async {
+      tester.view.physicalSize = const Size(2400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final state = AppState();
-    state.setStep(WorkflowStep.master);
-    state.addLibrarySource(
-      LibrarySource(
-        id: 'src-1',
-        kind: LibrarySourceKind.files,
-        label: 'VTV',
-        origin: r'C:\viscotech\task',
-        groups: const [
-          LibraryGroup(
-            id: 'g',
-            label: '全体',
-            images: [
-              LibraryImage(
-                id: 'img-1',
-                name: 'photo.png',
-                sourceId: 'src-1',
-                filePath: r'C:\viscotech\task\photo.png',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-    final service = ReportService(state);
+      final state = AppState();
+      state.setStep(WorkflowStep.master);
+      state.addLibrarySource(
+        LibrarySource(
+          id: 'src-1',
+          kind: LibrarySourceKind.files,
+          label: 'VTV',
+          origin: r'C:\viscotech\task',
+          groups: const [
+            LibraryGroup(
+              id: 'g',
+              label: '全体',
+              images: [
+                LibraryImage(
+                  id: 'img-1',
+                  name: 'photo.png',
+                  sourceId: 'src-1',
+                  filePath: r'C:\viscotech\task\photo.png',
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final service = ReportService(state);
 
-    await tester.pumpWidget(
-      AppScope(
-        state: state,
-        service: service,
-        child: const MaterialApp(
-          home: Scaffold(
-            body: _StepHost(),
+      await tester.pumpWidget(
+        AppScope(
+          state: state,
+          service: service,
+          child: MaterialApp(
+            locale: const Locale('ja'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: _StepHost()),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.byKey(const Key('master:img-1')), findsOneWidget);
+      expect(find.byKey(const Key('master:img-1')), findsOneWidget);
 
-    state.setStep(WorkflowStep.expand);
-    await tester.pump();
-    expect(find.byKey(const Key('expand:img-1')), findsOneWidget);
+      state.setStep(WorkflowStep.expand);
+      await tester.pump();
+      expect(find.byKey(const Key('expand:img-1')), findsOneWidget);
 
-    state.setStep(WorkflowStep.master);
-    await tester.pump();
-    expect(find.byKey(const Key('master:img-1')), findsOneWidget);
-    expect(state.totalLibraryImages, 1);
-  });
+      state.setStep(WorkflowStep.master);
+      await tester.pump();
+      expect(find.byKey(const Key('master:img-1')), findsOneWidget);
+      expect(state.totalLibraryImages, 1);
+    },
+  );
 
-  testWidgets('the nth image of every comment can be used together', (tester) async {
+  testWidgets('the nth image of every comment can be used together', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -136,8 +143,11 @@ void main() {
       AppScope(
         state: state,
         service: ReportService(state),
-        child: const MaterialApp(
-          home: Scaffold(body: SourceTray(scope: 'master')),
+        child: MaterialApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SourceTray(scope: 'master')),
         ),
       ),
     );
@@ -153,7 +163,11 @@ void main() {
 
     await tester.tap(find.byKey(const Key('master-group:vtv:comment-a')));
     await tester.pump();
-    expect(state.includedLibraryImages.map((image) => image.id), ['a1', 'a2', 'b2']);
+    expect(state.includedLibraryImages.map((image) => image.id), [
+      'a1',
+      'a2',
+      'b2',
+    ]);
   });
 }
 
@@ -166,10 +180,7 @@ class _StepHost extends StatelessWidget {
     return IndexedStack(
       index: step == WorkflowStep.expand ? 1 : 0,
       sizing: StackFit.expand,
-      children: const [
-        MasterSlideScreen(),
-        ExpandScreen(),
-      ],
+      children: const [MasterSlideScreen(), ExpandScreen()],
     );
   }
 }

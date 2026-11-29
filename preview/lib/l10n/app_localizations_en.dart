@@ -1,0 +1,1263 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get language => 'Language';
+
+  @override
+  String get languageJapanese => '日本語';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get add => 'Add';
+
+  @override
+  String get undoTooltip => 'Undo (Ctrl+Z)';
+
+  @override
+  String get redoTooltip => 'Redo (Ctrl+Y)';
+
+  @override
+  String get stepStart => 'Start and sources';
+
+  @override
+  String get stepMaster => 'Edit the first slide';
+
+  @override
+  String get stepExpand => 'Expand and adjust';
+
+  @override
+  String get startHeadline => 'Build a report quickly';
+
+  @override
+  String get startSubtitle =>
+      'Finish the first slide as a template, and later slides are created from the image list.';
+
+  @override
+  String get existingProjectTitle => 'This folder already has a project';
+
+  @override
+  String get existingProjectBody =>
+      'Open the existing project, or replace project.json and report.pptx with a new one.';
+
+  @override
+  String get openExisting => 'Open existing';
+
+  @override
+  String get recreateProject => 'Create again';
+
+  @override
+  String get newProject => 'New project';
+
+  @override
+  String get paper => 'Paper';
+
+  @override
+  String get paperBlank => '16:9 (blank)';
+
+  @override
+  String get paperLandscape => 'Evaluation report, landscape';
+
+  @override
+  String get paperPortrait => 'Evaluation report, portrait';
+
+  @override
+  String get firstSlideTemplate => 'First-slide template';
+
+  @override
+  String get presetSingle => '1 image';
+
+  @override
+  String get presetHorizontal2 => '2 across';
+
+  @override
+  String get presetHorizontal3 => '3 across';
+
+  @override
+  String get presetHorizontal4 => '4 across';
+
+  @override
+  String get presetVertical2 => '2 down';
+
+  @override
+  String get presetVertical3 => '3 down';
+
+  @override
+  String get presetGrid => '2×2 grid';
+
+  @override
+  String get presetZoom => 'Image + zoom';
+
+  @override
+  String get createHint => 'Choose a folder and create the project';
+
+  @override
+  String get createButton => 'Choose folder and create';
+
+  @override
+  String get openProjectTitle => 'Open existing';
+
+  @override
+  String get openProjectBody =>
+      'Choose project.json to continue with the layout.json and report.pptx in the same folder.';
+
+  @override
+  String get openProjectButton => 'Open project';
+
+  @override
+  String get addText => 'Add text';
+
+  @override
+  String get expandWithTemplate => 'Expand slides from this template';
+
+  @override
+  String get exportTitle => 'Export PPTX';
+
+  @override
+  String get exportPath => 'Save path';
+
+  @override
+  String get exportAction => 'Export';
+
+  @override
+  String get editFirstSlide => 'Edit first slide';
+
+  @override
+  String slideCountLabel(int count) {
+    return '$count slides';
+  }
+
+  @override
+  String get reexpand => 'Expand again';
+
+  @override
+  String get saveAsPptx => 'Save as PPTX';
+
+  @override
+  String get findingTemplates => 'Templates for expansion';
+
+  @override
+  String findingTokens(Object comment, Object index, Object n, Object page) {
+    return 'Placeholders $page $index $n $comment';
+  }
+
+  @override
+  String findingTokenHelp(
+    Object comment,
+    Object comment2,
+    Object file,
+    Object group,
+    Object index,
+    Object index1,
+    Object n,
+    Object page,
+    Object slide,
+    Object task,
+    Object txt,
+  ) {
+    return '$page page number ($slide is the same)\n$index number within the group\n$n number across the list\n$group $task $txt $comment $file\nPer frame: $index1 $comment2';
+  }
+
+  @override
+  String get slideTitle => 'Slide title';
+
+  @override
+  String slideTitleHint(Object comment, Object group, Object task) {
+    return 'Example: g$group/$task - $comment';
+  }
+
+  @override
+  String get captionLabel => 'Caption / finding';
+
+  @override
+  String get useCaption => 'Use';
+
+  @override
+  String captionHint(Object comment, Object index, Object n, Object page) {
+    return 'Example: page $page, image $index of $comment (no. $n)';
+  }
+
+  @override
+  String get captionPlace => 'Caption position';
+
+  @override
+  String get belowImage => 'Below the image';
+
+  @override
+  String get aboveImage => 'Above the image';
+
+  @override
+  String get belowCenter => 'Centered below the image';
+
+  @override
+  String get captionSize => 'Caption size';
+
+  @override
+  String get autosaveHint =>
+      'Saved when you leave the field, or after 1 second';
+
+  @override
+  String get emptySlide => 'Open a project to show the slide here';
+
+  @override
+  String get selectZoomSource => 'Choose the source';
+
+  @override
+  String get captionPlaceholder => '(Caption inserted when the slides expand)';
+
+  @override
+  String get dragResize => 'Drag to move, corners to resize';
+
+  @override
+  String get kind => 'Kind';
+
+  @override
+  String get image => 'Image';
+
+  @override
+  String get zoomImage => 'Zoomed image';
+
+  @override
+  String get heading => 'Heading';
+
+  @override
+  String headingHint(Object comment, Object index) {
+    return 'Example: $comment $index';
+  }
+
+  @override
+  String get headingSize => 'Heading size';
+
+  @override
+  String get zoomSource => 'Zoom source';
+
+  @override
+  String get noNormalFrame => 'No normal image frame';
+
+  @override
+  String get zoomFrameHint => 'Frame to zoom';
+
+  @override
+  String get roiHint =>
+      'Drag inside the red frame to move it, or the edges to resize';
+
+  @override
+  String assignment(String name) {
+    return 'Assigned: $name';
+  }
+
+  @override
+  String get fitFrame => 'Fit';
+
+  @override
+  String get shrink => 'Shrink';
+
+  @override
+  String get enlarge => 'Enlarge';
+
+  @override
+  String get textLabel => 'Text';
+
+  @override
+  String get textSize => 'Text size';
+
+  @override
+  String get frameWidth => 'Frame width';
+
+  @override
+  String get deleteThisText => 'Delete this text';
+
+  @override
+  String get textDragHint =>
+      'Drag inside the frame to move it, or the edges to change the size';
+
+  @override
+  String issueCount(int count) {
+    return '$count issues';
+  }
+
+  @override
+  String get selectSlideHint => 'Select a slide to edit it here';
+
+  @override
+  String get slideOnlyEdit => 'Edits for this slide only';
+
+  @override
+  String get pageTitle => 'Page title';
+
+  @override
+  String get findingBody => 'Finding / caption';
+
+  @override
+  String get deleteSelectedText => 'Delete the selected text';
+
+  @override
+  String get inspectorHelp =>
+      'The title and caption apply only to this slide. Edit an image heading by selecting its frame. Added text can be resized from the frame edges.';
+
+  @override
+  String get thisSlideLayout => 'Layout of this slide';
+
+  @override
+  String get frameLayout => 'Frame layout';
+
+  @override
+  String get imageSources => 'Image sources';
+
+  @override
+  String imageCount(int count) {
+    return '$count images';
+  }
+
+  @override
+  String get filterByName => 'Filter by name';
+
+  @override
+  String get clearTray => 'Clear tray';
+
+  @override
+  String get addGroup => 'Add a group';
+
+  @override
+  String get classifyByName => 'Group by file name';
+
+  @override
+  String get classifyPickedFiles => 'Choose files to group';
+
+  @override
+  String get classifyClipboard => 'Group the clipboard';
+
+  @override
+  String get classifyWithAi => 'Group this list with AI';
+
+  @override
+  String get classifyWithCloud => 'Make a prompt for a cloud AI';
+
+  @override
+  String get removeSource => 'Remove this source';
+
+  @override
+  String movedToCatchAll(String label, int count, String dest) {
+    return 'Moved $count images from \"$label\" to \"$dest\"';
+  }
+
+  @override
+  String get importFromVtv => 'Import images from VTV';
+
+  @override
+  String get vtvHint => 'Enter the group and task under C:\\viscotech\\task';
+
+  @override
+  String get groupLabel => 'Group';
+
+  @override
+  String get taskLabel => 'Task';
+
+  @override
+  String get importAction => 'Import';
+
+  @override
+  String get noImagesToClassify => 'No images to group';
+
+  @override
+  String get classifyingByPrefix => 'Grouping by the leading mark.';
+
+  @override
+  String get classifyingByName => 'Grouping by file name.';
+
+  @override
+  String get classifyingByInstruction =>
+      'Grouping file names from the instruction.';
+
+  @override
+  String classifyingMissingName(int completed, int total) {
+    return 'Looking at images whose names do not contain a group ($completed / $total)';
+  }
+
+  @override
+  String classifyingProgress(int completed, int total) {
+    return 'Grouping from the instruction ($completed / $total)';
+  }
+
+  @override
+  String get classificationUnchanged => 'No group changes';
+
+  @override
+  String classificationUpdated(int count) {
+    return 'Updated groups for $count images';
+  }
+
+  @override
+  String get classificationFailed => 'Could not group by file name';
+
+  @override
+  String get noImagesToAdd => 'No images to add';
+
+  @override
+  String addedToGroups(int count) {
+    return 'Added $count images to groups';
+  }
+
+  @override
+  String unclassifiedImages(int count) {
+    return '$count images could not be grouped';
+  }
+
+  @override
+  String get unclassifiedHelp =>
+      'The file name does not contain a group name. Choose where to add them, or leave them out.';
+
+  @override
+  String get doNotAdd => 'Do not add';
+
+  @override
+  String get addToThisGroup => 'Add to this group';
+
+  @override
+  String addedImages(int count) {
+    return 'Added $count images';
+  }
+
+  @override
+  String get folder => 'Folder';
+
+  @override
+  String get file => 'Files';
+
+  @override
+  String get useAll => 'Use all';
+
+  @override
+  String get clearAll => 'Clear all';
+
+  @override
+  String get sameIndex => 'Same position in each comment';
+
+  @override
+  String nthImage(int number) {
+    return 'No. $number';
+  }
+
+  @override
+  String get useOnly => 'Only this';
+
+  @override
+  String get useOnlyTooltip => 'Use only this position and clear the others';
+
+  @override
+  String get alsoUse => 'Also use this position';
+
+  @override
+  String get classifyInstruction => 'Grouping instruction';
+
+  @override
+  String get howToSplit => 'How to split';
+
+  @override
+  String get splitHint => 'Example: split by the leading mark (B or S)';
+
+  @override
+  String get splitWithInstruction => 'Group with this instruction';
+
+  @override
+  String get cloudClassify => 'Group with a cloud AI';
+
+  @override
+  String get cloudClassifyHelp =>
+      'Paste the text below into the chat AI you already use. Paste the reply back here to update this list. The text contains file names only.';
+
+  @override
+  String get copied => 'Copied';
+
+  @override
+  String get copyPrompt => 'Copy text';
+
+  @override
+  String get aiReply => 'AI reply';
+
+  @override
+  String get applyResult => 'Apply this result';
+
+  @override
+  String get groupName => 'Group name';
+
+  @override
+  String get groupNameHint => 'Example: scratch';
+
+  @override
+  String get addImagesToGroup => 'Add images to this group';
+
+  @override
+  String get addFiles => 'Add files';
+
+  @override
+  String get pasteClipboard => 'Paste from clipboard';
+
+  @override
+  String get deleteEmptyGroup => 'Delete this group';
+
+  @override
+  String get deleteGroupMove =>
+      'Delete this group and move its images to Other';
+
+  @override
+  String unusedImage(String name) {
+    return '$name (unused)';
+  }
+
+  @override
+  String get removeFromList => 'Remove from list';
+
+  @override
+  String get emptyTrayHint => 'Use the icons above\nto import images';
+
+  @override
+  String get slides => 'Slides';
+
+  @override
+  String get notExpanded => 'Not expanded yet';
+
+  @override
+  String get catchAll => 'Other';
+
+  @override
+  String get registeredImages => 'Registered images';
+
+  @override
+  String get slideOne => 'Slide 1';
+
+  @override
+  String fileBatchLabel(int count) {
+    return '$count files';
+  }
+
+  @override
+  String get previewModeReal => 'Live data preview';
+
+  @override
+  String get previewModePartial => 'Partly live data';
+
+  @override
+  String get previewModeProvisional => 'Draft preview';
+
+  @override
+  String violationUnassigned(String name) {
+    return 'No image is assigned to $name';
+  }
+
+  @override
+  String violationMissingAsset(String name) {
+    return 'The image file for $name was not found';
+  }
+
+  @override
+  String violationTextOverflow(String name) {
+    return 'The text in $name does not fit. Make the frame taller or the text smaller';
+  }
+
+  @override
+  String violationOverlap(String name, String other) {
+    return '$name overlaps $other';
+  }
+
+  @override
+  String get violationRoiUnmapped =>
+      'The zoom region cannot be shown. Assign the source image';
+
+  @override
+  String get violationRoiConflict =>
+      'This zoom image has more than one region, so none is shown';
+
+  @override
+  String get violationRoiOutOfBounds =>
+      'The zoom region extends outside the source image';
+
+  @override
+  String violationInvalidImageSize(String name) {
+    return 'The image size of $name could not be read';
+  }
+
+  @override
+  String violationFrameTooSmall(String name) {
+    return 'The frame for $name is too small';
+  }
+
+  @override
+  String violationOutsideSlide(String name) {
+    return '$name extends outside the slide';
+  }
+
+  @override
+  String violationNoRoom(String name) {
+    return 'There is not enough room to place $name';
+  }
+
+  @override
+  String violationWithMessage(String name, String message) {
+    return '$name: $message';
+  }
+
+  @override
+  String get creatingProject => 'Creating a new project';
+
+  @override
+  String get cannotCreateProject => 'Could not create the project';
+
+  @override
+  String get projectCreated => 'Project created';
+
+  @override
+  String get openingProject => 'Opening the project';
+
+  @override
+  String get projectOpened => 'Project opened';
+
+  @override
+  String get undoing => 'Undoing';
+
+  @override
+  String get cannotUndo => 'Could not undo';
+
+  @override
+  String get undone => 'Undone';
+
+  @override
+  String get redoing => 'Redoing';
+
+  @override
+  String get cannotRedo => 'Could not redo';
+
+  @override
+  String get redone => 'Redone';
+
+  @override
+  String get saving => 'Saving';
+
+  @override
+  String get saved => 'Saved';
+
+  @override
+  String get noSlideSelected => 'No slide is selected';
+
+  @override
+  String get updatingTemplate => 'Updating the template';
+
+  @override
+  String get cannotChangeTemplate => 'Could not change the template';
+
+  @override
+  String get templateUpdated => 'Template updated';
+
+  @override
+  String get updatingRoles => 'Updating roles';
+
+  @override
+  String get cannotChangeRoles => 'Could not change the roles';
+
+  @override
+  String get cannotSaveTemplates => 'Could not save the templates';
+
+  @override
+  String get registeringImages => 'Registering images';
+
+  @override
+  String get cannotRegisterImages => 'Could not register the images';
+
+  @override
+  String registeredCount(int count) {
+    return 'Registered $count images';
+  }
+
+  @override
+  String get selectImages => 'Check the images to use';
+
+  @override
+  String get expandingSlides => 'Expanding slides';
+
+  @override
+  String get cannotExpand => 'Could not expand';
+
+  @override
+  String expandedSlides(int count) {
+    return 'Expanded into $count slides';
+  }
+
+  @override
+  String get showingSlide => 'Showing the slide';
+
+  @override
+  String get cannotShowSlide => 'Could not show the slide';
+
+  @override
+  String get updatingSlide => 'Updating the slide';
+
+  @override
+  String get cannotUpdateSlide => 'Could not update the slide';
+
+  @override
+  String get updatingImageSize => 'Updating the image size';
+
+  @override
+  String get cannotChangeImageSize => 'Could not change the image size';
+
+  @override
+  String get exportingPptx => 'Exporting PPTX';
+
+  @override
+  String get cannotExportPptx => 'Could not export the PPTX';
+
+  @override
+  String exportedPptx(String path) {
+    return 'Exported PPTX: $path';
+  }
+
+  @override
+  String get cannotRegisterAsAsset =>
+      'Could not register this image as an asset';
+
+  @override
+  String get missingImageBody => 'The image data is missing';
+
+  @override
+  String get missingSource => 'The source was not found';
+
+  @override
+  String get missingTaskCatalog => 'The task file has no listing';
+
+  @override
+  String get missingVenv =>
+      'The Python virtual environment was not found. Create .venv';
+
+  @override
+  String get errGroupNameRequired => 'Enter a group name';
+
+  @override
+  String get errLibraryMissing => 'The image list was not found';
+
+  @override
+  String get errDuplicateGroup => 'A group with this name already exists';
+
+  @override
+  String get errCannotOpenProject => 'Could not open the project';
+
+  @override
+  String get errSaveFailed => 'Could not save';
+
+  @override
+  String get errProjectNotReady => 'The project is not ready';
+
+  @override
+  String get errEditorNotRunning => 'The editor process is not running';
+
+  @override
+  String get errEditorTimeout => 'The editor process did not respond';
+
+  @override
+  String get errEditorReply => 'Could not read the editor response';
+
+  @override
+  String get errRoiAdd => 'Could not add the ROI';
+
+  @override
+  String get errRoiLink => 'Could not change the ROI link';
+
+  @override
+  String get errRoiCopyId => 'The copied ROI has no id';
+
+  @override
+  String get errRoiCopy => 'Could not copy the ROI';
+
+  @override
+  String get errRoiName => 'Could not save the ROI name';
+
+  @override
+  String get errRoiUndo => 'Could not undo the ROI change';
+
+  @override
+  String get errRoiRedo => 'Could not redo the ROI change';
+
+  @override
+  String get imageFileFilter =>
+      'Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|All files|*.*';
+
+  @override
+  String get errPickImage => 'Could not choose an image';
+
+  @override
+  String get previewDialogTitle => 'Open preview';
+
+  @override
+  String get previewFileFilter =>
+      'PPTX and layout|*.pptx;*.json|PowerPoint|*.pptx|Layout JSON|*.json';
+
+  @override
+  String get errPickFile => 'Could not choose a file';
+
+  @override
+  String get taskFileFilter =>
+      'Task files|*.ziq;*.zit;*.zii;*.zig;*.zia;*.zip|All files|*.*';
+
+  @override
+  String get errPickTask => 'Could not choose a task file';
+
+  @override
+  String get errRegistrationResult => 'Could not read the registration result';
+
+  @override
+  String get errPickFolder => 'Could not choose a folder';
+
+  @override
+  String get errProjectFormat => 'The project format is not recognized';
+
+  @override
+  String get errAddLayout => 'Could not add a layout';
+
+  @override
+  String get errAddSlide => 'Could not add a slide';
+
+  @override
+  String get errChangeSlideLayout => 'Could not change the slide layout';
+
+  @override
+  String get errDeleteSlide => 'Could not delete the slide';
+
+  @override
+  String get errPreviewPptx => 'Could not preview the PPTX';
+
+  @override
+  String get errRegisterList => 'Could not register the list';
+
+  @override
+  String get errSaveAssignment => 'Could not save the assignment rule';
+
+  @override
+  String get errReadCandidates => 'Could not read the assignment candidates';
+
+  @override
+  String get errSpreadSlides => 'Could not spread onto slides';
+
+  @override
+  String get errMakeCandidates => 'Could not create assignment candidates';
+
+  @override
+  String get errApplyCandidates => 'Could not apply the assignment candidates';
+
+  @override
+  String get errApplyFinding => 'Could not apply the finding';
+
+  @override
+  String get errSavePageTitle => 'Could not save the page title';
+
+  @override
+  String get errCreateProject => 'Could not create the project';
+
+  @override
+  String get errReadLayoutProposal => 'Could not read the layout proposal';
+
+  @override
+  String get errApplyLayoutProposal => 'Could not apply the layout proposal';
+
+  @override
+  String get errCreateMasterRoi => 'Could not create the master ROI';
+
+  @override
+  String get errExpandMasterRoi => 'Could not expand the master ROI';
+
+  @override
+  String get errAddTable => 'Could not add a table';
+
+  @override
+  String get errAddRow => 'Could not add a row';
+
+  @override
+  String get errAddColumn => 'Could not add a column';
+
+  @override
+  String get errTransformFrame => 'Could not reshape the image frame';
+
+  @override
+  String get errArrangeZoom => 'Could not arrange the zoomed images';
+
+  @override
+  String get errAddFrame => 'Could not add an image frame';
+
+  @override
+  String get errDeleteFrame => 'Could not delete the image frame';
+
+  @override
+  String get errChangeImageKind => 'Could not change the image kind';
+
+  @override
+  String get errCreateGroup => 'Could not create the group';
+
+  @override
+  String get errAddToGroup => 'Could not add to the group';
+
+  @override
+  String get errRemoveFromGroup => 'Could not remove from the group';
+
+  @override
+  String get errSaveCell => 'Could not save the cell';
+
+  @override
+  String get errRegisterImage => 'Could not register the image';
+
+  @override
+  String get errDeleteAssetRecord => 'Could not delete the asset record';
+
+  @override
+  String get errShareAsset => 'Could not share the asset';
+
+  @override
+  String get errAssignAsset => 'Could not assign the asset';
+
+  @override
+  String get errAssignImage => 'Could not assign the image';
+
+  @override
+  String get errUnassignImage => 'Could not clear the image assignment';
+
+  @override
+  String get errSaveNotePosition => 'Could not save the note position';
+
+  @override
+  String get errResetNotePosition =>
+      'Could not return the note to its automatic position';
+
+  @override
+  String get errSaveRoiNote => 'Could not save the ROI note';
+
+  @override
+  String get errDeleteRoi => 'Could not delete the ROI';
+
+  @override
+  String get errSaveRoi => 'Could not save the ROI';
+
+  @override
+  String get errClipboardEmpty => 'The clipboard has no image';
+
+  @override
+  String get errClipboardRead => 'Could not read the clipboard';
+
+  @override
+  String get errFolderMissing => 'The folder was not found';
+
+  @override
+  String get errFolderNoImages => 'The folder has no images';
+
+  @override
+  String get errNoImageFiles => 'There are no image files';
+
+  @override
+  String get errVtvRoot => 'The VTV task folder was not found';
+
+  @override
+  String errVtvFolder(String group, String task) {
+    return 'No image folder for group $group, task $task';
+  }
+
+  @override
+  String errVtvNoImages(String group, String task) {
+    return 'No images for group $group, task $task';
+  }
+
+  @override
+  String errVtvImagesMissing(String group, String task) {
+    return 'No images for group $group, task $task';
+  }
+
+  @override
+  String get errTaskMissing => 'The task file was not found';
+
+  @override
+  String get errTaskRead => 'Could not read the task file';
+
+  @override
+  String get errTaskCatalogTooBig => 'The task file catalog is too large';
+
+  @override
+  String get errEncryptedImage => 'Encrypted images cannot be read';
+
+  @override
+  String get errImageTooLarge => 'The image is too large to read';
+
+  @override
+  String get errUnsupportedCompression =>
+      'This image compression cannot be read';
+
+  @override
+  String get errTaskImageMissing =>
+      'The image inside the task file was not found';
+
+  @override
+  String get errExtractImage => 'Could not extract the image';
+
+  @override
+  String get errTaskUnsupported => 'This task file cannot be read';
+
+  @override
+  String get errTaskTruncated => 'The task file is truncated';
+
+  @override
+  String get errClassifyUnreadable => 'Could not read the grouping result';
+
+  @override
+  String get errClassifyLines =>
+      'Could not read the grouping result. Each line should look like \"file name => group\".';
+
+  @override
+  String get errOllamaDown => 'Ollama is not running';
+
+  @override
+  String get errOllamaTimeout => 'Grouping did not finish in time';
+
+  @override
+  String get errOllamaNetwork => 'Could not reach Ollama';
+
+  @override
+  String get errOllamaNoModel => 'Ollama has no model';
+
+  @override
+  String get errOllamaBadResponse => 'The Ollama response is invalid';
+
+  @override
+  String get errElementShape => 'An element is not an object';
+
+  @override
+  String get errJsonObject => 'The JSON value is not an object';
+
+  @override
+  String get errTableRows => 'tableRows is not an array';
+
+  @override
+  String get errLineEnd => 'A line endpoint is not an object';
+
+  @override
+  String get evalSectionTitle => 'Evaluation request';
+
+  @override
+  String get evalSectionBody =>
+      'Copy the evaluation request, then read it. After the folder is created, choose portrait or landscape and create the project.';
+
+  @override
+  String get evalReadClipboard => 'Read from clipboard';
+
+  @override
+  String get evalReadAgain => 'Read again';
+
+  @override
+  String get evalClipboardEmpty => 'The clipboard has no text';
+
+  @override
+  String get evalUnreadable =>
+      'Could not read the evaluation request. Check the deal number, project name, account name, and contact name.';
+
+  @override
+  String get evalDealNo => 'Deal no.';
+
+  @override
+  String get evalAccount => 'Account';
+
+  @override
+  String get evalProject => 'Project';
+
+  @override
+  String get evalContact => 'Contact';
+
+  @override
+  String get evalFolder => 'Folder';
+
+  @override
+  String get evalReportName => 'Report name';
+
+  @override
+  String get evalCreateFolder => 'Create folder';
+
+  @override
+  String get evalCreatingFolder => 'Creating the folder';
+
+  @override
+  String get evalFolderCreated => 'Folder created.';
+
+  @override
+  String get evalFilesRenamed =>
+      'Folder created, and the selected report and equipment list were renamed.';
+
+  @override
+  String get evalFolderExists =>
+      'This deal already has a folder. The selected report and equipment list were renamed.';
+
+  @override
+  String get evalChooseOrientation =>
+      'Choose the landscape or portrait evaluation report before creating.';
+
+  @override
+  String get evalReportFileMissing =>
+      'The selected report template or the equipment list was not found.';
+
+  @override
+  String get evalRootMissing => 'The evaluation folder location was not found';
+
+  @override
+  String get evalTemplateMissing => 'The template folder was not found';
+
+  @override
+  String get evalCreateFailed => 'Could not create the folder';
+
+  @override
+  String get evalCreateInFolder => 'Write the cover and continue';
+
+  @override
+  String get evalPreparedHint =>
+      'The next button writes the cover, equipment list, and camera FOV, then opens the layout editor.';
+
+  @override
+  String get coverTitle => 'Cover and result';
+
+  @override
+  String get coverBody =>
+      'Check the request, then write it onto the cover and the result slide. Leave the result and the opinion blank if you will fill them in later.';
+
+  @override
+  String get coverSectionCover => 'Cover';
+
+  @override
+  String get coverSectionWork => 'Work details';
+
+  @override
+  String get coverSectionResult => 'Result';
+
+  @override
+  String get coverAccount => 'Account';
+
+  @override
+  String get coverContact => 'Contact';
+
+  @override
+  String get coverProject => 'Project';
+
+  @override
+  String get coverEdition => 'Edition';
+
+  @override
+  String get coverCreated => 'Created';
+
+  @override
+  String get coverUpdated => 'Updated';
+
+  @override
+  String get coverProduct => 'Product';
+
+  @override
+  String get coverSize => 'Size';
+
+  @override
+  String get coverInspection => 'Inspection';
+
+  @override
+  String get coverResult => 'Result';
+
+  @override
+  String get coverOpinion => 'Opinion';
+
+  @override
+  String get coverWrite => 'Write and continue';
+
+  @override
+  String get coverWritten =>
+      'The cover and the result slide were written into the evaluation report.';
+
+  @override
+  String get coverRequired => 'Enter the account, contact, and project.';
+
+  @override
+  String get coverWriting => 'Writing the cover and the result slide';
+
+  @override
+  String get coverWriteFailed => 'Could not write the cover';
+
+  @override
+  String get equipmentWriting => 'Writing the equipment list and camera FOV';
+
+  @override
+  String get equipmentWriteFailed => 'Could not write the equipment list';
+
+  @override
+  String get equipmentXlsmMissing =>
+      'The equipment list workbook was not found';
+
+  @override
+  String get evalChooseOtherFolder => 'Choose another folder';
+
+  @override
+  String get evalDestination => 'Destination';
+
+  @override
+  String get settingsTooltip => 'Default folders and templates';
+
+  @override
+  String get settingsTitle => 'Defaults';
+
+  @override
+  String get settingsBody =>
+      'Folders and templates you set here are saved and used next time. Leave a field empty to use the built-in default.';
+
+  @override
+  String get settingsCaseRoot => 'Where case folders are created';
+
+  @override
+  String get settingsCaseRootHint => 'When empty, this location is used.';
+
+  @override
+  String get settingsMasterFolder => 'Template folder';
+
+  @override
+  String get settingsMasterFolderHint =>
+      'When empty, the folder whose name starts with 「●新規フォルダ」 inside the case location is copied.';
+
+  @override
+  String get settingsLandscapePptx => 'Landscape report template';
+
+  @override
+  String get settingsPortraitPptx => 'Portrait report template';
+
+  @override
+  String get settingsTemplateHint =>
+      'When empty, the template bundled with the app is used.';
+
+  @override
+  String get settingsBrowse => 'Browse';
+
+  @override
+  String get settingsUseDefault => 'Use default';
+
+  @override
+  String get settingsSave => 'Save';
+
+  @override
+  String get settingsPathMissing => 'That folder was not found';
+
+  @override
+  String get settingsFileMissing => 'That template was not found';
+
+  @override
+  String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
+}

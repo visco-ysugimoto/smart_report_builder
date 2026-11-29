@@ -1,13 +1,44 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
+import 'package:smart_report_preview/widgets/notice_bar.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_inspector.dart';
 import 'package:smart_report_preview/widgets/source_tray.dart';
 import 'package:smart_report_preview/widgets/thumbnail_strip.dart';
+
+/// PPTX 出力の初期パス。表紙を書いた評価レポートがあれば、そのファイルへ書く。
+String defaultExportPath({
+  String? evaluationReport,
+  String? evaluationDirectory,
+  String? projectDirectory,
+}) {
+  final report = _usableFile(evaluationReport);
+  if (report != null) return report;
+  final folder =
+      _usableDirectory(evaluationDirectory) ??
+      _usableDirectory(projectDirectory);
+  if (folder == null) return 'report.pptx';
+  return '$folder${Platform.pathSeparator}report_export.pptx';
+}
+
+String? _usableFile(String? path) {
+  if (path == null || path.trim().isEmpty) return null;
+  final file = File(path.trim());
+  if (!file.existsSync()) return null;
+  return file.path;
+}
+
+String? _usableDirectory(String? path) {
+  if (path == null || path.trim().isEmpty) return null;
+  final directory = Directory(path.trim());
+  if (!directory.existsSync()) return null;
+  return directory.path;
+}
 
 /// Step 3: 展開後のスライドをタイムラインで確認し、個別に並びと画像を調整する画面。
 class ExpandScreen extends StatelessWidget {
@@ -23,14 +54,28 @@ class ExpandScreen extends StatelessWidget {
         _TopBar(
           slideCount: state.slideCount,
           busy: state.busy,
+          statusMessage: state.statusMessage,
           onBack: () => service.returnToMaster(),
           onReExpand: () => service.expandUsingLibrary(),
           onExport: () async {
-            final path = await _pickSavePath(context, state.projectDirectory);
+            final path = await _pickSavePath(
+              context,
+              defaultExportPath(
+                evaluationReport: state.evaluationReportPath,
+                evaluationDirectory: state.evaluationDirectory,
+                projectDirectory: state.projectDirectory,
+              ),
+            );
             if (path == null) return;
             await service.exportPptx(path);
           },
         ),
+        if (state.statusMessage != null || state.errorMessage != null)
+          NoticeBar(
+            status: state.statusMessage,
+            error: state.errorMessage,
+            busy: state.busy,
+          ),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(AppDims.gutter),
@@ -152,16 +197,17 @@ class ExpandScreen extends StatelessWidget {
                                   slideId: state.selectedSlideId,
                                 );
                               },
-                              onResizeFrame: (frameId, x, y, width, height) async {
-                                await service.resizeFrame(
-                                  frameId: frameId,
-                                  x: x,
-                                  y: y,
-                                  width: width,
-                                  height: height,
-                                  slideId: state.selectedSlideId,
-                                );
-                              },
+                              onResizeFrame:
+                                  (frameId, x, y, width, height) async {
+                                    await service.resizeFrame(
+                                      frameId: frameId,
+                                      x: x,
+                                      y: y,
+                                      width: width,
+                                      height: height,
+                                      slideId: state.selectedSlideId,
+                                    );
+                                  },
                             ),
                           ),
                         ),
@@ -182,32 +228,29 @@ class ExpandScreen extends StatelessWidget {
     );
   }
 
-  Future<String?> _pickSavePath(BuildContext context, String? directory) async {
-    final controller = TextEditingController(
-      text: directory == null
-          ? 'report.pptx'
-          : '$directory${Platform.pathSeparator}report_export.pptx',
-    );
+  Future<String?> _pickSavePath(BuildContext context, String initialPath) async {
+    final controller = TextEditingController(text: initialPath);
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
+        final l10n = AppLocalizations.of(dialogContext);
         return AlertDialog(
-          title: const Text('PPTX を書き出す'),
+          title: Text(l10n.exportTitle),
           content: TextField(
             key: const Key('export-path'),
             controller: controller,
-            decoration: const InputDecoration(labelText: '保存先パス'),
+            decoration: InputDecoration(labelText: l10n.exportPath),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('キャンセル'),
+              child: Text(l10n.cancel),
             ),
             FilledButton(
               key: const Key('export-confirm'),
               onPressed: () =>
                   Navigator.of(dialogContext).pop(controller.text.trim()),
-              child: const Text('書き出す'),
+              child: Text(l10n.exportAction),
             ),
           ],
         );
@@ -223,6 +266,7 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.slideCount,
     required this.busy,
+    required this.statusMessage,
     required this.onBack,
     required this.onReExpand,
     required this.onExport,
@@ -230,13 +274,18 @@ class _TopBar extends StatelessWidget {
 
   final int slideCount;
   final bool busy;
+  final String? statusMessage;
   final VoidCallback onBack;
   final Future<void> Function() onReExpand;
   final Future<void> Function() onExport;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final exporting =
+        busy &&
+        (statusMessage == l10n.exportingPptx || statusMessage == l10n.saving);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
@@ -249,11 +298,11 @@ class _TopBar extends StatelessWidget {
             key: const Key('expand-back'),
             onPressed: busy ? null : onBack,
             icon: const Icon(Icons.arrow_back, size: 16),
-            label: const Text('1枚目を編集'),
+            label: Text(l10n.editFirstSlide),
           ),
           const SizedBox(width: 16),
           Text(
-            '$slideCount 枚のスライド',
+            l10n.slideCountLabel(slideCount),
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -263,14 +312,27 @@ class _TopBar extends StatelessWidget {
             key: const Key('expand-reexpand'),
             onPressed: busy ? null : () => onReExpand(),
             icon: const Icon(Icons.refresh, size: 16),
-            label: const Text('再展開'),
+            label: Text(l10n.reexpand),
           ),
           const SizedBox(width: 8),
           FilledButton.icon(
             key: const Key('expand-export'),
             onPressed: busy ? null : () => onExport(),
-            icon: const Icon(Icons.download, size: 16),
-            label: const Text('PPTX として保存'),
+            icon: exporting
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.onPrimary,
+                    ),
+                  )
+                : const Icon(Icons.download, size: 16),
+            label: Text(
+              exporting
+                  ? (statusMessage ?? l10n.exportingPptx)
+                  : l10n.saveAsPptx,
+            ),
           ),
         ],
       ),

@@ -2,10 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/roi_persist.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
+AppLocalizations get _l => AppLocale.current;
 
 /// Python IPC 層の薄いラッパ。すべての操作は AppState を更新する。
 ///
@@ -32,7 +37,8 @@ class ReportService {
     final projectPath = _joinPath(directory, 'project.json');
     final layoutPath = _joinPath(directory, 'layout.json');
     final pptxPath = _joinPath(directory, 'report.pptx');
-    _state.setBusy(true, status: '新規プロジェクトを作成中');
+    final templatePptx = AppSettings.instance.defaults.templateFor(paper);
+    _state.setBusy(true, status: _l.creatingProject);
     try {
       // 既存の new-project コマンド。horizontal 2 枚 + 説明文で始める。
       final res = await reportSession.run(python, [
@@ -40,9 +46,10 @@ class ReportService {
         directory,
         '--paper',
         paper,
+        if (templatePptx != null) ...['--template-pptx', templatePptx],
         if (replace) '--replace',
       ]);
-      _throwOnError(res, 'プロジェクトを作れません');
+      _throwOnError(res, _l.cannotCreateProject);
       await reportSession.open(
         pythonExecutable: python,
         projectPath: projectPath,
@@ -55,13 +62,15 @@ class ReportService {
         layoutPath: layoutPath,
         pptxPath: pptxPath,
       );
+      _state.setEvaluationDirectory(await readEvaluationDirectory(directory));
+      _state.setEvaluationReportPath(await readEvaluationReport(directory));
       await _refresh();
       _state.setPreset(preset);
       if (preset != 'horizontal-2') {
         await pickLayout(preset: preset);
       }
       _state.setStep(WorkflowStep.master);
-      _state.setStatus('プロジェクトを作成しました');
+      _state.setStatus(_l.projectCreated);
     } catch (exc) {
       _state.setError(exc.toString());
       rethrow;
@@ -76,7 +85,7 @@ class ReportService {
     final layoutPath = _joinPath(directory, 'layout.json');
     final pptxPath = _joinPath(directory, 'report.pptx');
     final python = _requirePython(directory);
-    _state.setBusy(true, status: 'プロジェクトを開いています');
+    _state.setBusy(true, status: _l.openingProject);
     try {
       await reportSession.open(
         pythonExecutable: python,
@@ -90,12 +99,14 @@ class ReportService {
         layoutPath: layoutPath,
         pptxPath: pptxPath,
       );
+      _state.setEvaluationDirectory(await readEvaluationDirectory(directory));
+      _state.setEvaluationReportPath(await readEvaluationReport(directory));
       await _refresh();
       restoreLibraryFromProject();
       _state.setStep(
         (_state.slideCount > 1) ? WorkflowStep.expand : WorkflowStep.master,
       );
-      _state.setStatus('プロジェクトを開きました');
+      _state.setStatus(_l.projectOpened);
     } catch (exc) {
       _state.setError(exc.toString());
       rethrow;
@@ -108,7 +119,7 @@ class ReportService {
     if (!_state.hasOpenProject || _state.busy || !_state.canUndo) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: '元に戻しています');
+    _state.setBusy(true, status: _l.undoing);
     try {
       final res = await reportSession.run(python, [
         'undo',
@@ -118,11 +129,11 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '操作を戻せません');
+      _throwOnError(res, _l.cannotUndo);
       await _refresh();
       final active = _activeSlideId();
       if (active != null) _state.selectSlide(active);
-      _state.setStatus('元に戻しました');
+      _state.setStatus(_l.undone);
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -134,7 +145,7 @@ class ReportService {
     if (!_state.hasOpenProject || _state.busy || !_state.canRedo) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: 'やり直しています');
+    _state.setBusy(true, status: _l.redoing);
     try {
       final res = await reportSession.run(python, [
         'redo',
@@ -144,11 +155,11 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '操作をやり直せません');
+      _throwOnError(res, _l.cannotRedo);
       await _refresh();
       final active = _activeSlideId();
       if (active != null) _state.selectSlide(active);
-      _state.setStatus('やり直しました');
+      _state.setStatus(_l.redone);
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -158,11 +169,11 @@ class ReportService {
 
   Future<void> save() async {
     if (!_state.hasOpenProject) return;
-    _state.setBusy(true, status: '保存しています');
+    _state.setBusy(true, status: _l.saving);
     try {
       await reportSession.save();
       await _refresh();
-      _state.setStatus('保存しました');
+      _state.setStatus(_l.saved);
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -181,12 +192,12 @@ class ReportService {
   }) async {
     final target = perSlide ? (slideId ?? _firstSlideId()) : null;
     if (perSlide && (target == null || target.isEmpty)) {
-      _state.setError('スライドが選ばれていません');
+      _state.setError(_l.noSlideSelected);
       return;
     }
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: '型を更新しています');
+    _state.setBusy(true, status: _l.updatingTemplate);
     try {
       final res = await reportSession.run(python, [
         'pick-layout',
@@ -200,7 +211,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '型の変更に失敗しました');
+      _throwOnError(res, _l.cannotChangeTemplate);
       if (target != null) {
         _state.setSlidePreset(target, preset);
         _state.selectSlide(target);
@@ -208,7 +219,7 @@ class ReportService {
         _state.setPreset(preset);
       }
       await _refresh();
-      _state.setStatus('型を更新しました');
+      _state.setStatus(_l.templateUpdated);
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -220,7 +231,7 @@ class ReportService {
   Future<void> pickRole({required String frameId, required String role}) async {
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: '役割を更新しています');
+    _state.setBusy(true, status: _l.updatingRoles);
     try {
       final res = await reportSession.run(python, [
         'pick-roles',
@@ -234,7 +245,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '役割の変更に失敗しました');
+      _throwOnError(res, _l.cannotChangeRoles);
       await _refresh();
     } catch (exc) {
       _state.setError(exc.toString());
@@ -259,7 +270,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, 'テンプレートの保存に失敗しました');
+      _throwOnError(res, _l.cannotSaveTemplates);
       _state.setTemplates(title: title, caption: caption);
       await _refresh();
     } catch (exc) {
@@ -280,7 +291,7 @@ class ReportService {
     if (!_state.hasOpenProject) return false;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: '画像を登録しています');
+    _state.setBusy(true, status: _l.registeringImages);
     try {
       final startIndex = replace ? 1 : (_maxListIndex() + 1);
       final materialized = <Map<String, Object?>>[];
@@ -317,14 +328,14 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '画像の登録に失敗しました');
+      _throwOnError(res, _l.cannotRegisterImages);
       try {
         await recordsFile.delete();
       } on FileSystemException {
         // 一時ファイルの残存は致命ではない。
       }
       await _refresh();
-      _state.setStatus('${images.length} 件を登録しました');
+      _state.setStatus(_l.registeredCount(images.length));
       return true;
     } catch (exc) {
       _state.setError(exc.toString());
@@ -338,7 +349,7 @@ class ReportService {
   Future<void> expandUsingLibrary({int? rangeTo}) async {
     final included = _state.includedLibraryImages;
     if (_state.totalLibraryImages > 0 && included.isEmpty) {
-      _state.setError('使う画像にチェックを入れてください');
+      _state.setError(_l.selectImages);
       return;
     }
     if (included.isNotEmpty) {
@@ -392,7 +403,8 @@ class ReportService {
 
   Future<void> setCaptionHeight(double height, {String? slideId}) async {
     await editSlide(
-      slideId: slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
+      slideId:
+          slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
       captionHeight: height,
     );
   }
@@ -421,12 +433,12 @@ class ReportService {
     );
   }
 
-  Future<void> addFreeText({String text = 'テキスト', String? slideId}) async {
+  Future<void> addFreeText({String? text, String? slideId}) async {
     await editSlide(
       slideId:
           slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
       addText: true,
-      newText: text,
+      newText: text ?? _l.textLabel,
     );
   }
 
@@ -498,7 +510,7 @@ class ReportService {
     if (!_state.hasOpenProject) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: 'スライドを展開しています');
+    _state.setBusy(true, status: _l.expandingSlides);
     try {
       final res = await reportSession.run(python, [
         'expand-slides',
@@ -510,12 +522,12 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '展開に失敗しました');
+      _throwOnError(res, _l.cannotExpand);
       _state.clearSlidePresets();
       await _refresh();
       _state.setStep(WorkflowStep.expand);
       _state.selectSlide(_firstSlideId());
-      _state.setStatus('${_state.slideCount} 枚のスライドに展開しました');
+      _state.setStatus(_l.expandedSlides(_state.slideCount));
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -532,7 +544,7 @@ class ReportService {
     }
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: 'スライドを表示しています');
+    _state.setBusy(true, status: _l.showingSlide);
     try {
       final res = await reportSession.run(python, [
         'activate-slide',
@@ -543,7 +555,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, 'スライドを表示できません');
+      _throwOnError(res, _l.cannotShowSlide);
       _state.selectSlide(slideId);
       await _refresh();
     } catch (exc) {
@@ -580,7 +592,7 @@ class ReportService {
     if (!_state.hasOpenProject) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: 'スライドを更新しています');
+    _state.setBusy(true, status: _l.updatingSlide);
     try {
       final res = await reportSession.run(python, [
         'edit-slide',
@@ -626,7 +638,7 @@ class ReportService {
           textSize.$1,
           textSize.$2.round().toString(),
         ],
-        if (addText) ...['--add-text', '--text', newText ?? 'テキスト'],
+        if (addText) ...['--add-text', '--text', newText ?? _l.textLabel],
         if (textBox != null) ...[
           '--text-box',
           textBox.$1,
@@ -642,7 +654,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, 'スライドの更新に失敗しました');
+      _throwOnError(res, _l.cannotUpdateSlide);
       await _refresh();
     } catch (exc) {
       _state.setError(exc.toString());
@@ -663,7 +675,7 @@ class ReportService {
     if (!_state.hasOpenProject) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: '画像の大きさを更新しています');
+    _state.setBusy(true, status: _l.updatingImageSize);
     try {
       final res = await reportSession.run(python, [
         'resize-frame',
@@ -679,7 +691,7 @@ class ReportService {
         '--pptx',
         _state.pptxPath!,
       ]);
-      _throwOnError(res, '画像の大きさの変更に失敗しました');
+      _throwOnError(res, _l.cannotChangeImageSize);
       await _refresh();
     } catch (exc) {
       _state.setError(exc.toString());
@@ -720,20 +732,24 @@ class ReportService {
   /// 指定パスへ PPTX を書き出す。
   Future<void> exportPptx(String destination) async {
     if (!_state.hasOpenProject) return;
-    // まず未保存の変更を保存して layout / pptx を揃える。
-    await save();
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: 'PPTX を書き出しています');
+    // 保存と書き出しを続けて busy のままにする。途中で止まったように見えないようにする。
+    _state.setBusy(true, status: _l.saving);
     try {
+      await reportSession.save();
+      await _refresh();
+      _state.setBusy(true, status: _l.exportingPptx);
+      final base = _state.evaluationReportPath;
       final res = await reportSession.run(python, [
         'save-pptx',
         projectPath,
         '--out',
         destination,
+        if (base != null && File(base).existsSync()) ...['--base', base],
       ]);
-      _throwOnError(res, 'PPTX の書き出しに失敗しました');
-      _state.setStatus('PPTX を書き出しました: $destination');
+      _throwOnError(res, _l.cannotExportPptx);
+      _state.setStatus(_l.exportedPptx(destination));
     } catch (exc) {
       _state.setError(exc.toString());
     } finally {
@@ -759,7 +775,7 @@ class ReportService {
       assetId = _findAssetIdForPath(image);
     }
     if (assetId == null) {
-      _state.setError('この画像を素材として登録できませんでした');
+      _state.setError(_l.cannotRegisterAsAsset);
       return;
     }
     await editSlide(
@@ -781,7 +797,10 @@ class ReportService {
       }
     }
     _state.updateDocuments(layout: layout, projectJson: projectJson);
-    _state.setHistory(canUndo: reportSession.canUndo, canRedo: reportSession.canRedo);
+    _state.setHistory(
+      canUndo: reportSession.canUndo,
+      canRedo: reportSession.canRedo,
+    );
   }
 
   void _throwOnError(ProcessResult res, String fallback) {
@@ -870,18 +889,18 @@ class ReportService {
     if (path != null && await File(path).exists()) return path;
     final entry = image.archiveEntry;
     if (entry == null) {
-      throw const FormatException('画像の実体がありません');
+      throw FormatException(_l.missingImageBody);
     }
     // タスクファイルの中の画像は、Zip から取り出して一時フォルダへ置く。
     final sources = _state.librarySources
         .where((source) => source.id == image.sourceId)
         .toList();
     if (sources.isEmpty) {
-      throw const FormatException('ソースが見つかりません');
+      throw FormatException(_l.missingSource);
     }
     final catalog = sources.first.zipCatalog;
     if (catalog == null) {
-      throw const FormatException('タスクファイルの一覧がありません');
+      throw FormatException(_l.missingTaskCatalog);
     }
     final bytes = readZipEntryBytes(catalog, entry);
     final temp = await _ensureTempDirectory();
@@ -902,7 +921,7 @@ class ReportService {
       '$directory${Platform.pathSeparator}layout.json',
     );
     if (python == null) {
-      throw const FormatException('Python 仮想環境が見つかりません。.venv を作ってください');
+      throw FormatException(_l.missingVenv);
     }
     return python;
   }

@@ -26,7 +26,7 @@ from smart_report_builder.project_store import (
 )
 from smart_report_builder.pptx_writer import write_pptx_slides
 
-_DIRECT = {"new-project", "open-pptx", "export-pptx"}
+_DIRECT = {"new-project", "open-pptx", "export-pptx", "fill-cover", "fill-equipment"}
 _CURRENT: EditSession | None = None
 _INSTALLED = False
 _REAL_LOAD = roi_edit.load_project
@@ -54,6 +54,10 @@ class EditSession:
         self.layout_path = Path(layout_path).resolve() if layout_path else None
         self.pptx_path = Path(pptx_path).resolve() if pptx_path else None
         self.project = load_project(self.project_path)
+        from smart_report_builder.imaging_template import refresh_template_chrome
+
+        # ヘッダー帯（グラデーション）やタイトル色の取りこぼしを直す。
+        refresh_template_chrome(self.project)
         history = roi_edit._load_history(self.project_path)
         self.undo = [roi_edit._decode(item) for item in history["undo"]]
         self.redo = [roi_edit._decode(item) for item in history["redo"]]

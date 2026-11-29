@@ -13,6 +13,8 @@ from . import (
     add_source,
     expand,
     export_pptx,
+    fill_cover,
+    fill_equipment,
     pick_layout,
     pick_roles,
     pick_templates,
@@ -27,6 +29,8 @@ _HANDLERS: dict[str, Callable[[list[str]], int]] = {
     "expand-slides": expand.run,
     "edit-slide": update_slide.run,
     "save-pptx": export_pptx.run,
+    "fill-cover": fill_cover.run,
+    "fill-equipment": fill_equipment.run,
 }
 
 

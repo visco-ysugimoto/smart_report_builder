@@ -3,6 +3,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
+AppLocalizations get _l => AppLocale.current;
 
 /// この PC の VTV（viscotech）が置く task フォルダ。
 const defaultVtvTaskRoot = r'C:\viscotech\task';
@@ -160,7 +164,9 @@ LibrarySource? librarySourceFromProject({
           for (final row in entry.value)
             LibraryImage(
               id: '$sourceId:${row.listIndex}:${row.path}',
-              name: row.name.isEmpty ? row.path.split(RegExp(r'[\\/]')).last : row.name,
+              name: row.name.isEmpty
+                  ? row.path.split(RegExp(r'[\\/]')).last
+                  : row.name,
               sourceId: sourceId,
               filePath: row.path,
               group: row.group,
@@ -220,7 +226,8 @@ String _projectAssetLabel(Map raw) {
 
 String _resolveStoredPath(String stored, String directory) {
   final normalized = stored.replaceAll('\\', '/');
-  final absolute = normalized.startsWith('/') ||
+  final absolute =
+      normalized.startsWith('/') ||
       normalized.startsWith('//') ||
       RegExp(r'^[A-Za-z]:/').hasMatch(normalized);
   if (absolute || directory.isEmpty) {
@@ -269,6 +276,7 @@ class TaskReference {
   final String listName;
   final String? listComment;
   final List<String> refs;
+
   /// FILE= のあとに書かれた Comment=。キーは FILE= の表記。
   final Map<String, String> fileNotes;
 
@@ -329,7 +337,10 @@ class PathClassification {
 /// ファイル名に分類名が含まれる画像を、そのコメントのグループへ振り分ける。
 ///
 /// 長い分類名を優先する。英数字だけの 1 文字は誤って当たるので使わない。
-PathClassification classifyPathsByFileName(List<String> paths, List<LibraryGroup> groups) {
+PathClassification classifyPathsByFileName(
+  List<String> paths,
+  List<LibraryGroup> groups,
+) {
   final tokens = <({String groupId, String token})>[];
   for (final group in groups) {
     final token = commentToken(group);
@@ -389,11 +400,14 @@ bool _usableCommentToken(String token) {
 }
 
 bool sourceGroupsByComment(LibrarySource source) {
-  if (source.kind == LibrarySourceKind.vtv || source.kind == LibrarySourceKind.taskFile) {
+  if (source.kind == LibrarySourceKind.vtv ||
+      source.kind == LibrarySourceKind.taskFile) {
     return true;
   }
   return source.groups.any((group) {
-    if (group.images.any((image) => (image.listComment ?? '').trim().isNotEmpty)) {
+    if (group.images.any(
+      (image) => (image.listComment ?? '').trim().isNotEmpty,
+    )) {
       return true;
     }
     return group.images.isEmpty && commentToken(group) != null;
@@ -454,7 +468,8 @@ List<LibraryGroup>? groupsByFilename({
   }
   final keys = buckets.keys.toList()..sort();
   final groups = <LibraryGroup>[
-    for (final token in keys) _folderGroup(sourceId, display[token] ?? token, buckets[token]!, token),
+    for (final token in keys)
+      _folderGroup(sourceId, display[token] ?? token, buckets[token]!, token),
   ];
   if (other.isNotEmpty) {
     groups.add(_folderGroup(sourceId, 'その他', other, null));
@@ -501,7 +516,10 @@ bool _isJapaneseToken(String token) => token.runes.any((rune) => rune > 127);
 
 String _tokenDisplay(String path, String token) {
   final stem = _fileStem(path);
-  final match = RegExp(RegExp.escape(token), caseSensitive: false).firstMatch(stem);
+  final match = RegExp(
+    RegExp.escape(token),
+    caseSensitive: false,
+  ).firstMatch(stem);
   if (match == null) return token;
   return stem.substring(match.start, match.end);
 }
@@ -513,8 +531,18 @@ String _fileStem(String path) {
   return base.substring(0, dot);
 }
 
-LibraryGroup _folderGroup(String sourceId, String label, List<String> paths, String? comment) {
-  final sorted = [...paths]..sort((a, b) => libraryBaseName(a).toLowerCase().compareTo(libraryBaseName(b).toLowerCase()));
+LibraryGroup _folderGroup(
+  String sourceId,
+  String label,
+  List<String> paths,
+  String? comment,
+) {
+  final sorted = [...paths]
+    ..sort(
+      (a, b) => libraryBaseName(
+        a,
+      ).toLowerCase().compareTo(libraryBaseName(b).toLowerCase()),
+    );
   return LibraryGroup(
     id: '$sourceId:${comment ?? 'other'}',
     label: label,
@@ -597,10 +625,13 @@ String _encodePowerShell(String script) {
 Future<List<String>> clipboardImagePaths(Directory directory) async {
   await directory.create(recursive: true);
   final stamp = DateTime.now().microsecondsSinceEpoch;
-  final png = File('${directory.path}${Platform.pathSeparator}clipboard_$stamp.png');
+  final png = File(
+    '${directory.path}${Platform.pathSeparator}clipboard_$stamp.png',
+  );
   final pngLiteral = png.path.replaceAll("'", "''");
   // スクリプトファイルは実行ポリシーで止まる。コマンドとして渡すと、この起動だけが対象になる。
-  final script = """
+  final script =
+      """
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 \$files = [System.Windows.Forms.Clipboard]::GetFileDropList()
@@ -617,30 +648,28 @@ if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
 }
 exit 2
 """;
-  final result = await Process.run(
-    'powershell.exe',
-    [
-      '-STA',
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-EncodedCommand',
-      _encodePowerShell(script),
-    ],
-  );
+  final result = await Process.run('powershell.exe', [
+    '-STA',
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-EncodedCommand',
+    _encodePowerShell(script),
+  ]);
   if (result.exitCode == 2) {
-    throw const FormatException('クリップボードに画像がありません');
+    throw FormatException(_l.errClipboardEmpty);
   }
   if (result.exitCode != 0) {
     final message = result.stderr.toString().trim();
-    throw FormatException(message.isEmpty ? 'クリップボードを読めません' : message);
+    throw FormatException(message.isEmpty ? _l.errClipboardRead : message);
   }
   final paths = [
     for (final line in result.stdout.toString().split(RegExp(r'\r?\n')))
-      if (line.trim().isNotEmpty && isLibraryImagePath(line.trim())) line.trim(),
+      if (line.trim().isNotEmpty && isLibraryImagePath(line.trim()))
+        line.trim(),
   ];
   if (paths.isEmpty) {
-    throw const FormatException('クリップボードに画像がありません');
+    throw FormatException(_l.errClipboardEmpty);
   }
   return paths;
 }
@@ -707,10 +736,19 @@ List<NamedGroup> arrangeImageGroups({
       );
     }
   }
-  final rest = [for (final name in names) if (!used.contains(name)) name];
+  final rest = [
+    for (final name in names)
+      if (!used.contains(name)) name,
+  ];
   if (rest.isNotEmpty) {
     final sorted = _sortNames(rest);
-    groups.add(NamedGroup('$baseLabel / その他', sorted, indexes: _positionalIndexes(sorted)));
+    groups.add(
+      NamedGroup(
+        '$baseLabel / その他',
+        sorted,
+        indexes: _positionalIndexes(sorted),
+      ),
+    );
   }
   if (groups.isEmpty) {
     return [NamedGroup(baseLabel, _sortNames(names))];
@@ -763,7 +801,10 @@ TaskReference parseTaskListText(List<int> bytes, {String listName = ''}) {
   );
 }
 
-Map<String, String> _notesForNames(List<String> names, Map<String, String> fileNotes) {
+Map<String, String> _notesForNames(
+  List<String> names,
+  Map<String, String> fileNotes,
+) {
   if (fileNotes.isEmpty) {
     return const {};
   }
@@ -827,7 +868,7 @@ Future<LibrarySource> loadFolderImages({
 }) async {
   final root = Directory(folderPath);
   if (!root.existsSync()) {
-    throw const FormatException('フォルダが見つかりません');
+    throw FormatException(_l.errFolderMissing);
   }
   final files = <File>[];
   var truncated = false;
@@ -840,7 +881,7 @@ Future<LibrarySource> loadFolderImages({
     return true;
   });
   if (files.isEmpty) {
-    throw const FormatException('フォルダ内に画像がありません');
+    throw FormatException(_l.errFolderNoImages);
   }
   final byName = groupsByFilename(
     sourceId: sourceId,
@@ -857,7 +898,11 @@ Future<LibrarySource> loadFolderImages({
   );
 }
 
-List<LibraryGroup> _groupsBySubfolder(String sourceId, String rootPath, List<File> files) {
+List<LibraryGroup> _groupsBySubfolder(
+  String sourceId,
+  String rootPath,
+  List<File> files,
+) {
   final byDir = <String, List<File>>{};
   for (final file in files) {
     byDir.putIfAbsent(_relativeDir(rootPath, file.path), () => []).add(file);
@@ -908,7 +953,7 @@ LibrarySource sourceFromFiles({
       ),
   ];
   if (numbered.isEmpty) {
-    throw const FormatException('画像ファイルがありません');
+    throw FormatException(_l.errNoImageFiles);
   }
   final label = numbered.length == 1
       ? numbered.single.name
@@ -933,7 +978,7 @@ Future<LibrarySource> loadVtvImages({
 }) async {
   final taskRoot = resolveVtvTaskRoot(root);
   if (taskRoot == null) {
-    throw const FormatException('VTVのtaskフォルダが見つかりません');
+    throw FormatException(_l.errVtvRoot);
   }
   final located = findVtvTaskImageDirectory(
     taskRoot,
@@ -941,18 +986,15 @@ Future<LibrarySource> loadVtvImages({
     taskNumber: taskNumber,
   );
   if (located == null) {
-    throw FormatException(
-      'グループ $groupNumber、タスク $taskNumber の画像フォルダが見つかりません',
-    );
+    throw FormatException(_l.errVtvFolder(groupNumber, taskNumber));
   }
   final files = await _imageFilesIn(located.img);
   if (files.isEmpty) {
-    throw FormatException(
-      'グループ $groupNumber、タスク $taskNumber に画像がありません',
-    );
+    throw FormatException(_l.errVtvNoImages(groupNumber, taskNumber));
   }
   final refs = await _txtReferences(located.img);
-  final label = '${libraryBaseName(located.group.path)}/${libraryBaseName(located.task.path)}';
+  final label =
+      '${libraryBaseName(located.group.path)}/${libraryBaseName(located.task.path)}';
   final arranged = arrangeImageGroups(
     baseLabel: label,
     names: [for (final file in files) file.path],
@@ -1057,7 +1099,10 @@ Future<LibrarySource> loadTaskFileImages({
       final stem = libraryBaseName(txt.name);
       final dot = stem.lastIndexOf('.');
       final listName = dot > 0 ? stem.substring(0, dot) : stem;
-      final parsed = parseTaskListText(readZipEntry(catalog.filePath, txt), listName: listName);
+      final parsed = parseTaskListText(
+        readZipEntry(catalog.filePath, txt),
+        listName: listName,
+      );
       if (parsed.refs.isEmpty) {
         continue;
       }
@@ -1110,14 +1155,13 @@ Future<LibrarySource> loadTaskFileImages({
     }
   }
   if (groups.isEmpty) {
-    throw FormatException(
-      'グループ $groupNumber、タスク $taskNumber の画像がありません',
-    );
+    throw FormatException(_l.errVtvImagesMissing(groupNumber, taskNumber));
   }
   return LibrarySource(
     id: sourceId,
     kind: LibrarySourceKind.taskFile,
-    label: '${groups.first.label.split(' / ').first} ${libraryBaseName(filePath)}',
+    label:
+        '${groups.first.label.split(' / ').first} ${libraryBaseName(filePath)}',
     origin: filePath,
     groups: groups,
     zipCatalog: catalog,
@@ -1128,11 +1172,11 @@ Future<LibrarySource> loadTaskFileImages({
 ZipCatalog readZipCatalog(String filePath) {
   final file = File(filePath);
   if (!file.existsSync()) {
-    throw const FormatException('タスクファイルが見つかりません');
+    throw FormatException(_l.errTaskMissing);
   }
   final length = file.lengthSync();
   if (length < 22) {
-    throw const FormatException('タスクファイルを読めません');
+    throw FormatException(_l.errTaskRead);
   }
   final handle = file.openSync();
   try {
@@ -1140,7 +1184,7 @@ ZipCatalog readZipCatalog(String filePath) {
     final tail = _readAt(handle, length - tailSize, tailSize);
     final eocd = _findEocd(tail, length - tailSize, length);
     if (eocd < 0) {
-      throw const FormatException('タスクファイルを読めません');
+      throw FormatException(_l.errTaskRead);
     }
     final entryCount = _u16(tail, eocd + 10);
     var cdSize = _u32(tail, eocd + 12);
@@ -1153,10 +1197,10 @@ ZipCatalog readZipCatalog(String filePath) {
       cdOffset = located.offset;
     }
     if (cdSize < 0 || cdOffset < 0 || cdOffset > length) {
-      throw const FormatException('タスクファイルを読めません');
+      throw FormatException(_l.errTaskRead);
     }
     if (cdSize > 32 * 1024 * 1024) {
-      throw const FormatException('タスクファイルの目録が大きすぎます');
+      throw FormatException(_l.errTaskCatalogTooBig);
     }
     final directory = _readAt(handle, cdOffset, cdSize);
     final entries = _parseCentralDirectory(directory);
@@ -1165,7 +1209,7 @@ ZipCatalog readZipCatalog(String filePath) {
     rethrow;
   } on FileSystemException catch (error) {
     throw FormatException(
-      error.message.isEmpty ? 'タスクファイルを読めません' : error.message,
+      error.message.isEmpty ? _l.errTaskRead : error.message,
     );
   } finally {
     handle.closeSync();
@@ -1174,20 +1218,20 @@ ZipCatalog readZipCatalog(String filePath) {
 
 Uint8List readZipEntry(String filePath, ZipEntry entry) {
   if (entry.encrypted) {
-    throw const FormatException('暗号化された画像は読めません');
+    throw FormatException(_l.errEncryptedImage);
   }
   if (entry.uncompressedSize > maxZipEntryBytes ||
       entry.compressedSize > maxZipEntryBytes) {
-    throw const FormatException('画像が大きすぎて読み込めません');
+    throw FormatException(_l.errImageTooLarge);
   }
   if (entry.method != 0 && entry.method != 8) {
-    throw const FormatException('この圧縮形式の画像は読めません');
+    throw FormatException(_l.errUnsupportedCompression);
   }
   final handle = File(filePath).openSync();
   try {
     final header = _readAt(handle, entry.localHeaderOffset, 30);
     if (_u32(header, 0) != 0x04034b50) {
-      throw const FormatException('タスクファイル内の画像が見つかりません');
+      throw FormatException(_l.errTaskImageMissing);
     }
     final nameLength = _u16(header, 26);
     final extraLength = _u16(header, 28);
@@ -1203,7 +1247,7 @@ Uint8List readZipEntry(String filePath, ZipEntry entry) {
         throwOnError: true,
       ).getBytes();
     } on ArchiveException {
-      throw const FormatException('画像を展開できません');
+      throw FormatException(_l.errExtractImage);
     }
   } finally {
     handle.closeSync();
@@ -1213,7 +1257,7 @@ Uint8List readZipEntry(String filePath, ZipEntry entry) {
 Uint8List readZipEntryBytes(ZipCatalog catalog, String entryName) {
   final entry = catalog.byName[entryName];
   if (entry == null) {
-    throw const FormatException('タスクファイル内の画像が見つかりません');
+    throw FormatException(_l.errTaskImageMissing);
   }
   return readZipEntry(catalog.filePath, entry);
 }
@@ -1225,9 +1269,7 @@ Future<String> writeTempLibraryImage({
   required Uint8List bytes,
 }) async {
   final safe = fileName.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-  final file = File(
-    '${directory.path}${Platform.pathSeparator}${index}_$safe',
-  );
+  final file = File('${directory.path}${Platform.pathSeparator}${index}_$safe');
   await file.writeAsBytes(bytes, flush: true);
   return file.path;
 }
@@ -1388,7 +1430,10 @@ List<String> _orderByRefs(List<String> names, List<String> refs) {
       ordered.add(match);
     }
   }
-  final rest = [for (final name in names) if (!used.contains(name)) name];
+  final rest = [
+    for (final name in names)
+      if (!used.contains(name)) name,
+  ];
   return [...ordered, ..._sortNames(rest)];
 }
 
@@ -1411,15 +1456,18 @@ Map<String, int> _fileOrderIndexes(List<String> names, List<String> refs) {
 }
 
 Map<String, int> _positionalIndexes(List<String> names) {
-  return {for (var index = 0; index < names.length; index++) names[index]: index + 1};
+  return {
+    for (var index = 0; index < names.length; index++) names[index]: index + 1,
+  };
 }
 
 List<String> _sortNames(List<String> names) {
-  final sorted = [...names]..sort(
-    (a, b) => libraryBaseName(
-      a,
-    ).toLowerCase().compareTo(libraryBaseName(b).toLowerCase()),
-  );
+  final sorted = [...names]
+    ..sort(
+      (a, b) => libraryBaseName(
+        a,
+      ).toLowerCase().compareTo(libraryBaseName(b).toLowerCase()),
+    );
   return sorted;
 }
 
@@ -1436,9 +1484,7 @@ String _decodeTaskText(List<int> bytes) {
 
 bool _isTaskRoot(Directory dir) {
   try {
-    return dir.listSync(followLinks: false).whereType<Directory>().any((
-      child,
-    ) {
+    return dir.listSync(followLinks: false).whereType<Directory>().any((child) {
       return RegExp(
         r'^g\d+$',
         caseSensitive: false,
@@ -1476,9 +1522,7 @@ Future<List<File>> _imageFilesIn(Directory dir) async {
   return files;
 }
 
-Future<List<TaskReference>> _txtReferences(
-  Directory dir,
-) async {
+Future<List<TaskReference>> _txtReferences(Directory dir) async {
   final txts = <File>[];
   try {
     await for (final entity in dir.list(followLinks: false)) {
@@ -1596,16 +1640,16 @@ int _findEocd(Uint8List tail, int tailOffset, int fileLength) {
   int eocdOffset,
 ) {
   if (eocdOffset < 20) {
-    throw const FormatException('このタスクファイルは読めません');
+    throw FormatException(_l.errTaskUnsupported);
   }
   final locator = _readAt(handle, eocdOffset - 20, 20);
   if (_u32(locator, 0) != 0x07064b50) {
-    throw const FormatException('このタスクファイルは読めません');
+    throw FormatException(_l.errTaskUnsupported);
   }
   final zip64Offset = _u64(locator, 8);
   final record = _readAt(handle, zip64Offset, 56);
   if (_u32(record, 0) != 0x06064b50) {
-    throw const FormatException('このタスクファイルは読めません');
+    throw FormatException(_l.errTaskUnsupported);
   }
   final count = _u64(record, 32);
   final size = _u64(record, 40);
@@ -1632,9 +1676,13 @@ List<ZipEntry> _parseCentralDirectory(Uint8List directory) {
     final extraStart = nameStart + nameLength;
     final next = extraStart + extraLength + commentLength;
     if (next > directory.length) {
-      throw const FormatException('タスクファイルを読めません');
+      throw FormatException(_l.errTaskRead);
     }
-    final extra = Uint8List.sublistView(directory, extraStart, extraStart + extraLength);
+    final extra = Uint8List.sublistView(
+      directory,
+      extraStart,
+      extraStart + extraLength,
+    );
     final zip64 = _zip64Sizes(
       extra,
       compressedSize: compressedSize,
@@ -1718,7 +1766,7 @@ String _zipName(Uint8List nameBytes, int flags) {
 
 Uint8List _readAt(RandomAccessFile handle, int offset, int length) {
   if (offset < 0 || length < 0) {
-    throw const FormatException('タスクファイルを読めません');
+    throw FormatException(_l.errTaskRead);
   }
   if (length == 0) {
     return Uint8List(0);
@@ -1726,7 +1774,7 @@ Uint8List _readAt(RandomAccessFile handle, int offset, int length) {
   handle.setPositionSync(offset);
   final bytes = handle.readSync(length);
   if (bytes.length != length) {
-    throw const FormatException('タスクファイルが途中で切れています');
+    throw FormatException(_l.errTaskTruncated);
   }
   return bytes;
 }

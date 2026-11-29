@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
 class SlideSummary {
@@ -18,6 +20,7 @@ class ThumbnailStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
+    final l10n = AppLocalizations.of(context);
     final slides = _parseSlides(state.projectJson);
     return Card(
       child: Padding(
@@ -30,14 +33,14 @@ class ThumbnailStrip extends StatelessWidget {
                 const Icon(Icons.view_carousel_outlined, size: 18),
                 const SizedBox(width: 6),
                 Text(
-                  'スライド',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  l10n.slides,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
                 Text(
-                  '${slides.length} 枚',
+                  l10n.imageCount(slides.length),
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
               ],
@@ -47,7 +50,7 @@ class ThumbnailStrip extends StatelessWidget {
               child: slides.isEmpty
                   ? Center(
                       child: Text(
-                        'まだ展開していません',
+                        l10n.notExpanded,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     )
@@ -57,7 +60,8 @@ class ThumbnailStrip extends StatelessWidget {
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (context, index) {
                         final slide = slides[index];
-                        final selected = slide.id == state.selectedSlideId ||
+                        final selected =
+                            slide.id == state.selectedSlideId ||
                             (state.selectedSlideId == null && index == 0);
                         return _SlideTile(
                           index: index + 1,
@@ -66,7 +70,9 @@ class ThumbnailStrip extends StatelessWidget {
                           onTap: () {
                             state.selectSlide(slide.id);
                             if (slides.length > 1) {
-                              AppScope.serviceOf(context).activateSlide(slide.id);
+                              AppScope.serviceOf(
+                                context,
+                              ).activateSlide(slide.id);
                             }
                           },
                         );
@@ -128,9 +134,12 @@ class _SlideTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: selected ? scheme.primaryContainer.withValues(alpha: 0.5) : Colors.white,
+      color: selected
+          ? scheme.primaryContainer.withValues(alpha: 0.5)
+          : Colors.white,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
@@ -170,7 +179,9 @@ class _SlideTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      slide.title.isEmpty ? slide.name : slide.title,
+                      slide.title.isEmpty
+                          ? localizeUiLabel(slide.name, l10n)
+                          : slide.title,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
@@ -7,19 +8,22 @@ import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/widgets/step_header.dart';
 
 LayoutResult _emptyLayout() => const LayoutResult(
-      schemaVersion: 1,
-      slideWidthPt: 720,
-      slideHeightPt: 540,
-      elements: [],
-      violations: [],
-      skippedElementIds: [],
-      previewMode: 'content',
-    );
+  schemaVersion: 1,
+  slideWidthPt: 720,
+  slideHeightPt: 540,
+  elements: [],
+  violations: [],
+  skippedElementIds: [],
+  previewMode: 'content',
+);
 
 void main() {
   Widget buildHeader(AppState state) {
     final service = ReportService(state);
     return MaterialApp(
+      locale: const Locale('ja'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: AppScope(
           state: state,
@@ -67,5 +71,20 @@ void main() {
 
     expect(find.byKey(const Key('header-save')), findsOneWidget);
     expect(find.byKey(const Key('header-close-project')), findsOneWidget);
+  });
+
+  testWidgets('opens the saved defaults dialog', (tester) async {
+    final state = AppState();
+    await pumpAtDesktopSize(tester, state);
+    await tester.tap(find.byKey(const Key('header-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('既定の場所'), findsOneWidget);
+    expect(find.text('ひな形フォルダ'), findsOneWidget);
+    expect(find.text('評価レポート 横のテンプレート'), findsOneWidget);
+    expect(find.text('評価レポート 縦のテンプレート'), findsOneWidget);
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+    expect(find.text('既定の場所'), findsNothing);
   });
 }

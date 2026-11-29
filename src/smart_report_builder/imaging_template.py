@@ -39,6 +39,8 @@ class ChromeShape:
     kind: str
     rect: Rect
     fill: tuple[int, int, int, int] | None = None
+    # 水平グラデーション。位置 0〜1 と RGBA。
+    gradient: tuple[tuple[float, tuple[int, int, int, int]], ...] | None = None
     text: str = ""
     font_name: str | None = None
     font_pt: float | None = None
@@ -109,15 +111,44 @@ def materialize_template(project, directory: str | Path) -> None:
         return
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
-    source = bundled_template(design.orientation)
+    source = (
+        Path(design.template_path)
+        if design.template_path
+        else bundled_template(design.orientation)
+    )
+    if not source.is_file():
+        raise ValueError("撮像スライドのテンプレートが見つからない")
     destination = folder / "template.pptx"
     if not destination.exists():
         shutil.copyfile(source, destination)
     design.template_path = str(destination.resolve())
+    refresh_template_chrome(project, folder)
+
+
+def refresh_template_chrome(project, directory: str | Path | None = None) -> bool:
+    """既存ワークスペースの chrome.png / タイトル色をテンプレから描き直す。"""
+    design = project.design_master
+    if design.orientation not in {"portrait", "landscape"}:
+        return False
+    template = Path(design.template_path) if design.template_path else None
+    if template is None or not template.is_file():
+        return False
+    folder = Path(directory) if directory is not None else template.parent
     chrome = folder / "chrome.png"
-    if not chrome.exists():
-        render_chrome(read_imaging_template(destination), chrome)
+    spec = read_imaging_template(template)
+    render_chrome(spec, chrome)
     design.chrome_image = str(chrome.resolve())
+    design.slide_width_pt = spec.slide_width_pt
+    design.slide_height_pt = spec.slide_height_pt
+    design.body = spec.body
+    design.title_frame = spec.title_frame
+    design.title_shape_name = spec.title_shape_name
+    design.title_font = spec.title_font
+    design.title_font_pt = spec.title_font_pt
+    design.title_color = spec.title_color
+    if not design.page_title:
+        design.page_title = DEFAULT_PAGE_TITLE
+    return True
 
 
 def render_chrome(spec: ImagingTemplate, destination: str | Path) -> None:
@@ -316,7 +347,7 @@ def _chrome_shape(shape, theme: dict[str, tuple[int, int, int]], body: Rect) -> 
         except Exception:
             return None
         return ChromeShape(kind="picture", rect=rect, image_blob=blob)
-    fill = _solid_rgba(shape._element.find(qn("p:spPr")), theme)
+    fill, gradient = _shape_fill(shape._element.find(qn("p:spPr")), theme)
     text = ""
     font_name = None
     font_pt = None
@@ -325,12 +356,13 @@ def _chrome_shape(shape, theme: dict[str, tuple[int, int, int]], body: Rect) -> 
         lines = [paragraph.text for paragraph in shape.text_frame.paragraphs if paragraph.text]
         text = "\n".join(lines)
         font_name, font_pt, font_color = _text_style(shape, theme)
-    if fill is None and not text:
+    if fill is None and gradient is None and not text:
         return None
     return ChromeShape(
         kind="text" if text else "rect",
         rect=rect,
         fill=fill,
+        gradient=gradient,
         text=text,
         font_name=font_name,
         font_pt=font_pt,
@@ -371,8 +403,53 @@ def _text_style(shape, theme: dict[str, tuple[int, int, int]]) -> tuple[str, flo
             if found_color is not None:
                 color = found_color
             if paragraph.text:
+                if found_color is None:
+                    listed = _list_style_color(shape, theme)
+                    if listed is not None:
+                        color = listed
                 return font_name, font_pt, color
+    listed = _list_style_color(shape, theme)
+    if listed is not None:
+        color = listed
     return font_name, font_pt, color
+
+
+def _list_style_color(shape, theme: dict[str, tuple[int, int, int]]) -> tuple[int, int, int, int] | None:
+    """プレースホルダの lstStyle / レイアウト側の既定色を読む。"""
+    color = _lst_style_color_of(shape, theme)
+    if color is not None:
+        return color
+    try:
+        if not shape.is_placeholder:
+            return None
+        layout = shape.part.slide_layout
+        idx = shape.placeholder_format.idx
+    except Exception:
+        return None
+    for other in layout.placeholders:
+        try:
+            if other.placeholder_format.idx != idx:
+                continue
+            return _lst_style_color_of(other, theme)
+        except Exception:
+            continue
+    return None
+
+
+def _lst_style_color_of(shape, theme: dict[str, tuple[int, int, int]]) -> tuple[int, int, int, int] | None:
+    if not shape.has_text_frame:
+        return None
+    style = shape.text_frame._txBody.find(qn("a:lstStyle"))
+    if style is None:
+        return None
+    for level in style:
+        def_r = level.find(qn("a:defRPr"))
+        if def_r is None:
+            continue
+        color = _solid_rgba(def_r, theme)
+        if color is not None:
+            return color
+    return None
 
 
 def _typeface(r_pr) -> str | None:
@@ -394,14 +471,57 @@ def _font_pt(r_pr) -> float | None:
     return int(r_pr.get("sz")) / 100
 
 
+def _shape_fill(
+    element, theme: dict[str, tuple[int, int, int]]
+) -> tuple[tuple[int, int, int, int] | None, tuple[tuple[float, tuple[int, int, int, int]], ...] | None]:
+    if element is None:
+        return None, None
+    solid = _solid_rgba(element, theme)
+    if solid is not None:
+        return solid, None
+    gradient = _gradient_stops(element, theme)
+    if gradient:
+        # 単色近似も持たせておく（古い描画経路向け）。
+        return gradient[len(gradient) // 2][1], gradient
+    return None, None
+
+
+def _gradient_stops(
+    element, theme: dict[str, tuple[int, int, int]]
+) -> tuple[tuple[float, tuple[int, int, int, int]], ...] | None:
+    grad = element.find(qn("a:gradFill"))
+    if grad is None:
+        return None
+    stops = grad.find(qn("a:gsLst"))
+    if stops is None:
+        return None
+    parsed: list[tuple[float, tuple[int, int, int, int]]] = []
+    for stop in stops.findall(qn("a:gs")):
+        pos_raw = stop.get("pos")
+        if pos_raw is None:
+            continue
+        color = _color_from_node(stop, theme)
+        if color is None:
+            continue
+        parsed.append((min(1.0, max(0.0, int(pos_raw) / 100000)), color))
+    if len(parsed) < 2:
+        return None
+    parsed.sort(key=lambda item: item[0])
+    return tuple(parsed)
+
+
 def _solid_rgba(element, theme: dict[str, tuple[int, int, int]]) -> tuple[int, int, int, int] | None:
     if element is None:
         return None
     solid = element.find(qn("a:solidFill"))
     if solid is None:
         return None
-    srgb = solid.find(qn("a:srgbClr"))
-    scheme = solid.find(qn("a:schemeClr"))
+    return _color_from_node(solid, theme)
+
+
+def _color_from_node(element, theme: dict[str, tuple[int, int, int]]) -> tuple[int, int, int, int] | None:
+    srgb = element.find(qn("a:srgbClr"))
+    scheme = element.find(qn("a:schemeClr"))
     node = srgb if srgb is not None else scheme
     if node is None:
         return None
@@ -441,12 +561,55 @@ def _paint_shape(canvas: Image.Image, shape: ChromeShape) -> None:
     if shape.kind == "picture" and shape.image_blob:
         _paste_picture(canvas, shape.image_blob, left, top, right - left, bottom - top)
         return
-    if shape.fill is not None:
+    if shape.gradient:
+        _paint_gradient(canvas, left, top, right, bottom, shape.gradient)
+    elif shape.fill is not None:
         overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         ImageDraw.Draw(overlay).rectangle([left, top, right, bottom], fill=shape.fill)
         canvas.alpha_composite(overlay)
     if shape.text:
         _paint_text(canvas, shape, left, top)
+
+
+def _paint_gradient(
+    canvas: Image.Image,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    stops: tuple[tuple[float, tuple[int, int, int, int]], ...],
+) -> None:
+    width = max(1, right - left)
+    height = max(1, bottom - top)
+    band = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    pixels = band.load()
+    for x in range(width):
+        t = x / max(1, width - 1)
+        color = _sample_gradient(stops, t)
+        for y in range(height):
+            pixels[x, y] = color
+    canvas.alpha_composite(band, (left, top))
+
+
+def _sample_gradient(
+    stops: tuple[tuple[float, tuple[int, int, int, int]], ...], position: float
+) -> tuple[int, int, int, int]:
+    if position <= stops[0][0]:
+        return stops[0][1]
+    if position >= stops[-1][0]:
+        return stops[-1][1]
+    for index in range(1, len(stops)):
+        left_pos, left_color = stops[index - 1]
+        right_pos, right_color = stops[index]
+        if position > right_pos:
+            continue
+        span = max(1e-6, right_pos - left_pos)
+        ratio = (position - left_pos) / span
+        return tuple(
+            int(round(left_color[channel] + (right_color[channel] - left_color[channel]) * ratio))
+            for channel in range(4)
+        )  # type: ignore[return-value]
+    return stops[-1][1]
 
 
 def _pixel_box(size: tuple[int, int], rect: Rect) -> tuple[int, int, int, int] | None:

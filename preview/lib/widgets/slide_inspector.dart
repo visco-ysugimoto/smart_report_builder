@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
@@ -48,6 +49,7 @@ class _SlideInspectorState extends State<SlideInspector> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
+    final l10n = AppLocalizations.of(context);
     final slideId = state.selectedSlideId ?? _firstSlideId(state.projectJson);
     if (slideId == null) {
       return Card(
@@ -55,7 +57,7 @@ class _SlideInspectorState extends State<SlideInspector> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              'スライドを選ぶと、ここで編集できます',
+              l10n.selectSlideHint,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -70,13 +72,16 @@ class _SlideInspectorState extends State<SlideInspector> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'このスライドだけの編集',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              l10n.slideOnlyEdit,
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 14),
-            Text('ページタイトル', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              l10n.pageTitle,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             const SizedBox(height: 4),
             TextField(
               key: const Key('inspector-title'),
@@ -85,7 +90,10 @@ class _SlideInspectorState extends State<SlideInspector> {
               decoration: const InputDecoration(),
             ),
             const SizedBox(height: 14),
-            Text('見解・説明', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              l10n.findingBody,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             const SizedBox(height: 4),
             Expanded(
               child: TextField(
@@ -105,7 +113,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                   ? null
                   : () => service.addFreeText(slideId: slideId),
               icon: const Icon(Icons.text_fields, size: 16),
-              label: const Text('テキストを追加'),
+              label: Text(l10n.addText),
             ),
             if (_selectedNote(state) case final note?) ...[
               const SizedBox(height: 8),
@@ -113,14 +121,17 @@ class _SlideInspectorState extends State<SlideInspector> {
                 key: Key('inspector-delete-text:${note.elementId}'),
                 onPressed: state.busy
                     ? null
-                    : () => service.deleteFreeText(textId: note.elementId, slideId: slideId),
+                    : () => service.deleteFreeText(
+                        textId: note.elementId,
+                        slideId: slideId,
+                      ),
                 icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('選択中のテキストを削除'),
+                label: Text(l10n.deleteSelectedText),
               ),
             ],
             const SizedBox(height: 8),
             Text(
-              'タイトルと説明文はこのスライドだけに反映されます。画像の見出しは枠を選んで編集し、追加したテキストは枠の辺で幅を変えられます。',
+              l10n.inspectorHelp,
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
           ],
@@ -191,16 +202,15 @@ class _SlideInspectorState extends State<SlideInspector> {
       String caption = '';
       if (bindings is List) {
         for (final raw in bindings) {
-          if (raw is Map && raw['elementId'] == 'text-caption' && raw['text'] is String) {
+          if (raw is Map &&
+              raw['elementId'] == 'text-caption' &&
+              raw['text'] is String) {
             caption = raw['text'] as String;
             break;
           }
         }
       }
-      return _SlideInfo(
-        title: '${slide['title'] ?? ''}',
-        caption: caption,
-      );
+      return _SlideInfo(title: '${slide['title'] ?? ''}', caption: caption);
     } on FormatException {
       return null;
     }

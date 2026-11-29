@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/settings_dialog.dart';
 
 /// 画面上部の 3 ステップ進捗バー + タイトル + 右端のアクション。
 class StepHeader extends StatelessWidget {
@@ -11,6 +14,7 @@ class StepHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
+    final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Container(
       height: AppDims.stepHeaderHeight,
@@ -31,14 +35,18 @@ class StepHeader extends StatelessWidget {
                   color: scheme.primary,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.auto_awesome_mosaic, color: Colors.white, size: 18),
+                child: const Icon(
+                  Icons.auto_awesome_mosaic,
+                  color: Colors.white,
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 10),
               Text(
                 'Smart Report Builder',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -48,16 +56,20 @@ class StepHeader extends StatelessWidget {
           if (state.hasOpenProject) ...[
             IconButton(
               key: const Key('header-undo'),
-              tooltip: '元に戻す (Ctrl+Z)',
+              tooltip: l10n.undoTooltip,
               visualDensity: VisualDensity.compact,
-              onPressed: state.busy || !state.canUndo ? null : () => service.undo(),
+              onPressed: state.busy || !state.canUndo
+                  ? null
+                  : () => service.undo(),
               icon: const Icon(Icons.undo, size: 20),
             ),
             IconButton(
               key: const Key('header-redo'),
-              tooltip: 'やり直す (Ctrl+Y)',
+              tooltip: l10n.redoTooltip,
               visualDensity: VisualDensity.compact,
-              onPressed: state.busy || !state.canRedo ? null : () => service.redo(),
+              onPressed: state.busy || !state.canRedo
+                  ? null
+                  : () => service.redo(),
               icon: const Icon(Icons.redo, size: 20),
             ),
             const SizedBox(width: 4),
@@ -70,16 +82,25 @@ class StepHeader extends StatelessWidget {
                         state.closeProject();
                       },
                 icon: const Icon(Icons.close, size: 16),
-                label: const Text('閉じる'),
+                label: Text(l10n.close),
               ),
             const SizedBox(width: 8),
             FilledButton.icon(
               key: const Key('header-save'),
               onPressed: state.busy ? null : () => service.save(),
               icon: const Icon(Icons.save, size: 16),
-              label: const Text('保存'),
+              label: Text(l10n.save),
             ),
           ],
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('header-settings'),
+            tooltip: l10n.settingsTooltip,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => showReportSettingsDialog(context),
+            icon: const Icon(Icons.settings_outlined, size: 20),
+          ),
+          _LanguageButton(l10n: l10n),
         ],
       ),
     );
@@ -93,20 +114,23 @@ class _StepIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final steps = const [
-      (WorkflowStep.start, '1', '開始・ソース登録'),
-      (WorkflowStep.master, '2', '1枚目を型として編集'),
-      (WorkflowStep.expand, '3', '展開して個別調整'),
+    final l10n = AppLocalizations.of(context);
+    final steps = [
+      (WorkflowStep.start, '1', l10n.stepStart),
+      (WorkflowStep.master, '2', l10n.stepMaster),
+      (WorkflowStep.expand, '3', l10n.stepExpand),
     ];
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (var i = 0; i < steps.length; i++) ...[
-          _StepDot(
-            number: steps[i].$2,
-            label: steps[i].$3,
-            active: steps[i].$1 == step,
-            completed: _isCompleted(step, steps[i].$1),
+          Flexible(
+            child: _StepDot(
+              number: steps[i].$2,
+              label: steps[i].$3,
+              active: steps[i].$1 == step,
+              completed: _isCompleted(step, steps[i].$1),
+            ),
           ),
           if (i < steps.length - 1)
             Container(
@@ -149,14 +173,14 @@ class _StepDot extends StatelessWidget {
     final fill = active
         ? scheme.primary
         : completed
-            ? scheme.primaryContainer
-            : Colors.white;
+        ? scheme.primaryContainer
+        : Colors.white;
     final border = active || completed ? scheme.primary : scheme.outlineVariant;
     final numberColor = active
         ? Colors.white
         : completed
-            ? scheme.primary
-            : scheme.onSurfaceVariant;
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
     return Row(
       children: [
         Container(
@@ -180,15 +204,47 @@ class _StepDot extends StatelessWidget {
                 ),
         ),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: TextStyle(
-            color: active ? scheme.primary : scheme.onSurfaceVariant,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-            fontSize: 13,
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LanguageButton extends StatelessWidget {
+  const _LanguageButton({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = Localizations.localeOf(context).languageCode;
+    return PopupMenuButton<String>(
+      key: const Key('header-language'),
+      tooltip: l10n.language,
+      initialValue: code,
+      onSelected: AppLocale.instance.use,
+      itemBuilder: (context) => [
+        PopupMenuItem(value: 'ja', child: Text(l10n.languageJapanese)),
+        PopupMenuItem(value: 'en', child: Text(l10n.languageEnglish)),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Text(
+          code == 'en' ? l10n.languageEnglish : l10n.languageJapanese,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
     );
   }
 }

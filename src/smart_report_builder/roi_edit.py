@@ -871,7 +871,7 @@ def main(argv: list[str] | None = None) -> int:
     # 新 UI (preview/lib/state/report_service.dart) が叩くのはここから下の
     # `cli/` パッケージに登録されたサブコマンドのみ:
     #   register-source / pick-layout / pick-roles / set-templates /
-    #   expand-slides / edit-slide / save-pptx
+    #   expand-slides / edit-slide / save-pptx / fill-cover / fill-equipment
     # 旧 UI で使っていた create / delete / link / unlink / register-ordered /
     # propose-ordered / accept-ordered / suggest / apply-suggestion /
     # accept-ready / variants / apply-variant / master-roi / add-table 系 /
@@ -994,14 +994,20 @@ def _new_project(argv: list[str]) -> int:
     parser.add_argument("--arrangement", default="horizontal")
     parser.add_argument("--template", default="images")
     parser.add_argument("--paper", default="16x9")
+    parser.add_argument("--template-pptx", default="")
     parser.add_argument("--replace", action="store_true", help="Replace project files already in the folder")
     args = parser.parse_args(argv)
+    template_path = args.template_pptx or None
+    if template_path and not Path(template_path).is_file():
+        print("撮像スライドのテンプレートが見つからない", file=sys.stderr)
+        return 1
     try:
         project = create_report(
             image_count=args.images,
             arrangement=args.arrangement,
             template=args.template,
             paper=args.paper,
+            template_path=template_path,
         )
         project_path, layout_path, result = _write_new_project(
             Path(args.directory),

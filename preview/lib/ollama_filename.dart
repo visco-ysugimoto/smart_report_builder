@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:smart_report_preview/image_library.dart';
+import 'package:smart_report_preview/l10n/app_locale.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+
+AppLocalizations get _l => AppLocale.current;
 
 const ollamaEndpoint = 'http://127.0.0.1:11434';
 
@@ -38,7 +42,9 @@ String? preferredOllamaModel(Iterable<String> names) {
   }
   for (final name in list) {
     final family = name.split(':').first.toLowerCase();
-    if (family.startsWith('qwen') || family.startsWith('gemma3') || family.startsWith('llama3.2')) {
+    if (family.startsWith('qwen') ||
+        family.startsWith('gemma3') ||
+        family.startsWith('llama3.2')) {
       return name;
     }
   }
@@ -62,7 +68,8 @@ String? ruleFilenameCategory(String name, List<String> categories) {
   final haystack = name.toLowerCase();
   final ranked = [
     for (final category in categories)
-      if (category.trim().isNotEmpty && category.trim() != 'その他') category.trim(),
+      if (category.trim().isNotEmpty && category.trim() != 'その他')
+        category.trim(),
   ]..sort((a, b) => b.length.compareTo(a.length));
   for (final category in ranked) {
     if (haystack.contains(category.toLowerCase())) return category;
@@ -99,7 +106,8 @@ Map<String, String> parseFilenameCodes(
   for (final pattern in patterns) {
     for (final match in pattern.allMatches(content)) {
       final index = int.parse(match.group(1)!);
-      if (index < 1 || index > names.length || found.containsKey(index)) continue;
+      if (index < 1 || index > names.length || found.containsKey(index))
+        continue;
       final code = match.group(2)!.toUpperCase();
       if (code != '?' && !codes.containsKey(code)) continue;
       found[index] = code == '?' ? 'その他' : codes[code]!;
@@ -118,7 +126,8 @@ String filenameCodePrompt(List<String> names, Map<String, String> codes) {
   ].join(' ');
   final allowed = [...codes.keys, '?'].join(' ');
   final lines = [
-    for (var index = 0; index < names.length; index++) '${index + 1} ${names[index]}',
+    for (var index = 0; index < names.length; index++)
+      '${index + 1} ${names[index]}',
   ].join('\n');
   return '''
 番号ごとにコードを1つ書く。ファイル名は書かない。使えるコードは $allowed だけ。
@@ -145,7 +154,7 @@ Map<String, String> parseFilenameClassification(
     exact.putIfAbsent(name.toLowerCase(), () => name);
   }
   final decoded = _decodeObject(content);
-  if (decoded == null) throw OllamaClassifyException('分類結果を読み取れませんでした');
+  if (decoded == null) throw OllamaClassifyException(_l.errClassifyUnreadable);
   final assigned = <String, String>{};
   final fresh = <String, String>{};
   final items = decoded['items'] ?? decoded['assignments'];
@@ -169,9 +178,13 @@ Map<String, String> parseFilenameClassification(
         ? names[index - 1]
         : exact[entry.key.trim().toLowerCase()];
     if (name == null) continue;
-    assigned[name] = _normalizeCategory(entry.value?.toString() ?? '', known: known, fresh: fresh);
+    assigned[name] = _normalizeCategory(
+      entry.value?.toString() ?? '',
+      known: known,
+      fresh: fresh,
+    );
   }
-  if (assigned.isEmpty) throw OllamaClassifyException('分類結果を読み取れませんでした');
+  if (assigned.isEmpty) throw OllamaClassifyException(_l.errClassifyUnreadable);
   return assigned;
 }
 
@@ -180,7 +193,8 @@ bool instructionUsesLeadingSymbol(String instruction) {
   final text = instruction.trim();
   if (text.isEmpty) return false;
   final lower = text.toLowerCase();
-  if (text.contains('先頭') || text.contains('記号') || text.contains('プレフィックス')) return true;
+  if (text.contains('先頭') || text.contains('記号') || text.contains('プレフィックス'))
+    return true;
   if (lower.contains('prefix')) return true;
   return RegExp(r'[A-Za-z0-9][_＿]').hasMatch(text);
 }
@@ -221,14 +235,23 @@ Map<String, String> parseInstructedClassification(
   for (final pattern in patterns) {
     for (final match in pattern.allMatches(content)) {
       final index = int.parse(match.group(1)!);
-      if (index < 1 || index > names.length || found.containsKey(index)) continue;
-      final raw = _labelWithoutFileName(match.group(2)!.trim(), names[index - 1]);
+      if (index < 1 || index > names.length || found.containsKey(index))
+        continue;
+      final raw = _labelWithoutFileName(
+        match.group(2)!.trim(),
+        names[index - 1],
+      );
       if (raw == null) continue;
       final label = _leadingSymbol(raw, names[index - 1]);
-      found[index] = _normalizeCategory(label, known: known, fresh: created, maxFresh: 24);
+      found[index] = _normalizeCategory(
+        label,
+        known: known,
+        fresh: created,
+        maxFresh: 24,
+      );
     }
   }
-  if (found.isEmpty) throw OllamaClassifyException('分類結果を読み取れませんでした');
+  if (found.isEmpty) throw OllamaClassifyException(_l.errClassifyUnreadable);
   return {
     for (var index = 0; index < names.length; index++)
       names[index]: found[index + 1] ?? 'その他',
@@ -250,9 +273,14 @@ String? _labelWithoutFileName(String label, String name) {
   final file = name.toLowerCase();
   if (lower == file) return null;
   if (lower.endsWith(file)) {
-    text = text.substring(0, text.length - name.length).replaceAll(RegExp(r'[\s:：]+$'), '');
+    text = text
+        .substring(0, text.length - name.length)
+        .replaceAll(RegExp(r'[\s:：]+$'), '');
   }
-  if (RegExp(r'\.(png|jpe?g|bmp|gif|webp|tiff?)$', caseSensitive: false).hasMatch(text)) {
+  if (RegExp(
+    r'\.(png|jpe?g|bmp|gif|webp|tiff?)$',
+    caseSensitive: false,
+  ).hasMatch(text)) {
     return null;
   }
   return text.trim().isEmpty ? null : text.trim();
@@ -265,10 +293,12 @@ String filenameInstructionPrompt(
 ) {
   final known = [
     for (final category in categories)
-      if (category.trim().isNotEmpty && category.trim() != 'その他') category.trim(),
+      if (category.trim().isNotEmpty && category.trim() != 'その他')
+        category.trim(),
   ];
   final lines = [
-    for (var index = 0; index < names.length; index++) '${index + 1} ${names[index]}',
+    for (var index = 0; index < names.length; index++)
+      '${index + 1} ${names[index]}',
   ].join('\n');
   return '''
 指示に従ってファイル名を分類する。画像は見ない。
@@ -295,7 +325,8 @@ String externalClassifyPrompt(
       : instruction.trim();
   final known = [
     for (final category in categories)
-      if (category.trim().isNotEmpty && category.trim() != 'その他') category.trim(),
+      if (category.trim().isNotEmpty && category.trim() != 'その他')
+        category.trim(),
   ];
   return '''
 ファイル名だけを見て分類してください。画像は見ないでください。
@@ -340,11 +371,23 @@ Map<String, String> parseExternalClassification(
       '${RegExp.escape(name)}\\s*(?:=>|⇒|->|→|＝|\\|\\s*|[:：])\\s*([^\\n|]+)',
     ).firstMatch(text);
     if (match == null) continue;
-    text = text.replaceRange(match.start, match.end, ' ' * (match.end - match.start));
-    final cleaned = _labelWithoutFileName(_shortReplyLabel(match.group(1)!), name);
+    text = text.replaceRange(
+      match.start,
+      match.end,
+      ' ' * (match.end - match.start),
+    );
+    final cleaned = _labelWithoutFileName(
+      _shortReplyLabel(match.group(1)!),
+      name,
+    );
     if (cleaned == null) continue;
     final label = shorten ? _leadingSymbol(cleaned, name) : cleaned;
-    assigned[name] = _normalizeCategory(label, known: known, fresh: fresh, maxFresh: 24);
+    assigned[name] = _normalizeCategory(
+      label,
+      known: known,
+      fresh: fresh,
+      maxFresh: 24,
+    );
   }
   final numbered = _numberedReplyLabels(content, names);
   for (var index = 0; index < names.length; index++) {
@@ -353,12 +396,15 @@ Map<String, String> parseExternalClassification(
     final raw = numbered[index + 1];
     if (raw == null) continue;
     final label = shorten ? _leadingSymbol(raw, name) : raw;
-    assigned[name] = _normalizeCategory(label, known: known, fresh: fresh, maxFresh: 24);
+    assigned[name] = _normalizeCategory(
+      label,
+      known: known,
+      fresh: fresh,
+      maxFresh: 24,
+    );
   }
   if (assigned.isEmpty) {
-    throw OllamaClassifyException(
-      '分類結果を読み取れませんでした。各行が「ファイル名 => 分類名」になっているか確認してください。',
-    );
+    throw OllamaClassifyException(_l.errClassifyLines);
   }
   return assigned;
 }
@@ -372,8 +418,12 @@ Map<int, String> _numberedReplyLabels(String content, List<String> names) {
   for (final pattern in patterns) {
     for (final match in pattern.allMatches(content)) {
       final index = int.parse(match.group(1)!);
-      if (index < 1 || index > names.length || found.containsKey(index)) continue;
-      final raw = _labelWithoutFileName(_shortReplyLabel(match.group(2)!), names[index - 1]);
+      if (index < 1 || index > names.length || found.containsKey(index))
+        continue;
+      final raw = _labelWithoutFileName(
+        _shortReplyLabel(match.group(2)!),
+        names[index - 1],
+      );
       if (raw == null) continue;
       found[index] = raw;
     }
@@ -394,10 +444,12 @@ String _shortReplyLabel(String raw) {
 String filenameClassifyPrompt(List<String> names, List<String> categories) {
   final known = [
     for (final category in categories)
-      if (category.trim().isNotEmpty && category.trim() != 'その他') category.trim(),
+      if (category.trim().isNotEmpty && category.trim() != 'その他')
+        category.trim(),
   ];
   final lines = [
-    for (var index = 0; index < names.length; index++) '${index + 1} ${names[index]}',
+    for (var index = 0; index < names.length; index++)
+      '${index + 1} ${names[index]}',
   ].join('\n');
   return '''
 番号を分類する。画像は見ない。分類: ${known.isEmpty ? 'なし' : known.join(', ')}
@@ -461,7 +513,9 @@ class OllamaFilenameClassifier {
       final chunks = (pending.length + size - 1) ~/ size;
       for (var index = 0; index < chunks; index++) {
         final start = index * size;
-        final end = start + size > pending.length ? pending.length : start + size;
+        final end = start + size > pending.length
+            ? pending.length
+            : start + size;
         final part = await _classifyChunk(
           client,
           model: model,
@@ -478,11 +532,11 @@ class OllamaFilenameClassifier {
     } on OllamaClassifyException {
       rethrow;
     } on SocketException {
-      throw OllamaClassifyException('Ollama が起動していません');
+      throw OllamaClassifyException(_l.errOllamaDown);
     } on TimeoutException {
-      throw OllamaClassifyException('分類が時間内に終わりませんでした');
+      throw OllamaClassifyException(_l.errOllamaTimeout);
     } on HttpException {
-      throw OllamaClassifyException('Ollama と通信できません');
+      throw OllamaClassifyException(_l.errOllamaNetwork);
     } finally {
       if (_client == null) client.close(force: true);
     }
@@ -495,11 +549,12 @@ class OllamaFilenameClassifier {
     final names = <String>[];
     if (models is List) {
       for (final model in models) {
-        if (model is Map && model['name'] is String) names.add(model['name'] as String);
+        if (model is Map && model['name'] is String)
+          names.add(model['name'] as String);
       }
     }
     final picked = preferredOllamaModel(names);
-    if (picked == null) throw OllamaClassifyException('Ollama にモデルがありません');
+    if (picked == null) throw OllamaClassifyException(_l.errOllamaNoModel);
     return picked;
   }
 
@@ -545,7 +600,7 @@ class OllamaFilenameClassifier {
     final content = decoded is Map ? decoded['message'] : null;
     final text = content is Map ? content['content']?.toString() ?? '' : '';
     if (text.trim().isEmpty) {
-      throw OllamaClassifyException('分類結果を読み取れませんでした');
+      throw OllamaClassifyException(_l.errClassifyUnreadable);
     }
     if (guided) {
       return parseInstructedClassification(
@@ -556,17 +611,29 @@ class OllamaFilenameClassifier {
       );
     }
     if (coded) return parseFilenameCodes(text, names: names, codes: codes);
-    return parseFilenameClassification(text, names: names, categories: categories);
+    return parseFilenameClassification(
+      text,
+      names: names,
+      categories: categories,
+    );
   }
 
   Future<String> _get(HttpClient client, String path) {
     return _send(client, (http) => http.getUrl(_uri(path)));
   }
 
-  Future<String> _post(HttpClient client, String path, Map<String, Object?> payload) {
+  Future<String> _post(
+    HttpClient client,
+    String path,
+    Map<String, Object?> payload,
+  ) {
     return _send(client, (http) async {
       final request = await http.postUrl(_uri(path));
-      request.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
+      request.headers.contentType = ContentType(
+        'application',
+        'json',
+        charset: 'utf-8',
+      );
       request.add(utf8.encode(jsonEncode(payload)));
       return request;
     });
@@ -580,7 +647,7 @@ class OllamaFilenameClassifier {
     final response = await request.close().timeout(const Duration(seconds: 90));
     final text = await response.transform(utf8.decoder).join();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw OllamaClassifyException('Ollama の応答が不正です');
+      throw OllamaClassifyException(_l.errOllamaBadResponse);
     }
     return text;
   }
@@ -619,7 +686,8 @@ Map<String, Object?>? _tryDecode(String content) {
   try {
     final decoded = jsonDecode(content);
     if (decoded is Map<String, Object?>) return decoded;
-    if (decoded is Map) return decoded.map((key, value) => MapEntry(key.toString(), value));
+    if (decoded is Map)
+      return decoded.map((key, value) => MapEntry(key.toString(), value));
   } on FormatException {
     return null;
   }
@@ -633,7 +701,8 @@ String _normalizeCategory(
   int maxFresh = 12,
 }) {
   final label = raw.trim();
-  if (label.isEmpty || label == 'その他' || label.toLowerCase() == 'other') return 'その他';
+  if (label.isEmpty || label == 'その他' || label.toLowerCase() == 'other')
+    return 'その他';
   final existing = known[label.toLowerCase()];
   if (existing != null) return existing;
   if (!_acceptableNewLabel(label)) return 'その他';
@@ -645,7 +714,8 @@ String _normalizeCategory(
 bool _acceptableNewLabel(String label) {
   final length = label.runes.length;
   if (length < 1 || length > 16) return false;
-  if (label.contains('.') || label.contains('/') || label.contains('\\')) return false;
+  if (label.contains('.') || label.contains('/') || label.contains('\\'))
+    return false;
   if (RegExp(r'''[:*?"<>|]''').hasMatch(label)) return false;
   return !_labelNoise.contains(label.toLowerCase());
 }

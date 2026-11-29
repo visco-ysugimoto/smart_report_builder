@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from smart_report_builder.demo import DEFAULT_CAPTION
 from smart_report_builder.imaging_template import (
     DEFAULT_PAGE_TITLE,
@@ -39,6 +41,7 @@ def create_report(
     template: str = "images",
     caption: str = DEFAULT_CAPTION,
     paper: str = "16x9",
+    template_path: str | None = None,
 ) -> Project:
     if arrangement not in _ARRANGEMENTS:
         raise ValueError("配置は縦、横、格子のいずれかです")
@@ -64,8 +67,8 @@ def create_report(
         master_id = "master-overall-zoom"
         name = "全体画像と拡大"
     else:
-        if image_count < 2 or image_count > 4:
-            raise ValueError("画像枠は2〜4枚です")
+        if image_count < 1 or image_count > 4:
+            raise ValueError("画像枠は1〜4枚です")
         frames = [_image_frame(index, image_count) for index in range(image_count)]
         master_id = "master-images"
         name = f"画像{image_count}枚と説明"
@@ -85,7 +88,10 @@ def create_report(
             ),
         ],
     )
-    design = _design_for_paper(paper)
+    design = _design_for_paper(
+        paper,
+        None if paper == "16x9" else template_path,
+    )
     return Project(
         design_master=design,
         content_master=ContentMaster(
@@ -104,16 +110,19 @@ def create_report(
     )
 
 
-def _design_for_paper(paper: str) -> DesignMaster:
+def _design_for_paper(paper: str, template_path: str | None = None) -> DesignMaster:
     if paper == "16x9":
         return DesignMaster(id="design-16x9")
-    spec = read_imaging_template(bundled_template(paper))
+    path = Path(template_path) if template_path else bundled_template(paper)
+    if not path.is_file():
+        raise ValueError("撮像スライドのテンプレートが見つからない")
+    spec = read_imaging_template(path)
     return DesignMaster(
         id=f"design-{paper}",
         slide_width_pt=spec.slide_width_pt,
         slide_height_pt=spec.slide_height_pt,
         margin_pt=0,
-        template_path=str(bundled_template(paper)),
+        template_path=str(path.resolve()),
         orientation=paper,
         body=spec.body,
         title_frame=spec.title_frame,
