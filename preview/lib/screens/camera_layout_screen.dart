@@ -1,0 +1,986 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/optical_layout.dart';
+import 'package:smart_report_preview/roi_persist.dart' show reportSession;
+
+/// 機器リストから作ったカメラレイアウトを直し、スライドへ書き込む。
+class CameraLayoutScreen extends StatefulWidget {
+  const CameraLayoutScreen({
+    super.key,
+    required this.reportDirectory,
+    required this.reportPath,
+    required this.xlsmPath,
+    required this.svgRoot,
+    required this.pythonExecutable,
+    this.run,
+    this.initialSpec,
+    this.embedded = false,
+    this.canContinue = false,
+    this.continuing = false,
+    this.onWritten,
+    this.onContinue,
+    this.onLoaded,
+    this.onLoadFailed,
+  });
+
+  final String reportDirectory;
+  final String reportPath;
+  final String xlsmPath;
+  final String svgRoot;
+  final String pythonExecutable;
+  final OpticalRunner? run;
+
+  /// テスト用。あるときはファイルを読まず、この仕様で開く。
+  final OpticalSpec? initialSpec;
+
+  /// タブの中に置くとき、独自の AppBar は出さない。
+  final bool embedded;
+
+  /// スライドへ書き込んだあと、次のタブへ進める。
+  final bool canContinue;
+  final bool continuing;
+  final VoidCallback? onWritten;
+  final Future<void> Function()? onContinue;
+  final VoidCallback? onLoaded;
+  final VoidCallback? onLoadFailed;
+
+  @override
+  State<CameraLayoutScreen> createState() => _CameraLayoutScreenState();
+}
+
+class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
+  OpticalSpec? _spec;
+  String? _stageName;
+  StagePreview? _preview;
+  List<String> _readerNotes = [];
+  List<FilledLayoutSlide> _filled = [];
+  String? _error;
+  bool _loading = true;
+  bool _previewing = false;
+  bool _writing = false;
+  Timer? _debounce;
+  int _previewToken = 0;
+  final Map<String, TextEditingController> _fields = {};
+
+  String get _specPath =>
+      '${widget.reportDirectory}${Platform.pathSeparator}$opticalLayoutFileName';
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialSpec;
+    if (initial != null) {
+      _spec = initial;
+      _stageName = initial.stages.isEmpty ? null : initial.stages.first.name;
+      _loading = false;
+      return;
+    }
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _disposeFields();
+    super.dispose();
+  }
+
+  Future<OpticalCommandResult> _run(List<String> args) {
+    final runner = widget.run;
+    if (runner != null) return runner(args);
+    return reportSession.run(widget.pythonExecutable, args).then(
+      (result) => OpticalCommandResult(
+        result.exitCode,
+        '${result.stdout}',
+        '${result.stderr}',
+      ),
+    );
+  }
+
+  Future<void> _load() async {
+    if (!_loading && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final file = File(_specPath);
+      OpticalSpec spec;
+      if (await file.exists() && (await file.readAsString()).trim().isNotEmpty) {
+        spec = OpticalSpec.fromJson(
+          decodeCommandJson(await file.readAsString()),
+        );
+      } else {
+        final result = await _run([
+          'layout-spec',
+          '--xlsm',
+          widget.xlsmPath,
+          '--svg-root',
+          widget.svgRoot,
+          '--out',
+          _specPath,
+        ]);
+        if (result.exitCode != 0) {
+          if (!mounted) return;
+          final l10n = AppLocalizations.of(context);
+          throw OpticalLayoutException(
+            result.stderr.trim().isEmpty
+                ? l10n.layoutSpecFailed
+                : result.stderr.trim(),
+          );
+        }
+        _readerNotes = commandNotes(result.stderr);
+        spec = OpticalSpec.fromJson(
+          decodeCommandJson(await File(_specPath).readAsString()),
+        );
+      }
+      if (!mounted) return;
+      final stage = spec.stages.isEmpty ? null : spec.stages.first.name;
+      setState(() {
+        _spec = spec;
+        _stageName = stage;
+        _loading = false;
+        _error = null;
+      });
+      widget.onLoaded?.call();
+      if (stage != null) await _refreshPreview();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error is OpticalLayoutException
+            ? error.message
+            : error.toString();
+      });
+      widget.onLoadFailed?.call();
+    }
+  }
+
+  void _disposeFields() {
+    for (final controller in _fields.values) {
+      controller.dispose();
+    }
+    _fields.clear();
+  }
+
+  TextEditingController _field(String key, String initial) {
+    return _fields.putIfAbsent(
+      key,
+      () => TextEditingController(text: initial),
+    );
+  }
+
+  void _setField(String key, String text) {
+    final controller = _fields[key];
+    if (controller == null) {
+      _fields[key] = TextEditingController(text: text);
+      return;
+    }
+    if (controller.text != text) controller.text = text;
+  }
+
+  void _syncStageFields() {
+    final spec = _spec;
+    final name = _stageName;
+    if (spec == null || name == null) return;
+    final stage = spec.stageNamed(name);
+    if (stage == null) return;
+    _setField('work', formatOptionalNumber(stage.workWidthMm));
+    _setField(
+      'spacing',
+      stage.params.isEmpty ? '' : formatOptionalNumber(stage.params.first),
+    );
+    final cameras = spec.camerasOf(name);
+    for (var index = 0; index < cameras.length; index++) {
+      final value = index < stage.params.length ? stage.params[index] : null;
+      _setField('angle-$index', formatOptionalNumber(value));
+      final camera = cameras[index];
+      _setField('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg));
+      _setField('wd-${camera.id}', formatOptionalNumber(camera.wdMm));
+      _setField('x-${camera.id}', formatOptionalNumber(camera.offsetXMm));
+    }
+    for (final light in spec.lightsOf(name)) {
+      _setField('dist-${light.id}', formatOptionalNumber(light.distanceMm));
+      _setField('lang-${light.id}', formatOptionalNumber(light.angleDeg));
+    }
+  }
+
+  void _applyFields() {
+    final spec = _spec;
+    final name = _stageName;
+    if (spec == null || name == null) return;
+    final stage = spec.stageNamed(name);
+    if (stage == null) return;
+    stage.workWidthMm = parseOptionalNumber(_fields['work']?.text ?? '');
+    if (stage.pattern == '並列') {
+      stage.params = encodeSpacing(_fields['spacing']?.text ?? '');
+    } else {
+      final cameras = spec.camerasOf(name);
+      stage.params = encodeStageAngles(
+        [
+          for (var index = 0; index < cameras.length; index++)
+            _fields['angle-$index']?.text ?? '',
+        ],
+        defaultAngles(stage.pattern, cameras.length),
+      );
+    }
+    for (final camera in spec.camerasOf(name)) {
+      camera.tiltDeg = parseOptionalNumber(_fields['tilt-${camera.id}']?.text ?? '');
+      camera.wdMm = parseOptionalNumber(_fields['wd-${camera.id}']?.text ?? '');
+      camera.offsetXMm = parseOptionalNumber(_fields['x-${camera.id}']?.text ?? '');
+    }
+    for (final light in spec.lightsOf(name)) {
+      light.distanceMm = parseOptionalNumber(
+        _fields['dist-${light.id}']?.text ?? '',
+      );
+      light.angleDeg = parseOptionalNumber(
+        _fields['lang-${light.id}']?.text ?? '',
+      );
+    }
+  }
+
+  void _scheduleSave() {
+    _applyFields();
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      unawaited(_saveAndPreview());
+    });
+  }
+
+  Future<void> _saveAndPreview() async {
+    final spec = _spec;
+    if (spec == null) return;
+    _applyFields();
+    try {
+      await File(_specPath).writeAsString(spec.toJsonText());
+      await _refreshPreview();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+    }
+  }
+
+  Future<void> _refreshPreview() async {
+    final l10n = AppLocalizations.of(context);
+    final name = _stageName;
+    if (name == null) return;
+    final token = ++_previewToken;
+    final png = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}optical-$name-$token.png',
+    );
+    setState(() => _previewing = true);
+    try {
+      final result = await _run([
+        'layout-preview',
+        '--spec',
+        _specPath,
+        '--stage',
+        name,
+        '--png',
+        png.path,
+        '--template',
+        widget.reportPath,
+        '--svg-root',
+        widget.svgRoot,
+      ]);
+      if (!mounted || token != _previewToken) return;
+      if (result.exitCode != 0) {
+        throw OpticalLayoutException(
+          result.stderr.trim().isEmpty
+              ? l10n.layoutPreviewFailed
+              : result.stderr.trim(),
+        );
+      }
+      final preview = StagePreview.fromJson(
+        decodeCommandJson(result.stdout),
+        pngPath: png.path,
+      );
+      setState(() {
+        _preview = preview;
+        _previewing = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || token != _previewToken) return;
+      setState(() {
+        _previewing = false;
+        _error = error is OpticalLayoutException
+            ? error.message
+            : error.toString();
+      });
+    }
+  }
+
+  Future<void> _selectStage(String name) async {
+    if (_stageName == name || _writing) return;
+    _debounce?.cancel();
+    _applyFields();
+    final spec = _spec;
+    if (spec != null) {
+      await File(_specPath).writeAsString(spec.toJsonText());
+    }
+    if (!mounted) return;
+    setState(() => _stageName = name);
+    await _refreshPreview();
+  }
+
+  void _setPattern(String pattern) {
+    final spec = _spec;
+    final stage = _currentStage;
+    if (spec == null || stage == null || stage.pattern == pattern) return;
+    _applyFields();
+    stage.pattern = pattern;
+    stage.params = [];
+    _setField('spacing', '');
+    final cameras = spec.camerasOf(stage.name);
+    for (var index = 0; index < cameras.length; index++) {
+      _setField('angle-$index', '');
+    }
+    setState(() {});
+    _scheduleSave();
+  }
+
+  void _setView(String view, bool enabled) {
+    final stage = _currentStage;
+    if (stage == null) return;
+    stage.setView(view, enabled);
+    setState(() {});
+    _scheduleSave();
+  }
+
+  Future<void> _resetStage() async {
+    final spec = _spec;
+    final name = _stageName;
+    if (spec == null || name == null) return;
+    _debounce?.cancel();
+    resetStageInputs(spec, name);
+    _syncStageFields();
+    setState(() => _filled = []);
+    await _saveAndPreview();
+  }
+
+  Future<void> _writeSlides() async {
+    final l10n = AppLocalizations.of(context);
+    if (_writing) return;
+    _debounce?.cancel();
+    setState(() {
+      _writing = true;
+      _error = null;
+    });
+    try {
+      await _saveAndPreview();
+      final result = await _run([
+        'fill-layout',
+        widget.reportPath,
+        '--spec',
+        _specPath,
+        '--svg-root',
+        widget.svgRoot,
+      ]);
+      if (result.exitCode != 0) {
+        throw OpticalLayoutException(
+          result.stderr.trim().isEmpty
+              ? l10n.layoutWriteFailed
+              : result.stderr.trim(),
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _filled = decodeFilledSlides(result.stdout);
+        _writing = false;
+      });
+      widget.onWritten?.call();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _writing = false;
+        _error = error is OpticalLayoutException
+            ? error.message
+            : error.toString();
+      });
+    }
+  }
+
+  OpticalStage? get _currentStage {
+    final spec = _spec;
+    final name = _stageName;
+    if (spec == null || name == null) return null;
+    return spec.stageNamed(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final spec = _spec;
+    final body = _loading
+          ? Center(child: Text(l10n.layoutLoading))
+          : spec == null || spec.stages.isEmpty
+          ? _Message(
+              text: _error ?? l10n.layoutNoStages,
+              retryLabel: _error == null ? null : l10n.layoutReload,
+              onRetry: _error == null ? null : () => unawaited(_load()),
+            )
+          : Column(
+              children: [
+                if (_error != null)
+                  _Banner(message: _error!, isError: true),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _StageList(
+                        stages: spec.stages,
+                        selected: _stageName,
+                        onSelect: (name) => unawaited(_selectStage(name)),
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: _editor(context, spec)),
+                    ],
+                  ),
+                ),
+              ],
+            );
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(title: Text(AppLocalizations.of(context).layoutTitle)),
+      body: body,
+    );
+  }
+
+  Widget _editor(BuildContext context, OpticalSpec spec) {
+    final l10n = AppLocalizations.of(context);
+    final stage = _currentStage;
+    if (stage == null) return const SizedBox.shrink();
+    final cameras = spec.camerasOf(stage.name);
+    final lights = spec.lightsOf(stage.name);
+    final busy = _writing;
+    return Column(
+      children: [
+        Expanded(
+          flex: 2,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            children: [
+              _stageSettings(l10n, spec, stage, cameras),
+              const SizedBox(height: 16),
+              Text(l10n.layoutCameras, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              _cameraTable(l10n, cameras),
+              const SizedBox(height: 16),
+              Text(l10n.layoutLights, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              _lightTable(l10n, spec, stage.name, lights),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(flex: 3, child: _previewPane(l10n)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              OutlinedButton(
+                key: const Key('layout-reset'),
+                onPressed: busy ? null : () => unawaited(_resetStage()),
+                child: Text(l10n.layoutReset),
+              ),
+              const Spacer(),
+              if (_previewing || _writing)
+                const Padding(
+                  padding: EdgeInsets.only(right: 12),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              FilledButton(
+                key: const Key('layout-write'),
+                onPressed: busy ? null : () => unawaited(_writeSlides()),
+                child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
+              ),
+              if (widget.onContinue != null) ...[
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const Key('layout-next'),
+                  onPressed: busy || widget.continuing || !widget.canContinue
+                      ? null
+                      : () => unawaited(widget.onContinue!()),
+                  icon: const Icon(Icons.arrow_forward, size: 18),
+                  label: Text(l10n.stepNext),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _stageSettings(
+    AppLocalizations l10n,
+    OpticalSpec spec,
+    OpticalStage stage,
+    List<OpticalCamera> cameras,
+  ) {
+    final angles = defaultAngles(stage.pattern, cameras.length);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(stage.name, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            DropdownButton<String>(
+              key: const Key('layout-pattern'),
+              value: opticalLayoutPatterns.contains(stage.pattern)
+                  ? stage.pattern
+                  : opticalLayoutPatterns.first,
+              items: [
+                for (final pattern in opticalLayoutPatterns)
+                  DropdownMenuItem(value: pattern, child: Text(pattern)),
+              ],
+              onChanged: (value) {
+                if (value != null) _setPattern(value);
+              },
+            ),
+            if (stage.pattern == '並列')
+              _NumberField(
+                label: l10n.layoutSpacing,
+                controller: _field(
+                  'spacing',
+                  stage.params.isEmpty
+                      ? ''
+                      : formatOptionalNumber(stage.params.first),
+                ),
+                hint: l10n.layoutSpacingHint,
+                onChanged: (_) => _scheduleSave(),
+              )
+            else
+              for (var index = 0; index < cameras.length; index++)
+                _NumberField(
+                  label: '${cameras[index].id} ${l10n.layoutTilt}',
+                  controller: _field(
+                    'angle-$index',
+                    formatOptionalNumber(
+                      index < stage.params.length ? stage.params[index] : null,
+                    ),
+                  ),
+                  hint: index < angles.length
+                      ? formatOptionalNumber(angles[index])
+                      : l10n.layoutAutoHint,
+                  onChanged: (_) => _scheduleSave(),
+                ),
+            _NumberField(
+              label: l10n.layoutWorkWidth,
+              controller: _field('work', formatOptionalNumber(stage.workWidthMm)),
+              hint: formatOptionalNumber(spec.workWidthMm),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            FilterChip(
+              label: Text(l10n.layoutViewFront),
+              selected: stage.showsFront,
+              onSelected: (value) => _setView('front', value),
+            ),
+            FilterChip(
+              key: const Key('layout-view-top'),
+              label: Text(l10n.layoutViewTop),
+              selected: stage.showsTop,
+              onSelected: (value) => _setView('top', value),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
+    return _layoutTable(
+      const {
+        0: FixedColumnWidth(96),
+        1: FixedColumnWidth(168),
+        2: FixedColumnWidth(128),
+        3: FixedColumnWidth(96),
+        4: FixedColumnWidth(96),
+        5: FixedColumnWidth(96),
+        6: FlexColumnWidth(),
+      },
+      [
+        _headerCells([
+          l10n.layoutId,
+          l10n.layoutCameraModel,
+          l10n.layoutLensModel,
+          l10n.layoutTilt,
+          l10n.layoutWd,
+          l10n.layoutOffsetX,
+          l10n.layoutFlags,
+        ]),
+        for (final camera in cameras)
+          [
+            _cellText(camera.id),
+            _cellText(camera.cameraModel),
+            _cellText(camera.lensModel),
+            _inlineNumber(
+              _field('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg)),
+              hint: _hint(_preview?.cameras[camera.id]?.tiltDeg),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _inlineNumber(
+              _field('wd-${camera.id}', formatOptionalNumber(camera.wdMm)),
+              hint: _hint(_preview?.cameras[camera.id]?.wdMm),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _inlineNumber(
+              _field('x-${camera.id}', formatOptionalNumber(camera.offsetXMm)),
+              hint: _hint(_preview?.cameras[camera.id]?.offsetXMm),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _flagText(camera.flags.join('\n')),
+          ],
+      ],
+    );
+  }
+
+  Widget _lightTable(
+    AppLocalizations l10n,
+    OpticalSpec spec,
+    String stageName,
+    List<OpticalLight> lights,
+  ) {
+    final bases = <String>{
+      opticalBaseWork,
+      for (final camera in spec.camerasOf(stageName)) camera.id,
+      for (final light in lights) light.base,
+    };
+    return _layoutTable(
+      const {
+        0: FixedColumnWidth(116),
+        1: FixedColumnWidth(140),
+        2: FixedColumnWidth(120),
+        3: FixedColumnWidth(110),
+        4: FixedColumnWidth(96),
+        5: FixedColumnWidth(96),
+        6: FlexColumnWidth(),
+      },
+      [
+        _headerCells([
+          l10n.layoutId,
+          l10n.layoutLightModel,
+          l10n.layoutBase,
+          l10n.layoutKind,
+          l10n.layoutDistance,
+          l10n.layoutTilt,
+          l10n.layoutFlags,
+        ]),
+        for (final light in lights)
+          [
+            _cellText(light.id),
+            _cellText(light.model),
+            DropdownButton<String>(
+              isExpanded: true,
+              value: bases.contains(light.base) ? light.base : opticalBaseWork,
+              items: [
+                for (final base in bases)
+                  DropdownMenuItem(value: base, child: Text(base)),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                light.base = value;
+                setState(() {});
+                _scheduleSave();
+              },
+            ),
+            DropdownButton<String>(
+              isExpanded: true,
+              value: const {'coaxial', 'backlight', 'other'}.contains(light.kind)
+                  ? light.kind
+                  : 'other',
+              items: [
+                DropdownMenuItem(
+                  value: 'coaxial',
+                  child: Text(l10n.layoutKindCoaxial),
+                ),
+                DropdownMenuItem(
+                  value: 'backlight',
+                  child: Text(l10n.layoutKindBacklight),
+                ),
+                DropdownMenuItem(
+                  value: 'other',
+                  child: Text(l10n.layoutKindOther),
+                ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                light.kind = value;
+                setState(() {});
+                _scheduleSave();
+              },
+            ),
+            _inlineNumber(
+              _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
+              hint: _hint(_preview?.lights[light.id]?.distanceMm),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _inlineNumber(
+              _field('lang-${light.id}', formatOptionalNumber(light.angleDeg)),
+              hint: _hint(_preview?.lights[light.id]?.angleDeg),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _flagText(light.flags.join('\n')),
+          ],
+      ],
+    );
+  }
+
+  Widget _previewPane(AppLocalizations l10n) {
+    final notes = <String>[
+      ...?_preview?.notes,
+      for (final note in _readerNotes)
+        if (_preview?.notes.contains(note) != true) note,
+    ];
+    final interference = notes.where(isInterferenceNote).toList();
+    final rest = notes.where((note) => !isInterferenceNote(note)).toList();
+    final png = _preview?.pngPath;
+    final file = png == null ? null : File(png);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: file != null && file.existsSync()
+                  ? Image.file(
+                      file,
+                      key: ValueKey(png),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          Center(child: Text(l10n.layoutNoPreview)),
+                    )
+                  : Center(child: Text(l10n.layoutNoPreview)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 280,
+            child: ListView(
+              key: const Key('layout-notes'),
+              children: [
+                Text(l10n.layoutNotes, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 6),
+                for (final note in interference)
+                  _Banner(message: note, isError: false),
+                for (final note in rest)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                for (final slide in _filled)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      _filledLine(slide),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _filledLine(FilledLayoutSlide slide) {
+    final scale = slide.scale == null ? '' : '  ${formatOptionalNumber(slide.scale)}';
+    final created = slide.created ? ' +' : '';
+    return '${slide.stage}: ${slide.slide} #${slide.index}$scale$created';
+  }
+
+  String _hint(double? value) {
+    final text = formatOptionalNumber(value);
+    return text.isEmpty ? AppLocalizations.of(context).layoutAutoHint : text;
+  }
+}
+
+class _StageList extends StatelessWidget {
+  const _StageList({
+    required this.stages,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<OpticalStage> stages;
+  final String? selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SizedBox(
+      width: 160,
+      child: ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(l10n.layoutStages, style: Theme.of(context).textTheme.titleSmall),
+          ),
+          for (final stage in stages)
+            ListTile(
+              key: Key('layout-stage-${stage.name}'),
+              selected: stage.name == selected,
+              title: Text(stage.name),
+              onTap: () => onSelect(stage.name),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NumberField extends StatelessWidget {
+  const _NumberField({
+    required this.label,
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 150,
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: label,
+          hintText: hint,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _layoutTable(
+  Map<int, TableColumnWidth> columns,
+  List<List<Widget>> rows,
+) {
+  return Table(
+    columnWidths: columns,
+    defaultVerticalAlignment: TableCellVerticalAlignment.top,
+    children: [
+      for (final row in rows) TableRow(children: row),
+    ],
+  );
+}
+
+List<Widget> _headerCells(List<String> labels) {
+  return [
+    for (final label in labels)
+      Padding(
+        padding: const EdgeInsets.only(right: 8, bottom: 4),
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
+  ];
+}
+
+Widget _cellText(String text) {
+  return Padding(
+    padding: const EdgeInsets.only(right: 8, top: 10),
+    child: Text(text),
+  );
+}
+
+Widget _flagText(String text) {
+  return Padding(
+    padding: const EdgeInsets.only(right: 4, top: 10, bottom: 8),
+    child: Text(text),
+  );
+}
+
+Widget _inlineNumber(
+  TextEditingController controller, {
+  required String hint,
+  required ValueChanged<String> onChanged,
+}) {
+  return Padding(
+    padding: const EdgeInsets.only(right: 8, bottom: 6),
+    child: TextField(
+      controller: controller,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        border: const OutlineInputBorder(),
+      ),
+    ),
+  );
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({required this.message, required this.isError});
+
+  final String message;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final background = isError
+        ? scheme.errorContainer
+        : const Color(0xFFFFF3CD);
+    final foreground = isError ? scheme.onErrorContainer : const Color(0xFF7A5B00);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(8),
+      color: background,
+      child: Text(message, style: TextStyle(color: foreground)),
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.text, this.retryLabel, this.onRetry});
+
+  final String text;
+  final String? retryLabel;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(text),
+            if (onRetry != null && retryLabel != null) ...[
+              const SizedBox(height: 12),
+              FilledButton(onPressed: onRetry, child: Text(retryLabel!)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

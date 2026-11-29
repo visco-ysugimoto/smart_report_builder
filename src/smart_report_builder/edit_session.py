@@ -26,7 +26,16 @@ from smart_report_builder.project_store import (
 )
 from smart_report_builder.pptx_writer import write_pptx_slides
 
-_DIRECT = {"new-project", "open-pptx", "export-pptx", "fill-cover", "fill-equipment"}
+_DIRECT = {
+    "new-project",
+    "open-pptx",
+    "export-pptx",
+    "fill-cover",
+    "fill-equipment",
+    "layout-spec",
+    "layout-preview",
+    "fill-layout",
+}
 _CURRENT: EditSession | None = None
 _INSTALLED = False
 _REAL_LOAD = roi_edit.load_project

@@ -1,0 +1,646 @@
+"""1 枚のスライドに置く図形の一覧(シーン)。PPTX の書き出しとプレビュー PNG は、同じシーンから作る。
+
+単位はスライドの pt(左上が原点)。正面図と平面図は同じ縮尺。平面図は選んだときだけ、正面図の下に置く。
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from .dimensions import stage_dims
+from .geometry import StageLayout, ang, norm_deg
+from .labels import (TagPlacer, camera_label_point, drawing_top, camera_label_text, fmt_signed, light_label_text, text_box_size)
+from .library import Part, PartLibrary
+from .topview import top_bbox, top_items
+
+AXIS_COLOR = (0, 112, 192)
+RAY_COLOR = (0, 160, 0)
+LIGHT_LABEL_COLOR = (0, 128, 0)
+DIM_COLOR = (192, 0, 192)
+WORK_COLOR = (200, 200, 200)
+EDGE_COLOR = (90, 90, 90)
+NOTE_COLOR = (60, 60, 60)
+CAPTION_COLOR = (64, 64, 64)
+
+CAPTION_H = 14.0
+VIEW_GAP = 10.0
+COLUMN_GAP = 16.0
+MIN_LEFT_W = 110.0
+TOP_LABEL_H = 16.0
+SETTINGS_SIZE = 7.0
+ANGLE_RULE = "角度 = 光軸の向き(0°=真下、+ = 時計回り、90°=右から水平、-90°=左から水平、180°=真下から上向き)"
+
+
+@dataclass
+class Pic:
+    """図。中心 (cx, cy)・大きさ w × h・回転 rot。crop = 元の図の中で見せる範囲(pt)。"""
+    name: str
+    part: Part
+    cx: float
+    cy: float
+    w: float
+    h: float
+    rot: float = 0.0
+    crop: tuple[float, float, float, float] | None = None
+
+
+def cropped_pic(name: str, part: Part, cx: float, cy: float, w: float, h: float, rot: float) -> Pic:
+    """図の余白(寸法を消した跡など)を切り抜いた Pic。見た目の位置は変わらない。"""
+    x0, y0, x1, y1 = part.content_box()
+    kx, ky = w / part.w, h / part.h
+    lx, ly = ((x0 + x1) / 2 - part.w / 2) * kx, ((y0 + y1) / 2 - part.h / 2) * ky
+    t = math.radians(rot)
+    dx, dy = lx * math.cos(t) - ly * math.sin(t), lx * math.sin(t) + ly * math.cos(t)
+    return Pic(name, part, cx + dx, cy + dy, max(0.5, (x1 - x0) * kx), max(0.5, (y1 - y0) * ky), rot, (x0, y0, x1, y1))
+
+
+@dataclass
+class Box:
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+    fill: tuple[int, int, int]
+    line: tuple[int, int, int] = EDGE_COLOR
+    ellipse: bool = False
+    transparency: float = 0.0
+
+
+@dataclass
+class Line:
+    name: str
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    color: tuple[int, int, int]
+    width: float = 0.75
+    dash: bool = False
+    arrows: bool = False
+
+
+@dataclass
+class Text:
+    name: str
+    text: str
+    x: float
+    y: float
+    w: float
+    h: float
+    size: float
+    color: tuple[int, int, int]
+    align: int = 1
+    rot: float = 0.0
+    fill: tuple[int, int, int] | None = None
+    fill_transparency: float = 0.0
+    wrap: bool = False
+    kind: str = "label"     # label / dim / caption / settings
+
+
+@dataclass
+class Scene:
+    stage: str
+    slide_w: float
+    slide_h: float
+    area: tuple[float, float, float, float]
+    scale: float
+    views: list[str]
+    items: list = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    front_origin: tuple[float, float] = (0.0, 0.0)
+    top_origin: tuple[float, float] | None = None
+    arrangement: str = "stack"     # stack = 正面図の下に平面図 / columns = 右に正面図、左に平面図
+    regions: dict = field(default_factory=dict)
+
+    def labels(self) -> list[Text]:
+        return [t for t in self.items if isinstance(t, Text) and t.kind == "label"]
+
+
+def front_bbox(layout: StageLayout, dims) -> tuple[float, float, float, float]:
+    x0 = y0 = 1e30
+    x1 = y1 = -1e30
+    for k in layout.placed:
+        cx0, cy0, cx1, cy1 = k.part.content_box()
+        for sx, sy in (k.to_view(cx0, cy0), k.to_view(cx1, cy0), k.to_view(cx0, cy1), k.to_view(cx1, cy1)):
+            x0, x1, y0, y1 = min(x0, sx), max(x1, sx), min(y0, sy), max(y1, sy)
+    for d in dims.values():
+        for ln in d.lines:
+            pts = [(ln.x1, ln.y1), (ln.x2, ln.y2)]
+            if ln.text_mode == 2 and ln.length > 0:
+                pts.append((ln.x2 + 14 * (ln.x2 - ln.x1) / ln.length, ln.y2 + 14 * (ln.y2 - ln.y1) / ln.length))
+            for sx, sy in pts:
+                x0, x1, y0, y1 = min(x0, sx), max(x1, sx), min(y0, sy), max(y1, sy)
+    ww = layout.work_width
+    return min(x0, -ww / 2), min(y0, 0.0), max(x1, ww / 2), max(y1, 5.0)
+
+
+def settings_lines(layout: StageLayout, include_top: bool) -> list[str]:
+    out = [layout.note, ANGLE_RULE]
+    for c in layout.cameras:
+        if c.ok:
+            s = (f"{c.id}: {c.spec.camera_model} + {c.spec.lens_model}" + (f" + {c.cable_model}" if c.cable_model else "")
+                 + f"   角度 {fmt_signed(c.tilt)}°   WD {c.wd_used:.1f}mm")
+            if abs(c.offset_x) > 0.0001:
+                s += f"   位置X {fmt_signed(c.offset_x)}mm"
+            if c.flags:
+                s += "   ※" + ", ".join(c.flags)
+            out.append(s)
+        else:
+            out.append(c.message)
+    for l in layout.lights:
+        if l.ok:
+            s = (f"{l.id}: {l.spec.model}   基準 {l.base}   距離 {l.distance:.1f}mm   角度 {fmt_signed(l.angle)}°")
+            if l.flags:
+                s += "   ※既定値: " + ", ".join(l.flags)
+            out.append(s)
+        else:
+            out.append(l.message)
+    out += [n for n in layout.notes if "先端の目印(TIP)がない" not in n]
+    return [s for s in out if s]
+
+
+def _wrapped_lines(lines: list[str], width: float, size: float) -> int:
+    n = 0
+    for s in lines:
+        w = text_box_size(s, size)[0]
+        n += max(1, math.ceil(w / max(width - 4, 10)))
+    return n
+
+
+def fit_settings(lines: list[str], width: float, max_h: float) -> tuple[list[str], float, float]:
+    """設定一覧を範囲に収める: 文字を 7pt → 5.5pt まで小さくし、それでも入らなければ後ろを省く。"""
+    size = SETTINGS_SIZE
+    while True:
+        need = _wrapped_lines(lines, width, size) * size * 1.25 + 4
+        if need <= max_h or size <= 5.5:
+            break
+        size -= 0.5
+    if need <= max_h:
+        return lines, size, need
+    keep = list(lines)
+    while len(keep) > 1:
+        keep.pop()
+        trial = keep + [f"…ほか {len(lines) - len(keep)} 行(全文はアプリの確認画面に表示)"]
+        need = _wrapped_lines(trial, width, size) * size * 1.25 + 4
+        if need <= max_h:
+            return trial, size, need
+    return keep, size, min(need, max_h)
+
+
+@dataclass
+class Region:
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def x1(self) -> float:
+        return self.x + self.w
+
+    @property
+    def y1(self) -> float:
+        return self.y + self.h
+
+
+def _free_top(obstacles, xa: float, xb: float, top: float, bottom: float) -> float:
+    """x の範囲 [xa, xb] で、テンプレートの文字(obstacles)より下になる最初の y。"""
+    y = top
+    for (ox0, oy0, ox1, oy1) in obstacles:
+        if ox0 < xb and ox1 > xa and oy0 < bottom:
+            y = max(y, oy1 + 4)
+    return y
+
+
+def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float, float, float],
+                slide_w: float, slide_h: float, views: list[str] | None = None, scale: float | None = None,
+                show_settings: bool = True, prefix: str = "OL_", obstacles: list | None = None,
+                arrangement: str | None = None) -> Scene:
+    """1 ステージのシーンを作る。
+
+    arrangement:
+      "stack"   縦長の範囲(縦向きのスライド): 正面図、その下に平面図(選んだとき)、いちばん下に設定一覧。
+      "columns" 横長の範囲(横向きのスライド): 正面図を右の列(右寄せ)、平面図と設定一覧を左の列。
+                obstacles(テンプレートの文字の範囲)を避けて、左右の列の境目を縮尺が最大になる位置に決める。
+      None      範囲の形で決める(横長 = columns)。
+    ラベルは 1 行で、はみ出す分も含めて範囲に収まるように縮尺を決める(ラベルが図に押し付けられないように)。
+    """
+    views = list(views or layout.stage.views or ["front"])
+    do_front = "front" in views
+    do_top = "top" in views
+    if not do_front and not do_top:
+        do_front = True
+    L, T, W, H = area
+    if arrangement is None:
+        arrangement = "columns" if (slide_w > slide_h or W > 1.3 * H) else "stack"
+    notes: list[str] = []
+    ctx = _Ctx(lib, layout, area, slide_w, slide_h, do_front, do_top, scale if scale and scale > 0 else None,
+               prefix, obstacles or [])
+    ctx.dims = stage_dims(layout) if do_front else {}
+    ctx.tops = top_items(lib, layout, notes) if do_top else []
+    sl = settings_lines(layout, do_top) if show_settings else []
+    sl += [n for n in notes if n not in sl]
+    ctx.settings = sl
+    ctx.fbox = front_bbox(layout, ctx.dims) if do_front else (0.0, 0.0, 0.0, 0.0)
+    ctx.tbox = top_bbox(ctx.tops) if do_top else (0.0, 0.0, 0.0)
+    scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
+    scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
+    return scene
+
+
+@dataclass
+class _Ctx:
+    lib: PartLibrary
+    layout: StageLayout
+    area: tuple
+    slide_w: float
+    slide_h: float
+    do_front: bool
+    do_top: bool
+    fixed: float | None
+    P: str
+    obstacles: list
+    dims: dict = field(default_factory=dict)
+    tops: list = field(default_factory=list)
+    settings: list = field(default_factory=list)
+    fbox: tuple = (0.0, 0.0, 0.0, 0.0)
+    tbox: tuple = (0.0, 0.0, 0.0)
+
+    @property
+    def fw(self):
+        return self.fbox[2] - self.fbox[0]
+
+    @property
+    def fh(self):
+        return self.fbox[3] - self.fbox[1]
+
+    @property
+    def tw(self):
+        return self.tbox[1] - self.tbox[0]
+
+    @property
+    def th(self):
+        return self.tbox[2]
+
+    def new_scene(self, s: float, arrangement: str) -> Scene:
+        views = (["front"] if self.do_front else []) + (["top"] if self.do_top else [])
+        sc = Scene(self.layout.stage.name, self.slide_w, self.slide_h, self.area, s, views)
+        sc.arrangement = arrangement
+        return sc
+
+
+def _floor(s: float) -> float:
+    return max(0.02, math.floor(s * 1000) / 1000)
+
+
+def _item_box(it) -> tuple[float, float, float, float] | None:
+    if isinstance(it, Pic):
+        pts = []
+        t = math.radians(it.rot)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x, y = sx * it.w / 2, sy * it.h / 2
+                pts.append((it.cx + x * math.cos(t) - y * math.sin(t), it.cy + x * math.sin(t) + y * math.cos(t)))
+    elif isinstance(it, Box):
+        pts = [(it.x, it.y), (it.x + it.w, it.y + it.h)]
+    elif isinstance(it, Line):
+        pts = [(it.x1, it.y1), (it.x2, it.y2)]
+    elif isinstance(it, Text):
+        cx, cy = it.x + it.w / 2, it.y + it.h / 2
+        t = math.radians(it.rot)
+        pts = []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x, y = sx * it.w / 2, sy * it.h / 2
+                pts.append((cx + x * math.cos(t) - y * math.sin(t), cy + x * math.sin(t) + y * math.cos(t)))
+    else:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _content_box(items, tags) -> tuple[float, float, float, float]:
+    """正面図の図形とラベル(範囲に収める前の位置)を全部含む枠(pt)。"""
+    x0 = y0 = 1e30
+    x1 = y1 = -1e30
+    names = {t.name: t for t in tags}
+    for it in items:
+        b = _item_box(it)
+        if b is None:
+            continue
+        if isinstance(it, Text) and it.name in names and names[it.name].wanted_x is not None:
+            t = names[it.name]
+            b = (t.wanted_x, t.y, t.wanted_x + t.w, t.y + t.h)
+        x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+    return x0, y0, x1, y1
+
+
+def _fit_front(ctx: _Ctx, region: Region, s_cap: float, align: str, placer_factory, vfrac: float = 0.25,
+               extra_h=0.0, margins=None):
+    """正面図を region に置く。ラベル・寸法の文字のはみ出し(余白 ml, mr, mt, mb)も含めて収まるよう、
+    縮尺と位置を繰り返し合わせる。extra_h(s) = 正面図の下に置くもの(平面図など)の高さ。
+    戻り値 (s, ox, oy, items, placer, margins)。"""
+    fx0, fy0, fx1, fy1 = ctx.fbox
+    fw, fh = max(ctx.fw, 1e-6), max(ctx.fh, 1e-6)
+    eh0 = extra_h(0.0) if callable(extra_h) else 0.0
+    eh1 = (extra_h(1.0) - eh0) if callable(extra_h) else 0.0
+    ml, mr, mt, mb = margins or (0.0, 0.0, 0.0, 0.0)
+    best = None
+    fitted = None
+    for _ in range(8):
+        want = (ml, mr, mt, mb)
+        # ラベルの余白は合わせて範囲の 6 割まで(それ以上は範囲の端に寄せて置く)
+        k = min(1.0, region.w * 0.6 / max(ml + mr, 1e-6))
+        ml, mr = ml * k, mr * k
+        k = min(1.0, region.h * 0.4 / max(mt + mb, 1e-6))
+        mt, mb = mt * k, mb * k
+        if ctx.fixed:
+            s = ctx.fixed
+        else:
+            s = _floor(min(s_cap, (region.w - ml - mr) / fw, (region.h - mt - mb - eh0) / (fh + eh1)))
+        dx0 = region.x1 - mr - s * fw if align == "right" else region.x + ml + ((region.w - ml - mr) - s * fw) / 2
+        free_h = region.h - mt - mb - s * fh - (extra_h(s) if callable(extra_h) else 0.0)
+        dy0 = region.y + mt + max(0.0, free_h) * vfrac
+        ox, oy = dx0 - s * fx0, dy0 - s * fy0
+        placer = placer_factory()
+        tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        _front(tmp, ctx.layout, ctx.dims, s, ox, oy, placer, ctx.P)
+        cb = _content_box(tmp.items, placer.tags)
+        n = (max(0.0, dx0 - cb[0]), max(0.0, cb[2] - (dx0 + s * fw)),
+             max(0.0, dy0 - cb[1]), max(0.0, cb[3] - (dy0 + s * fh)))
+        cur = (s, ox, oy, tmp.items, placer, n)
+        best = cur
+        ok = cb[0] >= region.x - 0.5 and cb[2] <= region.x1 + 0.5 and cb[1] >= region.y - 0.5 and \
+            cb[3] <= region.y1 + 0.5
+        if ok and (fitted is None or s > fitted[0]):
+            fitted = cur
+        if ctx.fixed or all(abs(a - b) < 0.5 for a, b in zip(n, want)):
+            break
+        ml, mr, mt, mb = n
+    return fitted or best
+
+
+def _stack(ctx: _Ctx) -> Scene:
+    """縦長の範囲: 正面図 → 平面図 → 設定一覧(上から順に)。"""
+    L, T, W, H = ctx.area
+    hs, ssize, sl = 0.0, SETTINGS_SIZE, ctx.settings
+    if sl:
+        sl, ssize, hs = fit_settings(sl, W, H * 0.35)
+    two = ctx.do_front and ctx.do_top
+    top_extra = (lambda s: (s * ctx.th + TOP_LABEL_H + CAPTION_H + VIEW_GAP if two else s * ctx.th + TOP_LABEL_H)) \
+        if ctx.do_top else None
+    s_cap = 1.0
+    if ctx.do_top and ctx.tw > 0:
+        s_cap = min(s_cap, W / ctx.tw)
+    cap_h = CAPTION_H if two else 0.0
+    region = Region(L, T + cap_h, W, H - hs - cap_h)
+    blocks = []
+
+    def factory():
+        p = TagPlacer(L, L + W, T, T + H - hs)
+        for b in blocks:
+            p.block(*b)
+        return p
+
+    if ctx.do_front:
+        s, ox, oy, items, placer, _ = _fit_front(ctx, region, s_cap, "center", factory, 0.25, top_extra or 0.0)
+    else:
+        s = ctx.fixed or _floor(min(1.0, W / max(ctx.tw, 1e-6), (H - hs - TOP_LABEL_H) / max(ctx.th, 1e-6)))
+        items, placer, ox, oy = [], factory(), 0.0, region.y
+    sc = ctx.new_scene(s, "stack")
+    P = ctx.P
+    y = region.y
+    if ctx.do_front:
+        if two:
+            fy_top = oy + s * ctx.fbox[1]
+            sc.items.append(Text(P + "caption_front", "正面図(横から)", L, fy_top - CAPTION_H, 120, CAPTION_H, 9,
+                                 CAPTION_COLOR, kind="caption"))
+        sc.items.extend(items)
+        sc.front_origin = (ox, oy)
+        y = oy + s * ctx.fbox[3]
+        # ラベル・寸法の文字が正面図の枠より下に出ていれば、その下から
+        cb = _content_box(items, placer.tags)
+        y = max(y, cb[3])
+    if ctx.do_top:
+        tx0, tx1, th = ctx.tbox
+        if two:
+            y += VIEW_GAP
+            sc.items.append(Text(P + "caption_top", "平面図(上から)", L, y, 120, CAPTION_H, 9, CAPTION_COLOR,
+                                 kind="caption"))
+            y += CAPTION_H
+        tox = sc.front_origin[0] if ctx.do_front else L + W / 2 - s * (tx0 + tx1) / 2
+        if tox + s * tx0 < L or tox + s * tx1 > L + W:
+            tox = L + W / 2 - s * (tx0 + tx1) / 2
+        toy = y + s * th / 2
+        sc.top_origin = (tox, toy)
+        _top(sc, ctx.layout, ctx.tops, s, tox, toy, placer, P)
+    if sl:
+        sc.items.append(Text(P + "settings", "\n".join(sl), L, T + H - hs, W, hs, ssize, NOTE_COLOR, wrap=True,
+                             kind="settings"))
+    return sc
+
+
+def _columns(ctx: _Ctx) -> Scene:
+    """横長の範囲: 右の列 = 正面図(右寄せ)、左の列 = 平面図(上)と設定一覧(下)。
+    左右の境目は、テンプレートの文字を避けたうえで縮尺が最大になる位置を探す。"""
+    L, T, W, H = ctx.area
+    B = T + H
+    obst = ctx.obstacles
+    sl0 = ctx.settings
+    gap = COLUMN_GAP
+    # 左の列に何も置かないなら、境目は文字の右端(または範囲の左端)
+    left_needed = bool(sl0) or ctx.do_top or not ctx.do_front
+    cands = []
+    lo = L + (MIN_LEFT_W if left_needed else 0.0)
+    for k in range(0, 41):
+        x0 = lo + (W * 0.75 - (lo - L)) * k / 40
+        if x0 > L + W * 0.75:
+            break
+        cands.append(x0)
+    if not left_needed:
+        cands = [L] + cands
+    margins = (0.0, 0.0, 0.0, 0.0)
+    if ctx.do_front:      # ラベル・寸法の文字のはみ出しの見込み(範囲全体に置いてみて測る)
+        margins = _fit_front(ctx, Region(L, T, W, H), 1.0, "right", lambda: TagPlacer(L, L + W, T, B), 0.5)[5]
+    best = None
+    for x0 in cands:
+        ry = _free_top(obst, x0, L + W, T, B)
+        right = Region(x0, ry, L + W - x0, B - ry)
+        if left_needed:
+            lx1 = x0 - gap
+            ly = _free_top(obst, L, lx1, T, B)
+            left = Region(L, ly, lx1 - L, B - ly)
+        else:
+            left = Region(L, T, 0, 0)
+        if right.h < 40 or right.w < 60 or (left_needed and (left.w < 60 or left.h < 40)):
+            continue
+        score, plan = _columns_plan(ctx, right, left, margins)
+        if best is None or score > best[0] + 1e-9:
+            best = (score, plan)
+    if best is None:            # 範囲が狭すぎる: 縦に並べる
+        return _stack(ctx)
+    right, left, s_cap, sl, ssize, hs = best[1]
+    two = ctx.do_front and ctx.do_top
+    P = ctx.P
+    cap = CAPTION_H if two else 0.0
+    blocks = [(o[0], o[1], o[2] - o[0], o[3] - o[1]) for o in obst]
+    top_h = 0.0
+
+    def factory():
+        p = TagPlacer(right.x, right.x1, T, B)
+        for b in blocks:
+            p.block(*b)
+        return p
+
+    if ctx.do_front:
+        fregion = Region(right.x, right.y + cap, right.w, right.h - cap)
+        s, ox, oy, items, placer, _ = _fit_front(ctx, fregion, s_cap, "right", factory, 0.5, margins=margins)
+    else:
+        s = ctx.fixed or s_cap
+        items, placer, ox, oy = [], factory(), 0.0, 0.0
+    sc = ctx.new_scene(s, "columns")
+    sc.regions = {"front": (right.x, right.y, right.w, right.h), "left": (left.x, left.y, left.w, left.h)}
+    if ctx.do_front:
+        if two:
+            sc.items.append(Text(P + "caption_front", "正面図(横から)", max(right.x, ox + s * ctx.fbox[0]), right.y,
+                                 120, CAPTION_H, 9, CAPTION_COLOR, kind="caption"))
+        sc.items.extend(items)
+        sc.front_origin = (ox, oy)
+    if ctx.do_top:
+        tx0, tx1, th = ctx.tbox
+        y = left.y
+        if two:
+            sc.items.append(Text(P + "caption_top", "平面図(上から)", left.x, y, 120, CAPTION_H, 9, CAPTION_COLOR,
+                                 kind="caption"))
+            y += CAPTION_H
+        tox = left.x + (left.w - s * (tx1 - tx0)) / 2 - s * tx0
+        toy = y + s * th / 2
+        sc.top_origin = (tox, toy)
+        tp = TagPlacer(left.x, left.x1, T, B)
+        for t in placer.tags:
+            tp.tags.append(t)
+        n0 = len(sc.items)
+        _top(sc, ctx.layout, ctx.tops, s, tox, toy, tp, P)
+        boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
+        top_h = max([y + s * th] + [b[3] for b in boxes]) - left.y
+    if sl:
+        sy = left.y + top_h + 6 if ctx.do_top else B - hs
+        if ctx.do_top and B - sy < hs:          # 平面図のラベルの下に入るように、設定一覧を詰め直す
+            sl, ssize, hs = fit_settings(ctx.settings, left.w, max(B - sy, 20))
+        sy = max(sy, B - hs) if not ctx.do_top else sy
+        sc.items.append(Text(P + "settings", "\n".join(sl), left.x, sy, left.w, min(hs, B - sy), ssize, NOTE_COLOR,
+                             wrap=True, kind="settings"))
+    return sc
+
+
+def _columns_plan(ctx: _Ctx, right: Region, left: Region, margins=(0.0, 0.0, 0.0, 0.0)):
+    """右の列と左の列の大きさから、縮尺の見込みと設定一覧の大きさを決める。点数 = 縮尺(設定一覧を省けば減点)。"""
+    two = ctx.do_front and ctx.do_top
+    cap = CAPTION_H if two else 0.0
+    s = 1.0
+    if ctx.do_front:
+        ml, mr, mt, mb = margins       # ラベルのはみ出しの見込み(本当の値は _fit_front で合わせる)
+        s = min(s, max(right.w - ml - mr, 5) / max(ctx.fw, 1e-6), max(right.h - cap - mt - mb, 5) / max(ctx.fh, 1e-6))
+    sl, ssize, hs = ctx.settings, SETTINGS_SIZE, 0.0
+    truncated = False
+    if ctx.do_top:
+        s = min(s, left.w / max(ctx.tw, 1e-6))
+    if sl:
+        max_h = left.h - (cap + TOP_LABEL_H + 20 if ctx.do_top else 0)
+        if ctx.do_top:
+            max_h = min(max_h, left.h * 0.55)    # 平面図を優先(残りは「…ほか N 行」)
+        sl2, ssize, hs = fit_settings(sl, left.w, max(max_h, 20))
+        truncated = len(sl2) != len(sl) or sl2[-1] != sl[-1]
+        sl = sl2
+    if ctx.do_top:
+        avail = left.h - hs - cap - TOP_LABEL_H - 4
+        s = min(s, max(avail, 5) / max(ctx.th, 1e-6))
+    if ctx.fixed:
+        s = ctx.fixed
+    score = s * (0.9 if truncated else 1.0) - (0.02 if ssize < SETTINGS_SIZE else 0.0)
+    return score, (right, left, max(0.02, min(1.0, s * 1.05 if ctx.do_front else s)), sl, ssize, hs)
+
+
+def _front(scene: Scene, layout: StageLayout, dims, s, ox, oy, placer: TagPlacer, P: str) -> None:
+    it = scene.items
+    ww = layout.work_width
+    it.append(Box(P + "ワーク", ox - s * ww / 2, oy, s * ww, s * 5, WORK_COLOR))
+    for role in ("照明", "ケーブル", "レンズ", "カメラ"):
+        for k in layout.placed:
+            if k.role == role:
+                it.append(cropped_pic(f"{P}{k.label}_{k.role}", k.part, ox + s * k.cx, oy + s * k.cy,
+                                      s * k.part.w, s * k.part.h, k.rot))
+    for c in layout.cameras:
+        if c.ok:
+            it.append(Line(f"{P}{c.id}_光軸", ox + s * c.tip[0], oy + s * c.tip[1], ox + s * c.focus[0],
+                           oy + s * c.focus[1], AXIS_COLOR, dash=True))
+            text = camera_label_text(c)
+            lw, _ = text_box_size(text, 10)
+            lx, ly, al = camera_label_point(layout, c, s, lw)
+            above = ly < drawing_top(layout)          # 図全体の上に置くときは、重なれば上へずらす
+            tag = placer.place(ox + s * lx + {1: -lw / 2, 2: 0, 3: lw / 2}[al], oy + s * ly - 7, al, text,
+                               AXIS_COLOR, 10, f"{P}{c.id}_ラベル", dy=-1 if above else 1)
+            it.append(_tag_text(tag))
+    for l in layout.lights:
+        if not l.ok:
+            continue
+        it.append(Line(f"{P}{l.id}_照射線", ox + s * l.face[0], oy + s * l.face[1], ox + s * l.focus[0],
+                       oy + s * l.focus[1], RAY_COLOR, dash=True))
+        hx, hy = l.face[0] - l.focus[0], l.face[1] - l.focus[1]
+        if abs(hx) > abs(hy) + 0.001:
+            lbx, lby, al = ox + s * l.face[0] - 60, oy + s * (l.face[1] + l.placed.part.w / 2) + 2, 2
+        else:
+            left = l.face[0] < -1
+            half = s * l.placed.part.w / 2 if abs(l.angle % 180) < 1e-6 else 0.0   # 照明の横(図にかからないように)
+            lbx, lby, al = ox + s * l.face[0] + (-124 - half if left else 4 + half), oy + s * l.face[1] + 2, \
+                3 if left else 1
+        ax = lbx + 60 if al == 2 else lbx + 120 if al == 3 else lbx
+        tag = placer.place(ax, lby, al, light_label_text(l), LIGHT_LABEL_COLOR, 9, f"{P}{l.id}_ラベル")
+        it.append(_tag_text(tag))
+    for cid, d in dims.items():
+        for i, ln in enumerate(d.lines, 1):
+            x1, y1, x2, y2 = ox + s * ln.x1, oy + s * ln.y1, ox + s * ln.x2, oy + s * ln.y2
+            it.append(Line(f"{P}{cid}_寸法線{i}", x1, y1, x2, y2, DIM_COLOR, 0.75 if ln.kind == "dim" else 0.5,
+                           arrows=ln.kind == "dim"))
+            if ln.text_mode and ln.text:
+                L = math.hypot(x2 - x1, y2 - y1)
+                if L <= 0.001:
+                    continue
+                ux, uy = (x2 - x1) / L, (y2 - y1) / L
+                a = ang(ux, uy)
+                while a > 90:
+                    a -= 180
+                while a <= -90:
+                    a += 180
+                w, h = text_box_size(ln.text, 8)
+                if ln.text_mode == 1:
+                    cx, cy = (x1 + x2) / 2 + ln.nx * (h / 2 + 1.5), (y1 + y2) / 2 + ln.ny * (h / 2 + 1.5)
+                else:
+                    cx, cy = x2 + ux * (w / 2 + 3), y2 + uy * (w / 2 + 3)
+                it.append(Text(f"{P}{cid}_寸法値{i}", ln.text, cx - w / 2, cy - h / 2, w, h, 8, DIM_COLOR, align=2,
+                               rot=norm_deg(a), fill=(255, 255, 255), fill_transparency=0.2, kind="dim"))
+
+
+def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, P: str) -> None:
+    it = scene.items
+    hmax = 0.0
+    for t in tops:
+        w, h = max(0.5, s * t.w), max(0.5, s * t.h)
+        cx, cy = ox + s * t.x, oy + s * t.y
+        hmax = max(hmax, t.extent()[2])
+        if t.kind == "picture":
+            it.append(cropped_pic(P + "平面_" + t.name, t.part, cx, cy, s * t.w, s * t.h, t.rot))
+        else:
+            it.append(Box(P + "平面_" + t.name, cx - w / 2, cy - h / 2, w, h, t.color, ellipse=t.kind == "ellipse",
+                          transparency=0.35 if t.name == "ワーク" else 0.0))
+    for c in layout.cameras:
+        if c.ok:
+            tag = placer.place(ox + s * c.rear[0], oy + s * hmax + 2, 2, f"{c.id} {fmt_signed(c.tilt)}°", AXIS_COLOR, 10,
+                               f"{P}平面_{c.id}_ラベル", dy=1)
+            it.append(_tag_text(tag))
+
+
+def _tag_text(tag) -> Text:
+    return Text(tag.name, tag.text, tag.x, tag.y, tag.w, tag.h, tag.size, tag.color, tag.align)

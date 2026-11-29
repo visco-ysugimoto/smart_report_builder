@@ -34,6 +34,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _portrait = TextEditingController(
     text: AppSettings.instance.defaults.portraitPptx,
   );
+  late final TextEditingController _svgRoot = TextEditingController(
+    text: AppSettings.instance.defaults.svgRoot,
+  );
   String? _error;
 
   @override
@@ -42,6 +45,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _masterFolder.dispose();
     _landscape.dispose();
     _portrait.dispose();
+    _svgRoot.dispose();
     super.dispose();
   }
 
@@ -85,6 +89,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 controller: _portrait,
                 onBrowse: () => _browsePptx(_portrait),
                 onReset: () => _portrait.clear(),
+              ),
+              _PathField(
+                label: l10n.settingsSvgRoot,
+                hint: l10n.settingsSvgRootHint,
+                controller: _svgRoot,
+                onBrowse: () => _browseFolder(_svgRoot),
+                onReset: () => _svgRoot.clear(),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
@@ -142,6 +153,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final master = _masterFolder.text.trim();
     final landscape = _landscape.text.trim();
     final portrait = _portrait.text.trim();
+    final svgRoot = _svgRoot.text.trim();
     if (caseRoot.isNotEmpty && !Directory(caseRoot).existsSync()) {
       setState(() => _error = l10n.settingsPathMissing);
       return;
@@ -158,12 +170,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       setState(() => _error = l10n.settingsFileMissing);
       return;
     }
+    if (svgRoot.isNotEmpty && !Directory(svgRoot).existsSync()) {
+      setState(() => _error = l10n.settingsPathMissing);
+      return;
+    }
     await AppSettings.instance.save(
       ReportDefaults(
         caseRoot: caseRoot,
         masterFolder: master,
         landscapePptx: landscape,
         portraitPptx: portrait,
+        svgRoot: svgRoot,
       ),
     );
     if (!mounted) return;

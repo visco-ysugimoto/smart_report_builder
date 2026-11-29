@@ -15,6 +15,7 @@ from . import (
     export_pptx,
     fill_cover,
     fill_equipment,
+    fill_layout,
     pick_layout,
     pick_roles,
     pick_templates,
@@ -31,6 +32,9 @@ _HANDLERS: dict[str, Callable[[list[str]], int]] = {
     "save-pptx": export_pptx.run,
     "fill-cover": fill_cover.run,
     "fill-equipment": fill_equipment.run,
+    "layout-spec": fill_layout.run_spec,
+    "layout-preview": fill_layout.run_preview,
+    "fill-layout": fill_layout.run,
 }
 
 

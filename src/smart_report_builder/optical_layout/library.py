@@ -1,0 +1,454 @@
+"""部品図(SVG)の読み込みと型式の解決。
+
+図の置き場所(svg_cache)の形:  <root>/<分類>/<型式>_<図番>.svg
+  分類 = cam_svg13(カメラ) / cable_svg13(ケーブル) / svg13_raymac(照明) / svg13 / svg13_extra
+  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)
+図の中の目印(グループ id):
+  JOIN_MARK(マゼンタ, 結合) / TIP_MARK(シアン, レンズ先端) / LIGHT_MARK(緑, 発光面) / CABLE_MARK(オレンジ, ケーブル)
+  目印 = 長方形(位置) + 三角(向き)。位置 = 長方形の中心、向き = 長方形の中心 → 三角の中心。
+尺度: 図は 4/3 px/mm なので、px × 0.75 = pt = mm。
+
+計算は VBA 版(LayoutCore.ParsePart)と同じ規則で行う(結果を突き合わせるため、文字列の走査の仕方まで合わせている)。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PX2PT = 0.75
+MARK_IDS = {"JOIN_MARK": 1, "TIP_MARK": 2, "LIGHT_MARK": 3, "CABLE_MARK": 4}
+JOIN, TIP, LIGHT, CABLE = 1, 2, 3, 4
+SUBFOLDERS = ("cam_svg13", "cable_svg13", "svg13_raymac", "svg13", "svg13_extra", "")
+
+_NUM_RE = re.compile(r"-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+_TF_RE = re.compile(r"(\w+)\s*\(([^)]*)\)")
+_TAG_RE = re.compile(r"<[^>]*>")
+_WD_RE = re.compile(r"^\s*WD\s*[:：]?\s*([0-9]+\.?[0-9]*)\s*$")
+
+
+@dataclass(frozen=True)
+class Mark:
+    px: float  # pt(図の左上が原点)
+    py: float
+    dx: float  # 三角の向き(単位ベクトル)
+    dy: float
+
+
+@dataclass
+class Part:
+    key: str
+    path: Path
+    w: float                      # 図の幅(pt = mm)
+    h: float
+    marks: dict[int, Mark]
+    std_wd: float = 0.0           # 図の中の「WD 152.6」
+    r_pos: float = 0.0            # 基準の目印を通る光軸から、三角の左手側の外形まで
+    r_neg: float = 0.0            # 同じく右手側
+    u_min: float = 0.0            # 光軸方向の外形(基準の目印から、三角の向きを +)
+    u_max: float = 0.0
+    ax_mark: int = 0              # 基準の目印(TIP → JOIN → LIGHT)
+    dim_texts: list[float] = field(default_factory=list)
+    clean_svg: str = ""           # 目印・寸法・破線を消した SVG(スライドに貼る図)
+    content: tuple[float, float, float, float] | None = None  # 消した後に残る図の範囲 (x0, y0, x1, y1) pt
+
+    def content_box(self) -> tuple[float, float, float, float]:
+        return self.content or (0.0, 0.0, self.w, self.h)
+
+    def has(self, mark: int) -> bool:
+        return mark in self.marks
+
+
+# ---------------------------------------------------------------- SVG の読み取り
+
+def _val(text: str) -> float:
+    """VBA の Val と同じく、先頭の数値だけを読む(なければ 0)。"""
+    m = re.match(r"\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text or "")
+    return float(m.group(0)) if m else 0.0
+
+
+def _attr(tag: str, name: str) -> str:
+    key = f' {name}="'
+    i = tag.find(key)
+    if i < 0:
+        return ""
+    i += len(key)
+    j = tag.find('"', i)
+    return tag[i:j] if j > i else ""
+
+
+def _tag_name(tag: str) -> str:
+    pre = ""
+    t = tag
+    if t.startswith("/"):
+        pre, t = "/", t[1:]
+    k = 0
+    while k < len(t) and t[k] not in " \t\r\n/":
+        k += 1
+    return pre + t[:k]
+
+
+def _mul(a, b):
+    return (a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+            a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+            a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5])
+
+
+_IDENT = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _apply(m, x, y):
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def _nums(text: str) -> list[float]:
+    return [float(m.group(0)) for m in _NUM_RE.finditer(text or "")]
+
+
+def parse_transform(text: str):
+    m = _IDENT
+    for name, args in _TF_RE.findall(text or ""):
+        a = _nums(args)
+        if name == "scale" and a:
+            m = _mul(m, (a[0], 0, 0, a[1] if len(a) > 1 else a[0], 0, 0))
+        elif name == "translate" and a:
+            m = _mul(m, (1, 0, 0, 1, a[0], a[1] if len(a) > 1 else 0))
+        elif name == "matrix" and len(a) >= 6:
+            m = _mul(m, tuple(a[:6]))
+        elif name == "rotate" and a:
+            r = math.radians(a[0])
+            m = _mul(m, (math.cos(r), math.sin(r), -math.sin(r), math.cos(r), 0, 0))
+    return m
+
+
+def _points(d: str, m) -> list[tuple[float, float]]:
+    a = _nums(d)
+    return [_apply(m, a[2 * i], a[2 * i + 1]) for i in range(len(a) // 2)]
+
+
+def _bbox_diag(pts) -> float:
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return math.hypot(max(xs) - min(xs), max(ys) - min(ys))
+
+
+def _centroid(pts) -> tuple[float, float]:
+    n = len(pts)
+    if n > 3 and abs(pts[-1][0] - pts[0][0]) < 0.001 and abs(pts[-1][1] - pts[0][1]) < 0.001:
+        n -= 1
+    return sum(p[0] for p in pts[:n]) / n, sum(p[1] for p in pts[:n]) / n
+
+
+def seg_dist(px, py, x1, y1, x2, y2) -> float:
+    vx, vy = x2 - x1, y2 - y1
+    l2 = vx * vx + vy * vy
+    if l2 == 0:
+        return math.hypot(px - x1, py - y1)
+    t = max(0.0, min(1.0, ((px - x1) * vx + (py - y1) * vy) / l2))
+    return math.hypot(px - x1 - t * vx, py - y1 - t * vy)
+
+
+def _dim_num(text: str) -> float:
+    t = text.replace("φ", "").replace("Φ", "").replace("ø", "").strip()
+    if t and t[0].isdigit() and all(ch.isdigit() or ch == "." for ch in t):
+        return _val(t)
+    return 0.0
+
+
+def parse_part(path: str | Path, key: str = "") -> Part:
+    """SVG を読み、大きさ・目印・外形・寸法文字と、目印を消した SVG を返す。"""
+    p = Path(path)
+    s = p.read_text(encoding="utf-8-sig")
+    w = h = 0.0
+    marks: dict[int, Mark] = {}
+    std_wd = 0.0
+    dims: list[float] = []
+    remove: list[tuple[int, int]] = []
+    dim_vertices: list[tuple[float, float]] = []
+    ext_lines: list[tuple[int, int, float, float, float, float]] = []
+    body: list[tuple[float, float]] = []
+    open_paths: list[tuple[int, int, list]] = []
+    stack = [_IDENT]
+    in_mark = 0
+    mark_id = 0
+    mark_start = 0
+    mark_shapes: list[tuple[float, tuple[float, float]]] = []
+    defs_depth = 0
+    pos = 0
+    while True:
+        i = s.find("<", pos)
+        if i < 0:
+            break
+        j = s.find(">", i)
+        if j < 0:
+            break
+        tag = s[i + 1:j]
+        pos = j + 1
+        name = _tag_name(tag)
+        depth = len(stack) - 1
+        if name == "svg":
+            w = _val(_attr(tag, "width")) * PX2PT
+            h = _val(_attr(tag, "height")) * PX2PT
+        elif name == "g":
+            if not tag.endswith("/") and depth < 63:
+                stack.append(_mul(stack[-1], parse_transform(_attr(tag, "transform"))))
+                gid = _attr(tag, "id")
+                if in_mark == 0 and gid.endswith("_MARK") and gid in MARK_IDS:
+                    in_mark = len(stack) - 1
+                    mark_id = MARK_IDS[gid]
+                    mark_start = i
+                    mark_shapes = []
+        elif name == "/g":
+            if in_mark > 0 and depth == in_mark:
+                mk = _finish_mark(mark_shapes)
+                if mk is not None:
+                    marks[mark_id] = mk
+                remove.append((mark_start, j))
+                in_mark = 0
+            if len(stack) > 1:
+                stack.pop()
+        elif name in ("defs", "clipPath", "linearGradient", "radialGradient", "pattern", "mask", "symbol"):
+            if not tag.endswith("/"):
+                defs_depth += 1
+        elif name in ("/defs", "/clipPath", "/linearGradient", "/radialGradient", "/pattern", "/mask", "/symbol"):
+            if defs_depth > 0:
+                defs_depth -= 1
+        elif name == "text":
+            k = s.find("</text>", j)
+            if k >= 0:
+                txt = _TAG_RE.sub("", s[j + 1:k])
+                if std_wd <= 0:
+                    m = _WD_RE.match(txt)
+                    if m:
+                        std_wd = float(m.group(1))
+                v = _dim_num(txt)
+                if v > 0:
+                    dims.append(v)
+                remove.append((i, k + 6))
+                pos = k + 7
+        elif name == "path":
+            m2 = _mul(stack[-1], parse_transform(_attr(tag, "transform")))
+            d = _attr(tag, "d")
+            pts = _points(d, m2)
+            if pts:
+                if in_mark > 0:
+                    if len(mark_shapes) < 16:
+                        mark_shapes.append((_bbox_diag(pts), _centroid(pts)))
+                elif defs_depth == 0:
+                    zc = d.count("Z") + d.count("z")
+                    if "stroke-dasharray" in tag:
+                        remove.append((i, j))
+                    elif zc == 3 and len(pts) == 10:
+                        remove.append((i, j))          # 寸法の矢印(三角 3 つ)
+                        dim_vertices.extend(pts)
+                    elif _attr(tag, "fill") == "none":
+                        open_paths.append((i, j, pts))
+                        if len(pts) == 2 and (abs(pts[0][0] - pts[1][0]) < 0.01 or abs(pts[0][1] - pts[1][1]) < 0.01):
+                            ext_lines.append((i, j, pts[0][0], pts[0][1], pts[1][0], pts[1][1]))
+                    else:
+                        body.extend(pts)
+        elif name == "rect":
+            if in_mark == 0 and defs_depth == 0:
+                m2 = _mul(stack[-1], parse_transform(_attr(tag, "transform")))
+                rx, ry = _val(_attr(tag, "x")), _val(_attr(tag, "y"))
+                rw, rh = _val(_attr(tag, "width")), _val(_attr(tag, "height"))
+                for q in range(4):
+                    body.append(_apply(m2, rx + (rw if q % 2 == 1 else 0), ry + (rh if q >= 2 else 0)))
+    # 寸法の引き出し線(矢印の頂点を通る縦横の線)も消す
+    for (a, b, x1, y1, x2, y2) in ext_lines:
+        if any(seg_dist(vx, vy, x1, y1, x2, y2) < 0.5 for vx, vy in dim_vertices):
+            remove.append((a, b))
+    part = Part(key=key or p.stem, path=p, w=w, h=h, marks=marks, std_wd=std_wd, dim_texts=dims)
+    removed = set(remove)
+    shown = list(body) + [q for (a, b, pts) in open_paths if (a, b) not in removed for q in pts]
+    if shown:
+        xs, ys = [q[0] * PX2PT for q in shown], [q[1] * PX2PT for q in shown]
+        pad = 1.0
+        part.content = (max(0.0, min(xs) - pad), max(0.0, min(ys) - pad), min(w, max(xs) + pad), min(h, max(ys) + pad))
+    ax = TIP if TIP in marks else JOIN if JOIN in marks else LIGHT if LIGHT in marks else 0
+    if ax:
+        mk = marks[ax]
+        ox, oy, adx, ady = mk.px / PX2PT, mk.py / PX2PT, mk.dx, mk.dy
+        r_pos = r_neg = 0.0
+        u_min, u_max = 1e30, -1e30
+        for bx, by in body:
+            dd = adx * (by - oy) - ady * (bx - ox)
+            r_pos = max(r_pos, dd)
+            r_neg = max(r_neg, -dd)
+            uu = adx * (bx - ox) + ady * (by - oy)
+            u_min = min(u_min, uu)
+            u_max = max(u_max, uu)
+        if not body:
+            u_min = u_max = 0.0
+        part.r_pos, part.r_neg = r_pos * PX2PT, r_neg * PX2PT
+        part.u_min, part.u_max = u_min * PX2PT, u_max * PX2PT
+        part.ax_mark = ax
+    part.clean_svg = _remove_ranges(s, remove)
+    return part
+
+
+def _finish_mark(shapes) -> Mark | None:
+    if len(shapes) < 2:
+        return None
+    # VBA と同じく、同じ大きさなら先に出てきた方
+    ib = _first_extreme(shapes, max)
+    iw = _first_extreme(shapes, min)
+    if ib == iw:
+        return None
+    (bx, by), (wx, wy) = shapes[ib][1], shapes[iw][1]
+    length = math.hypot(wx - bx, wy - by)
+    if length == 0:
+        return None
+    return Mark(bx * PX2PT, by * PX2PT, (wx - bx) / length, (wy - by) / length)
+
+
+def _first_extreme(shapes, fn) -> int:
+    best = 0
+    for k in range(1, len(shapes)):
+        if fn is max and shapes[k][0] > shapes[best][0]:
+            best = k
+        if fn is min and shapes[k][0] < shapes[best][0]:
+            best = k
+    return best
+
+
+def _remove_ranges(s: str, ranges: list[tuple[int, int]]) -> str:
+    out = []
+    pos = 0
+    for a, b in sorted(ranges):
+        if a >= pos:
+            out.append(s[pos:a])
+            pos = b + 1
+        elif b + 1 > pos:
+            pos = b + 1
+    out.append(s[pos:])
+    return "".join(out)
+
+
+def cropped_svg(part: Part, box: tuple[float, float, float, float] | None = None) -> str:
+    """図の範囲 box(pt)だけを見せる SVG(viewBox で切り抜く。中身は変えない)。"""
+    x0, y0, x1, y1 = box or part.content_box()
+    svg = part.clean_svg
+    m = re.search(r"<svg\b[^>]*>", svg)
+    if not m:
+        return svg
+    tag = m.group(0)
+    tag = re.sub(r'\s(width|height|viewBox)="[^"]*"', "", tag)
+    vb = f"{x0 / PX2PT:.4f} {y0 / PX2PT:.4f} {(x1 - x0) / PX2PT:.4f} {(y1 - y0) / PX2PT:.4f}"
+    tag = tag[:-1].rstrip("/") + f' width="{(x1 - x0) / PX2PT:.4f}" height="{(y1 - y0) / PX2PT:.4f}" viewBox="{vb}"' + (
+        "/>" if tag.endswith("/>") else ">")
+    return svg[:m.start()] + tag + svg[m.end():]
+
+
+# ---------------------------------------------------------------- 型式の解決
+
+def _narrow_upper(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "")
+    return t.replace(" ", "").replace("\u3000", "").upper()
+
+
+def _lev(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j - 1] + (ca != cb), prev[j] + 1, cur[j - 1] + 1))
+        prev = cur
+    return prev[-1]
+
+
+@dataclass
+class Resolved:
+    model: str           # 図形の名前(見つからなければ "")
+    note: str = ""       # 画面に出す説明(空 = そのまま見つかった)
+    warning: bool = False
+
+
+class PartLibrary:
+    """svg_cache を読む。図は一度だけ読んでとっておく。"""
+
+    def __init__(self, root: str | Path):
+        self.root = Path(root)
+        if not self.root.is_dir():
+            raise FileNotFoundError(f"部品図のフォルダが見つかりません: {self.root}")
+        self._parts: dict[tuple[str, int], Part | None] = {}
+        self._index: dict[str, list[str]] | None = None
+
+    def find_svg(self, model: str, fig: int) -> Path | None:
+        for sub in SUBFOLDERS:
+            p = (self.root / sub if sub else self.root) / f"{model}_{fig}.svg"
+            if p.is_file():
+                return p
+        return None
+
+    def part(self, model: str, fig: int = 1) -> Part | None:
+        key = (model, int(fig))
+        if key not in self._parts:
+            p = self.find_svg(model, int(fig)) if model else None
+            self._parts[key] = parse_part(p, f"{model}|{fig}") if p else None
+        return self._parts[key]
+
+    # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
+    def models(self) -> dict[str, list[str]]:
+        if self._index is None:
+            cams = self._names("cam_svg13")
+            cables = self._names("cable_svg13")
+            lights = set(self._names("svg13_raymac"))
+            lenses: set[str] = set()
+            for sub in ("svg13", "svg13_extra"):
+                folder = self.root / sub
+                if not folder.is_dir():
+                    continue
+                for f in folder.glob("*_1.svg"):
+                    name = f.name[:-6]
+                    text = f.read_text(encoding="utf-8-sig", errors="replace")
+                    if "LIGHT_MARK" in text:
+                        lights.add(name)
+                    elif "JOIN_MARK" in text and name not in cams:
+                        lenses.add(name)
+            self._index = {"camera": sorted(cams), "lens": sorted(lenses), "cable": sorted(cables), "light": sorted(lights)}
+        return self._index
+
+    def _names(self, sub: str) -> list[str]:
+        folder = self.root / sub
+        return sorted(f.name[:-6] for f in folder.glob("*_1.svg")) if folder.is_dir() else []
+
+    def resolve(self, model: str, category: str) -> Resolved:
+        """表の型式を図形の名前に合わせる。
+        完全一致 → 空白・全角・大小文字の違いを無視 → 後継品(IPQC-xxDWHV → IPQC-xxWHV、情報のみ)
+        → 1 文字違いがちょうど 1 つ(代用、要確認)。"""
+        if not model:
+            return Resolved("", "型式がありません", True)
+        names = self.models().get(category, [])
+        if model in names:
+            return Resolved(model)
+        n = _narrow_upper(model)
+        for cand in names:
+            if _narrow_upper(cand) == n:
+                return Resolved(cand, f"表記ゆれ: {model} → {cand}")
+        for src, dst in ALIASES:
+            if re.fullmatch(src, n):
+                want = re.sub(src, dst, n)
+                for cand in names:
+                    if _narrow_upper(cand) == want:
+                        return Resolved(cand, f"(情報) {model} は {cand} の後継品・同じ図面")
+        near = [cand for cand in names if _lev(n, _narrow_upper(cand)) == 1]
+        if len(near) == 1:
+            return Resolved(near[0], f"図形なし: {model} → 1文字違いの {near[0]} で代用(要確認)", True)
+        extra = f" (近い候補が {len(near)} 件あり特定できず)" if len(near) > 1 else ""
+        return Resolved("", f"図形なし: {model}{extra}", True)
+
+    def cable_for(self, camera_model: str) -> str:
+        """カメラケーブルの図はコネクタの種類ごと。カメラ型式の末尾で選ぶ(-SE → VT Digital E SE)。"""
+        tail = camera_model.upper()[-3:]
+        want = "VT Digital E SE" if tail == "-SE" else "VT Digital E SN" if tail == "-SN" else "VT Digital通常"
+        return want if want in self.models()["cable"] else ""
+
+
+# 後継品など「同じ図面」の読み替え(正規表現, 置き換え)。必要に応じて足す。
+ALIASES: list[tuple[str, str]] = [
+    (r"(IPQC-.*)DWHV(.*)", r"\1WHV\2"),
+]

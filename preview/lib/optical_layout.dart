@@ -1,0 +1,554 @@
+import 'dart:convert';
+
+/// 配置パターン。コアの PATTERNS と同じ並び。
+const opticalLayoutPatterns = ['並列', '対向(上下)', '対向(左右)', '直角', 'V字'];
+
+const opticalLayoutFileName = 'optical_layout.json';
+
+const opticalBaseWork = 'ワーク';
+
+/// 機器リストから作るカメラレイアウトの入力。空欄は null（自動）。
+class OpticalSpec {
+  OpticalSpec({
+    this.schemaVersion = 1,
+    this.workWidthMm = 60,
+    this.scale,
+    this.showSettings = true,
+    this.svgRoot,
+    List<OpticalStage>? stages,
+    List<OpticalCamera>? cameras,
+    List<OpticalLight>? lights,
+  }) : stages = stages ?? [],
+       cameras = cameras ?? [],
+       lights = lights ?? [];
+
+  int schemaVersion;
+  double workWidthMm;
+  double? scale;
+  bool showSettings;
+  String? svgRoot;
+  final List<OpticalStage> stages;
+  final List<OpticalCamera> cameras;
+  final List<OpticalLight> lights;
+
+  List<OpticalCamera> camerasOf(String stage) {
+    return cameras.where((camera) => camera.stage == stage).toList();
+  }
+
+  List<OpticalLight> lightsOf(String stage) {
+    return lights.where((light) => light.stage == stage).toList();
+  }
+
+  OpticalStage? stageNamed(String name) {
+    for (final stage in stages) {
+      if (stage.name == name) return stage;
+    }
+    return null;
+  }
+
+  factory OpticalSpec.fromJson(Map<String, dynamic> json) {
+    return OpticalSpec(
+      schemaVersion: _asInt(json['schema_version']) ?? 1,
+      workWidthMm: _asDouble(json['work_width_mm']) ?? 60,
+      scale: _asDouble(json['scale']),
+      showSettings: json['show_settings'] != false,
+      svgRoot: _asString(json['svg_root']),
+      stages: _asMapList(json['stages']).map(OpticalStage.fromJson).toList(),
+      cameras: _asMapList(json['cameras']).map(OpticalCamera.fromJson).toList(),
+      lights: _asMapList(json['lights']).map(OpticalLight.fromJson).toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'schema_version': schemaVersion,
+      'work_width_mm': workWidthMm,
+      'scale': scale,
+      'show_settings': showSettings,
+      'svg_root': svgRoot,
+      'stages': stages.map((stage) => stage.toJson()).toList(),
+      'cameras': cameras.map((camera) => camera.toJson()).toList(),
+      'lights': lights.map((light) => light.toJson()).toList(),
+    };
+  }
+
+  String toJsonText() {
+    return '${const JsonEncoder.withIndent('  ').convert(toJson())}\n';
+  }
+}
+
+class OpticalStage {
+  OpticalStage({
+    required this.name,
+    this.pattern = '並列',
+    List<double>? params,
+    List<String>? views,
+    this.workWidthMm,
+    this.slideName,
+    this.areaPt,
+  }) : params = params ?? [],
+       views = views ?? ['front'];
+
+  String name;
+  String pattern;
+  List<double> params;
+  List<String> views;
+  double? workWidthMm;
+  String? slideName;
+  List<double>? areaPt;
+
+  bool get showsFront => views.contains('front');
+  bool get showsTop => views.contains('top');
+
+  factory OpticalStage.fromJson(Map<String, dynamic> json) {
+    final area = json['area_pt'];
+    return OpticalStage(
+      name: _asString(json['name']) ?? '',
+      pattern: _asString(json['pattern']) ?? '並列',
+      params: _asDoubleList(json['params']),
+      views: _asStringList(json['views']).isEmpty
+          ? ['front']
+          : _asStringList(json['views']),
+      workWidthMm: _asDouble(json['work_width_mm']),
+      slideName: _asString(json['slide_name']),
+      areaPt: area == null ? null : _asDoubleList(area),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      'pattern': pattern,
+      'params': params,
+      'views': views,
+      'work_width_mm': workWidthMm,
+      'slide_name': slideName,
+      'area_pt': areaPt,
+    };
+  }
+
+  void setView(String view, bool enabled) {
+    final next = [...views];
+    if (enabled) {
+      if (!next.contains(view)) {
+        if (view == 'front') {
+          next.insert(0, view);
+        } else {
+          next.add(view);
+        }
+      }
+    } else {
+      next.remove(view);
+      if (next.isEmpty) next.add('front');
+    }
+    views = next;
+  }
+}
+
+class OpticalCamera {
+  OpticalCamera({
+    required this.id,
+    required this.stage,
+    required this.cameraModel,
+    required this.lensModel,
+    this.cameraFig = 1,
+    this.cableModel,
+    this.tableCableModel,
+    this.wdMm,
+    this.wdCatalogMm,
+    this.tiltDeg,
+    this.offsetXMm,
+    List<String>? flags,
+  }) : flags = flags ?? [];
+
+  String id;
+  String stage;
+  String cameraModel;
+  String lensModel;
+  int cameraFig;
+  String? cableModel;
+  String? tableCableModel;
+  double? wdMm;
+  double? wdCatalogMm;
+  double? tiltDeg;
+  double? offsetXMm;
+  List<String> flags;
+
+  factory OpticalCamera.fromJson(Map<String, dynamic> json) {
+    return OpticalCamera(
+      id: _asString(json['id']) ?? '',
+      stage: _asString(json['stage']) ?? '',
+      cameraModel: _asString(json['camera_model']) ?? '',
+      lensModel: _asString(json['lens_model']) ?? '',
+      cameraFig: _asInt(json['camera_fig']) ?? 1,
+      cableModel: json['cable_model'] == null
+          ? null
+          : json['cable_model'].toString(),
+      tableCableModel: _asString(json['table_cable_model']),
+      wdMm: _asDouble(json['wd_mm']),
+      wdCatalogMm: _asDouble(json['wd_catalog_mm']),
+      tiltDeg: _asDouble(json['tilt_deg']),
+      offsetXMm: _asDouble(json['offset_x_mm']),
+      flags: _asStringList(json['flags']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'stage': stage,
+      'camera_model': cameraModel,
+      'lens_model': lensModel,
+      'camera_fig': cameraFig,
+      'cable_model': cableModel,
+      'table_cable_model': tableCableModel,
+      'wd_mm': wdMm,
+      'wd_catalog_mm': wdCatalogMm,
+      'tilt_deg': tiltDeg,
+      'offset_x_mm': offsetXMm,
+      'flags': flags,
+    };
+  }
+}
+
+class OpticalLight {
+  OpticalLight({
+    required this.id,
+    required this.stage,
+    required this.model,
+    this.base = opticalBaseWork,
+    this.fig = 1,
+    this.kind = 'other',
+    this.distanceMm,
+    this.angleDeg,
+    this.tableModel,
+    this.name = '',
+    List<String>? flags,
+  }) : flags = flags ?? [];
+
+  String id;
+  String stage;
+  String model;
+  String base;
+  int fig;
+  String kind;
+  double? distanceMm;
+  double? angleDeg;
+  String? tableModel;
+  String name;
+  List<String> flags;
+
+  factory OpticalLight.fromJson(Map<String, dynamic> json) {
+    return OpticalLight(
+      id: _asString(json['id']) ?? '',
+      stage: _asString(json['stage']) ?? '',
+      model: _asString(json['model']) ?? '',
+      base: _asString(json['base']) ?? opticalBaseWork,
+      fig: _asInt(json['fig']) ?? 1,
+      kind: _asString(json['kind']) ?? 'other',
+      distanceMm: _asDouble(json['distance_mm']),
+      angleDeg: _asDouble(json['angle_deg']),
+      tableModel: _asString(json['table_model']),
+      name: _asString(json['name']) ?? '',
+      flags: _asStringList(json['flags']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'stage': stage,
+      'model': model,
+      'base': base,
+      'fig': fig,
+      'kind': kind,
+      'distance_mm': distanceMm,
+      'angle_deg': angleDeg,
+      'table_model': tableModel,
+      'name': name,
+      'flags': flags,
+    };
+  }
+}
+
+class ResolvedCamera {
+  const ResolvedCamera({
+    this.tiltDeg,
+    this.wdMm,
+    this.wdSource = '',
+    this.offsetXMm,
+  });
+
+  final double? tiltDeg;
+  final double? wdMm;
+  final String wdSource;
+  final double? offsetXMm;
+}
+
+class ResolvedLight {
+  const ResolvedLight({this.distanceMm, this.angleDeg});
+
+  final double? distanceMm;
+  final double? angleDeg;
+}
+
+class StagePreview {
+  const StagePreview({
+    required this.notes,
+    required this.cameras,
+    required this.lights,
+    this.pngPath,
+    this.scale,
+  });
+
+  final String? pngPath;
+  final List<String> notes;
+  final Map<String, ResolvedCamera> cameras;
+  final Map<String, ResolvedLight> lights;
+  final double? scale;
+
+  factory StagePreview.fromJson(Map<String, dynamic> json, {String? pngPath}) {
+    final cameras = <String, ResolvedCamera>{};
+    for (final item in _asMapList(json['cameras'])) {
+      final id = _asString(item['id']);
+      if (id == null) continue;
+      cameras[id] = ResolvedCamera(
+        tiltDeg: _asDouble(item['tilt_deg']),
+        wdMm: _asDouble(item['wd_mm']),
+        wdSource: _asString(item['wd_source']) ?? '',
+        offsetXMm: _asDouble(item['offset_x_mm']),
+      );
+    }
+    final lights = <String, ResolvedLight>{};
+    for (final item in _asMapList(json['lights'])) {
+      final id = _asString(item['id']);
+      if (id == null) continue;
+      lights[id] = ResolvedLight(
+        distanceMm: _asDouble(item['distance_mm']),
+        angleDeg: _asDouble(item['angle_deg']),
+      );
+    }
+    return StagePreview(
+      pngPath: pngPath ?? _asString(json['png']),
+      notes: _asStringList(json['notes']),
+      cameras: cameras,
+      lights: lights,
+      scale: _asDouble(json['scale_pt_per_mm']),
+    );
+  }
+}
+
+class FilledLayoutSlide {
+  const FilledLayoutSlide({
+    required this.stage,
+    required this.slide,
+    required this.index,
+    required this.created,
+    required this.notes,
+    this.scale,
+  });
+
+  final String stage;
+  final String slide;
+  final int index;
+  final double? scale;
+  final bool created;
+  final List<String> notes;
+
+  factory FilledLayoutSlide.fromJson(Map<String, dynamic> json) {
+    return FilledLayoutSlide(
+      stage: _asString(json['stage']) ?? '',
+      slide: _asString(json['slide']) ?? '',
+      index: _asInt(json['index']) ?? 0,
+      scale: _asDouble(json['scale']),
+      created: json['created'] == true,
+      notes: _asStringList(json['notes']),
+    );
+  }
+}
+
+class OpticalCommandResult {
+  const OpticalCommandResult(this.exitCode, this.stdout, this.stderr);
+
+  final int exitCode;
+  final String stdout;
+  final String stderr;
+}
+
+typedef OpticalRunner = Future<OpticalCommandResult> Function(List<String> args);
+
+class OpticalLayoutException implements Exception {
+  OpticalLayoutException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 全角数字を半角にして、空欄は null にする。
+double? parseOptionalNumber(String raw) {
+  final text = normalizeNumberText(raw);
+  if (text.isEmpty) return null;
+  return double.tryParse(text);
+}
+
+String normalizeNumberText(String raw) {
+  const full = '０１２３４５６７８９．－＋';
+  const half = '0123456789.-+';
+  final buffer = StringBuffer();
+  for (final rune in raw.trim().runes) {
+    final ch = String.fromCharCode(rune);
+    if (ch == ' ' || ch == '　' || ch == ',') continue;
+    final index = full.indexOf(ch);
+    buffer.write(index >= 0 ? half[index] : ch);
+  }
+  return buffer.toString();
+}
+
+String formatOptionalNumber(double? value) {
+  if (value == null) return '';
+  var text = value.toStringAsFixed(4);
+  text = text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  if (text == '-0') return '0';
+  return text;
+}
+
+/// パターンが空欄のカメラに使う既定角度。コアの apply_pattern と同じ。
+List<double> defaultAngles(String pattern, int count) {
+  if (count <= 0) return const [];
+  late final List<double> base;
+  switch (pattern) {
+    case '対向(上下)':
+      base = [0, 180];
+    case '対向(左右)':
+      base = [-90, 90];
+    case '直角':
+      base = [0, 90];
+    case 'V字':
+      if (count <= 2) {
+        base = [0, 30];
+      } else {
+        return [
+          for (var index = 1; index <= count; index++)
+            (index - (count + 1) / 2) * 30,
+        ];
+      }
+    default:
+      base = List<double>.filled(count, 0);
+  }
+  return [
+    for (var index = 0; index < count; index++)
+      index < base.length ? base[index] : base.last,
+  ];
+}
+
+/// 全部空欄なら自動（空リスト）。一部だけ入っていれば、空欄は既定角度で埋める。
+List<double> encodeStageAngles(List<String> fields, List<double> defaults) {
+  final parsed = [for (final field in fields) parseOptionalNumber(field)];
+  if (parsed.every((value) => value == null)) return [];
+  if (defaults.isEmpty) {
+    return [for (final value in parsed) if (value != null) value];
+  }
+  return [
+    for (var index = 0; index < parsed.length; index++)
+      parsed[index] ??
+          (index < defaults.length ? defaults[index] : defaults.last),
+  ];
+}
+
+List<double> encodeSpacing(String text) {
+  final value = parseOptionalNumber(text);
+  if (value == null) return [];
+  return [value];
+}
+
+/// そのステージの入力欄を自動（null）に戻す。
+void resetStageInputs(OpticalSpec spec, String stageName) {
+  final stage = spec.stageNamed(stageName);
+  if (stage == null) return;
+  stage.pattern = '並列';
+  stage.params = [];
+  stage.views = ['front'];
+  stage.workWidthMm = null;
+  for (final camera in spec.camerasOf(stageName)) {
+    camera.tiltDeg = null;
+    camera.wdMm = null;
+    camera.offsetXMm = null;
+  }
+  for (final light in spec.lightsOf(stageName)) {
+    light.distanceMm = null;
+    light.angleDeg = null;
+  }
+}
+
+bool isInterferenceNote(String note) => note.contains('干渉の可能性');
+
+Map<String, dynamic> decodeCommandJson(String stdout) {
+  final text = stdout.trim();
+  if (text.isEmpty) {
+    throw const FormatException('empty');
+  }
+  final decoded = jsonDecode(text);
+  if (decoded is! Map) {
+    throw const FormatException('not-object');
+  }
+  return Map<String, dynamic>.from(decoded);
+}
+
+List<FilledLayoutSlide> decodeFilledSlides(String stdout) {
+  final json = decodeCommandJson(stdout);
+  return _asMapList(json['filled']).map(FilledLayoutSlide.fromJson).toList();
+}
+
+List<String> commandNotes(String stderr) {
+  return [
+    for (final line in stderr.split(RegExp(r'\r?\n')))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+}
+
+int? _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+double? _asDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
+String? _asString(Object? value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  if (text.isEmpty) return null;
+  return text;
+}
+
+List<String> _asStringList(Object? value) {
+  if (value is! List) return [];
+  return [
+    for (final item in value)
+      if (item != null && item.toString().trim().isNotEmpty)
+        item.toString().trim(),
+  ];
+}
+
+List<double> _asDoubleList(Object? value) {
+  if (value is! List) return [];
+  return [
+    for (final item in value)
+      if (_asDouble(item) != null) _asDouble(item)!,
+  ];
+}
+
+List<Map<String, dynamic>> _asMapList(Object? value) {
+  if (value is! List) return [];
+  return [
+    for (final item in value)
+      if (item is Map) Map<String, dynamic>.from(item),
+  ];
+}

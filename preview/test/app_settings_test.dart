@@ -104,6 +104,19 @@ void main() {
     expect(reloaded.defaults.templateFor('landscape'), r'C:\landscape.pptx');
     expect(reloaded.defaults.templateFor('portrait'), isNull);
     expect(reloaded.defaults.masterFolderOrNull, isNull);
+    expect(reloaded.defaults.svgRoot, isEmpty);
     expect(file.readAsStringSync(), isNot(contains('portraitPptx')));
+    expect(file.readAsStringSync(), isNot(contains('svgRoot')));
+  });
+
+  test('remembers the part drawing folder', () async {
+    final directory = await Directory.systemTemp.createTemp('settings_svg_');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}\\settings.json');
+    final settings = AppSettings(file: file);
+    await settings.save(const ReportDefaults(svgRoot: r'C:\svg_cache'));
+    final reloaded = AppSettings(file: file);
+    await reloaded.load();
+    expect(reloaded.defaults.svgRootOrNull, r'C:\svg_cache');
   });
 }

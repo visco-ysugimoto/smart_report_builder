@@ -20,6 +20,9 @@ const _sessionDirectCommands = {
   'export-pptx',
   'fill-cover',
   'fill-equipment',
+  'layout-spec',
+  'layout-preview',
+  'fill-layout',
 };
 
 class ReportSession {

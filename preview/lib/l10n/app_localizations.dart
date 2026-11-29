@@ -155,20 +155,38 @@ abstract class AppLocalizations {
   /// No description provided for @stepStart.
   ///
   /// In ja, this message translates to:
-  /// **'開始・ソース登録'**
+  /// **'案件'**
   String get stepStart;
+
+  /// No description provided for @stepDocuments.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙・機器'**
+  String get stepDocuments;
+
+  /// No description provided for @stepCamera.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラ'**
+  String get stepCamera;
 
   /// No description provided for @stepMaster.
   ///
   /// In ja, this message translates to:
-  /// **'1枚目を型として編集'**
+  /// **'撮像'**
   String get stepMaster;
 
   /// No description provided for @stepExpand.
   ///
   /// In ja, this message translates to:
-  /// **'展開して個別調整'**
+  /// **'展開'**
   String get stepExpand;
+
+  /// No description provided for @stepNext.
+  ///
+  /// In ja, this message translates to:
+  /// **'次へ'**
+  String get stepNext;
 
   /// No description provided for @startHeadline.
   ///
@@ -2129,8 +2147,32 @@ abstract class AppLocalizations {
   /// No description provided for @evalPreparedHint.
   ///
   /// In ja, this message translates to:
-  /// **'次のボタンで表紙・機器リスト・カメラ視野を記入し、レイアウト編集へ進みます。'**
+  /// **'次へで表紙と機器リストを書きます。'**
   String get evalPreparedHint;
+
+  /// No description provided for @documentsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙と機器リスト'**
+  String get documentsTitle;
+
+  /// No description provided for @documentsBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙と評価結果を確認して書き、続けて機器リストとカメラ視野を評価レポートに記入します。'**
+  String get documentsBody;
+
+  /// No description provided for @documentsMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に案件のフォルダを作ってください。'**
+  String get documentsMissing;
+
+  /// No description provided for @cameraMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に表紙と機器リストを書いてください。'**
+  String get cameraMissing;
 
   /// No description provided for @coverTitle.
   ///
@@ -2378,11 +2420,281 @@ abstract class AppLocalizations {
   /// **'指定したテンプレートが見つかりません'**
   String get settingsFileMissing;
 
+  /// No description provided for @settingsSvgRoot.
+  ///
+  /// In ja, this message translates to:
+  /// **'部品図フォルダ（svg_cache）'**
+  String get settingsSvgRoot;
+
+  /// No description provided for @settingsSvgRootHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラレイアウトが読む部品図です。空欄のときは、初めて使うときにフォルダを選びます。'**
+  String get settingsSvgRootHint;
+
   /// No description provided for @pptxFileFilter.
   ///
   /// In ja, this message translates to:
   /// **'PowerPoint (*.pptx)|*.pptx'**
   String get pptxFileFilter;
+
+  /// No description provided for @layoutButton.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラレイアウト'**
+  String get layoutButton;
+
+  /// No description provided for @layoutTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラレイアウト'**
+  String get layoutTitle;
+
+  /// No description provided for @layoutStages.
+  ///
+  /// In ja, this message translates to:
+  /// **'ステージ'**
+  String get layoutStages;
+
+  /// No description provided for @layoutPattern.
+  ///
+  /// In ja, this message translates to:
+  /// **'配置パターン'**
+  String get layoutPattern;
+
+  /// No description provided for @layoutSpacing.
+  ///
+  /// In ja, this message translates to:
+  /// **'間隔 mm'**
+  String get layoutSpacing;
+
+  /// No description provided for @layoutSpacingHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄は自動（最大幅+20）'**
+  String get layoutSpacingHint;
+
+  /// No description provided for @layoutAngles.
+  ///
+  /// In ja, this message translates to:
+  /// **'角度（空欄は既定）'**
+  String get layoutAngles;
+
+  /// No description provided for @layoutViewFront.
+  ///
+  /// In ja, this message translates to:
+  /// **'正面図（側面図）'**
+  String get layoutViewFront;
+
+  /// No description provided for @layoutViewTop.
+  ///
+  /// In ja, this message translates to:
+  /// **'平面図（上から）'**
+  String get layoutViewTop;
+
+  /// No description provided for @layoutWorkWidth.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーク幅 mm'**
+  String get layoutWorkWidth;
+
+  /// No description provided for @layoutCameras.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラ'**
+  String get layoutCameras;
+
+  /// No description provided for @layoutLights.
+  ///
+  /// In ja, this message translates to:
+  /// **'照明'**
+  String get layoutLights;
+
+  /// No description provided for @layoutId.
+  ///
+  /// In ja, this message translates to:
+  /// **'ID'**
+  String get layoutId;
+
+  /// No description provided for @layoutCameraModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラ型式'**
+  String get layoutCameraModel;
+
+  /// No description provided for @layoutLensModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'レンズ型式'**
+  String get layoutLensModel;
+
+  /// No description provided for @layoutTilt.
+  ///
+  /// In ja, this message translates to:
+  /// **'角度°'**
+  String get layoutTilt;
+
+  /// No description provided for @layoutWd.
+  ///
+  /// In ja, this message translates to:
+  /// **'WD mm'**
+  String get layoutWd;
+
+  /// No description provided for @layoutOffsetX.
+  ///
+  /// In ja, this message translates to:
+  /// **'位置X mm'**
+  String get layoutOffsetX;
+
+  /// No description provided for @layoutFlags.
+  ///
+  /// In ja, this message translates to:
+  /// **'注意'**
+  String get layoutFlags;
+
+  /// No description provided for @layoutLightModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'型式'**
+  String get layoutLightModel;
+
+  /// No description provided for @layoutBase.
+  ///
+  /// In ja, this message translates to:
+  /// **'基準'**
+  String get layoutBase;
+
+  /// No description provided for @layoutKind.
+  ///
+  /// In ja, this message translates to:
+  /// **'種類'**
+  String get layoutKind;
+
+  /// No description provided for @layoutDistance.
+  ///
+  /// In ja, this message translates to:
+  /// **'距離 mm'**
+  String get layoutDistance;
+
+  /// No description provided for @layoutKindCoaxial.
+  ///
+  /// In ja, this message translates to:
+  /// **'同軸'**
+  String get layoutKindCoaxial;
+
+  /// No description provided for @layoutKindBacklight.
+  ///
+  /// In ja, this message translates to:
+  /// **'面照明'**
+  String get layoutKindBacklight;
+
+  /// No description provided for @layoutKindOther.
+  ///
+  /// In ja, this message translates to:
+  /// **'その他'**
+  String get layoutKindOther;
+
+  /// No description provided for @layoutReset.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定に戻す'**
+  String get layoutReset;
+
+  /// No description provided for @layoutWrite.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドに書き込む'**
+  String get layoutWrite;
+
+  /// No description provided for @layoutPreview.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビュー'**
+  String get layoutPreview;
+
+  /// No description provided for @layoutNotes.
+  ///
+  /// In ja, this message translates to:
+  /// **'注意'**
+  String get layoutNotes;
+
+  /// No description provided for @layoutWriting.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドに書き込んでいます'**
+  String get layoutWriting;
+
+  /// No description provided for @layoutLoading.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストから配置を読み込んでいます'**
+  String get layoutLoading;
+
+  /// No description provided for @layoutPreviewing.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューを更新しています'**
+  String get layoutPreviewing;
+
+  /// No description provided for @layoutSpecFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リストから配置を作れませんでした'**
+  String get layoutSpecFailed;
+
+  /// No description provided for @layoutReload.
+  ///
+  /// In ja, this message translates to:
+  /// **'再読み込み'**
+  String get layoutReload;
+
+  /// No description provided for @layoutPreviewFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューを更新できませんでした'**
+  String get layoutPreviewFailed;
+
+  /// No description provided for @layoutWriteFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'スライドに書き込めませんでした'**
+  String get layoutWriteFailed;
+
+  /// No description provided for @layoutSvgTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'部品図のフォルダ'**
+  String get layoutSvgTitle;
+
+  /// No description provided for @layoutSvgBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラレイアウトは部品図（svg_cache）を読みます。フォルダを選んでください。'**
+  String get layoutSvgBody;
+
+  /// No description provided for @layoutSvgMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'部品図のフォルダが設定されていません'**
+  String get layoutSvgMissing;
+
+  /// No description provided for @layoutNoStages.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラのあるステージがありません'**
+  String get layoutNoStages;
+
+  /// No description provided for @layoutNoPreview.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューはまだありません'**
+  String get layoutNoPreview;
+
+  /// No description provided for @layoutAutoHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄は自動'**
+  String get layoutAutoHint;
 }
 
 class _AppLocalizationsDelegate

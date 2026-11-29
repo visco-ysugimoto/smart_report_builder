@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/layout_result.dart';
 
-/// 3 ステップのどこにいるか。
-enum WorkflowStep { start, master, expand }
+/// レポートを作る順。先のタブは、手前が終わるまで開かない。
+enum WorkflowStep { start, documents, camera, master, expand }
 
 /// プロジェクトの状態を 1 箇所に集める ChangeNotifier。
 ///
@@ -16,6 +17,10 @@ class AppState extends ChangeNotifier {
   AppState();
 
   WorkflowStep _step = WorkflowStep.start;
+  WorkflowStep _reached = WorkflowStep.start;
+  String _paper = 'landscape';
+  String _reportPreset = 'horizontal-2';
+  EvaluationCase? _evaluationCase;
   String? _projectDirectory;
   String? _evaluationDirectory;
   String? _evaluationReportPath;
@@ -40,6 +45,15 @@ class AppState extends ChangeNotifier {
   final Map<String, String> _slidePresets = {};
 
   WorkflowStep get step => _step;
+
+  /// ここまで進んでよい最後のタブ。
+  WorkflowStep get reached => _reached;
+
+  String get paper => _paper;
+  String get reportPreset => _reportPreset;
+  EvaluationCase? get evaluationCase => _evaluationCase;
+
+  bool canOpen(WorkflowStep step) => step.index <= _reached.index;
   String? get projectDirectory => _projectDirectory;
 
   /// PPTX 出力の初期フォルダ。評価依頼書から作った案件の「評価」。
@@ -96,6 +110,30 @@ class AppState extends ChangeNotifier {
         for (final image in group.images)
           if (image.included) image,
   ];
+
+  void setPaper(String value) {
+    if (_paper == value) return;
+    _paper = value;
+    notifyListeners();
+  }
+
+  void setReportPreset(String value) {
+    if (_reportPreset == value) return;
+    _reportPreset = value;
+    notifyListeners();
+  }
+
+  void setEvaluationCase(EvaluationCase? value) {
+    _evaluationCase = value;
+    notifyListeners();
+  }
+
+  /// このタブまで開けるようにする。表示中のタブは変えない。
+  void reach(WorkflowStep step) {
+    if (step.index <= _reached.index) return;
+    _reached = step;
+    notifyListeners();
+  }
 
   void setStep(WorkflowStep step) {
     if (_step == step) return;

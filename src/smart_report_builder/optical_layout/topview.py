@@ -1,0 +1,143 @@
+"""平面図(上から見た図)の部品(VBA 版 TopItems / AddForeshort と同じ規則)。
+
+座標: x = 正面図と同じ(右 +)、y = 奥行き(0 = 正面図の面、下 +)。奥行きの位置はすべて 0。
+  傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
+  傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
+  照明: 図 2(発光面の目印がない図)の横幅を |発光の向きの y 成分| 倍。
+重なり順は高さ(z = -y、低いものから先に置く)。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .geometry import Placed, StageLayout, ang, is_tilted_for_top, norm_deg, rot
+from .library import CABLE, JOIN, LIGHT, TIP, Part, PartLibrary
+
+WORK_COLOR = (200, 200, 200)
+LENS_COLOR = (217, 217, 217)
+
+
+@dataclass
+class TopItem:
+    kind: str                 # picture / rect / ellipse
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+    rot: float = 0.0
+    z: float = 0.0
+    part: Part | None = None
+    color: tuple[int, int, int] = (0, 0, 0)
+    owner: str = ""           # カメラ id または照明 id
+
+    def extent(self) -> tuple[float, float, float]:
+        """(x0, x1, |y| の最大)。図は余白を除いた範囲で。"""
+        if self.part is not None:
+            kx, ky = self.w / self.part.w, self.h / self.part.h
+            c0, c1, c2, c3 = self.part.content_box()
+            loc = [((u - self.part.w / 2) * kx, (v - self.part.h / 2) * ky) for u in (c0, c2) for v in (c1, c3)]
+        else:
+            loc = [(sx * self.w / 2, sy * self.h / 2) for sx in (-1, 1) for sy in (-1, 1)]
+        xs, ym = [], 0.0
+        for lx, ly in loc:
+            px, py = rot(lx, ly, self.rot)
+            xs.append(self.x + px)
+            ym = max(ym, abs(self.y + py))
+        return min(xs), max(xs), ym
+
+
+def _foreshort(k: Placed, mi: int, sg: int, axx: float, name: str, owner: str) -> TopItem:
+    m = k.part.marks[mi]
+    w, h = k.part.w, k.part.h
+    lx, ly = m.dx * sg, m.dy * sg
+    sx = 1.0 if axx >= 0 else -1.0
+    s = abs(axx)
+    qx, qy, _, _ = k.mark(mi)
+    along_x = abs(lx) >= abs(ly)
+    ox, oy = w / 2 - m.px, h / 2 - m.py
+    if along_x:
+        ox *= s
+    else:
+        oy *= s
+    r = norm_deg(ang(sx, 0) - ang(lx, ly))
+    ex, ey = rot(ox, oy, r)
+    return TopItem("picture", name, qx + ex, ey, w * s if along_x else w, h if along_x else h * s, r, -qy, k.part,
+                   owner=owner)
+
+
+def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = None) -> list[TopItem]:
+    notes = notes if notes is not None else layout.notes
+    ww = layout.work_width
+    items = [TopItem("rect", "ワーク", 0, 0, ww, ww, 0, 0, color=WORK_COLOR)]
+    for c in layout.cameras:
+        if not c.ok:
+            continue
+        cs = abs(c.axis[1])
+        if is_tilted_for_top(c):
+            lp = c.lens.part
+            has_tip = lp.has(TIP)
+            items.append(_foreshort(c.lens, TIP if has_tip else JOIN, 1 if has_tip else -1, c.axis[0],
+                                    f"{c.id}_レンズ(上から)", c.id))
+            items.append(_foreshort(c.camera, JOIN, 1, c.axis[0], f"{c.id}_カメラ(上から)", c.id))
+            if c.cable is not None:
+                items.append(_foreshort(c.cable, CABLE, 1, c.axis[0], f"{c.id}_ケーブル(上から)", c.id))
+        else:
+            lp = c.lens.part
+            d = 2 * min(lp.r_pos, lp.r_neg)
+            if d <= 0:
+                d = 2 * max(lp.r_pos, lp.r_neg)
+            items.append(TopItem("ellipse", f"{c.id}_レンズ", c.tip[0], 0, d * cs, d, 0, -c.tip[1], color=LENS_COLOR,
+                                 owner=c.id))
+            rear = None
+            for f in range(8, 1, -1):
+                p = lib.part(c.spec.camera_model, f)
+                if p is not None and not p.has(JOIN):
+                    rear = p
+                    break
+            if rear is not None:
+                items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w * cs, rear.h, 0, -c.rear[1],
+                                     rear, owner=c.id))
+            else:
+                notes.append(f"{c.id}: カメラ背面の図がないため、平面図ではカメラを省略")
+    for l in layout.lights:
+        if not l.ok:
+            continue
+        p = lib.part(l.spec.model, 2)
+        if p is not None and p.has(LIGHT):
+            p = None
+        if p is not None:
+            items.append(TopItem("picture", f"{l.id}_発光面", l.face[0], 0, p.w * abs(l.emit_dir[1]), p.h, 0, -l.face[1],
+                                 p, owner=l.id))
+        else:
+            notes.append(f"{l.id}: 発光面の図(図2)がないため、平面図では照明を省略")
+    # 重なり順: 低いものから(VBA と同じ単純な並べ替え。同じ高さは元の順)
+    return sorted(items, key=lambda it: it.z)
+
+
+def top_bbox(items: list[TopItem]) -> tuple[float, float, float]:
+    """(x0, x1, 全高さ)。高さは y = 0 を中心に対称。"""
+    x0, x1, hm = 1e30, -1e30, 0.0
+    for it in items:
+        a, b, ym = it.extent()
+        x0, x1, hm = min(x0, a), max(x1, b), max(hm, 2 * ym)
+    return x0, x1, hm
+
+
+def top_summary(layout: StageLayout) -> list[str]:
+    lines = []
+    for c in layout.cameras:
+        if c.ok:
+            if is_tilted_for_top(c):
+                how = f"  (光軸方向 ×{abs(c.axis[0]):.2f})"
+            elif c.axis[1] < 0:
+                how = "  (下から上向き: ワークの下)"
+            else:
+                how = "  (背面図+レンズ円)"
+            lines.append(f"{c.id}: 背面中心 x={c.rear[0]:.1f}mm 高さ {-c.rear[1]:.1f}mm / レンズ先端 x={c.tip[0]:.1f}mm "
+                         f"高さ {-c.tip[1]:.1f}mm{how}")
+    for l in layout.lights:
+        if l.ok:
+            lines.append(f"{l.id}: 発光面中心 x={l.face[0]:.1f}mm 高さ {-l.face[1]:.1f}mm  (発光面の図 横×{abs(l.emit_dir[1]):.2f})")
+    return lines

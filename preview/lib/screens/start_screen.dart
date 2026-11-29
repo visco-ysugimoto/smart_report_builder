@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,11 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
-import 'package:smart_report_preview/roi_persist.dart'
-    show pickFolder, pickPreviewFile, pythonExecutableNearLayout, reportSession;
+import 'package:smart_report_preview/roi_persist.dart' show pickFolder, pickPreviewFile;
 import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
-import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
 
 /// Step 1: 新規プロジェクトを作るか、既存を開くかの入り口。
 class StartScreen extends StatefulWidget {
@@ -96,6 +94,19 @@ class _StartScreenState extends State<StartScreen> {
       }
       final reportName = await _renameSelectedTemplates(created);
       if (!mounted || reportName == null) return;
+      final named = EvaluationCase(
+        request: created.request,
+        caseDirectory: created.caseDirectory,
+        reportDirectory: created.reportDirectory,
+        alreadyExisted: created.alreadyExisted,
+        reportName: reportName,
+      );
+      setState(() => _evaluationCase = named);
+      final appState = AppScope.stateOf(context);
+      appState.setPaper(_paper);
+      appState.setReportPreset(_preset);
+      appState.setEvaluationCase(named);
+      appState.reach(WorkflowStep.documents);
       _showNotice(
         created.alreadyExisted ? l10n.evalFolderExists : l10n.evalFilesRenamed,
         isError: false,
@@ -154,107 +165,6 @@ class _StartScreenState extends State<StartScreen> {
       _showNotice(error.toString(), isError: true);
       return null;
     }
-  }
-
-  Future<void> _writeCover(
-    EvaluationCase evaluation,
-    String reportName,
-    CoverFormValues values,
-  ) async {
-    final l10n = AppLocalizations.of(context);
-    final python = pythonExecutableNearLayout(
-      '${evaluation.reportDirectory}${Platform.pathSeparator}layout.json',
-    );
-    if (python == null) {
-      throw FormatException(l10n.missingVenv);
-    }
-    final fieldsFile = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}cover-${DateTime.now().microsecondsSinceEpoch}.json',
-    );
-    await fieldsFile.writeAsString(
-      jsonEncode(values.toJson()),
-      encoding: utf8,
-    );
-    try {
-      final pptx =
-          '${evaluation.reportDirectory}${Platform.pathSeparator}$reportName.pptx';
-      final result = await reportSession.run(python, [
-        'fill-cover',
-        pptx,
-        '--fields',
-        fieldsFile.path,
-      ]);
-      if (result.exitCode != 0) {
-        final detail = '${result.stderr}'.trim();
-        throw FormatException(detail.isEmpty ? l10n.coverWriteFailed : detail);
-      }
-    } finally {
-      if (await fieldsFile.exists()) {
-        await fieldsFile.delete();
-      }
-    }
-  }
-
-  Future<void> _writeEquipment(
-    EvaluationCase evaluation,
-    String reportName,
-  ) async {
-    final l10n = AppLocalizations.of(context);
-    final xlsm = await findEquipmentXlsm(
-      reportDirectory: evaluation.reportDirectory,
-      reportName: reportName,
-    );
-    if (xlsm == null) {
-      throw FormatException(l10n.equipmentXlsmMissing);
-    }
-    final python = pythonExecutableNearLayout(
-      '${evaluation.reportDirectory}${Platform.pathSeparator}layout.json',
-    );
-    if (python == null) {
-      throw FormatException(l10n.missingVenv);
-    }
-    final pptx =
-        '${evaluation.reportDirectory}${Platform.pathSeparator}$reportName.pptx';
-    final result = await reportSession.run(python, [
-      'fill-equipment',
-      pptx,
-      '--xlsm',
-      xlsm,
-    ]);
-    if (result.exitCode != 0) {
-      final detail = '${result.stderr}'.trim();
-      throw FormatException(
-        detail.isEmpty ? l10n.equipmentWriteFailed : detail,
-      );
-    }
-  }
-
-  Future<void> _openEditor(String reportDirectory, String reportPath) async {
-    final workspace = editorWorkspaceFor(reportDirectory);
-    await rememberEvaluationDirectory(
-      workspace: workspace,
-      evaluationDirectory: reportDirectory,
-    );
-    await rememberEvaluationReport(
-      workspace: workspace,
-      reportPath: reportPath,
-    );
-    final projectFile = File(
-      '$workspace${Platform.pathSeparator}project.json',
-    );
-    final service = AppScope.serviceOf(context);
-    final existingPaper = await readWorkspacePaper(workspace);
-    // 選んだ縦横と違う作業フォルダが残っているときは作り直す。
-    if (await projectFile.exists() && existingPaper == _paper) {
-      await service.openProject(projectFile.path);
-      return;
-    }
-    await service.createProject(
-      directory: workspace,
-      paper: _paper,
-      preset: _preset,
-      replace: await projectFile.exists(),
-    );
   }
 
   Future<void> _createIn(String path) async {
@@ -321,59 +231,21 @@ class _StartScreenState extends State<StartScreen> {
                         busy: busy,
                         request: _request,
                         evaluationCase: _evaluationCase,
-                        onPaperChanged: (value) =>
-                            setState(() => _paper = value),
-                        onPresetChanged: (value) =>
-                            setState(() => _preset = value),
+                        onPaperChanged: (value) {
+                          setState(() => _paper = value);
+                          AppScope.stateOf(context).setPaper(value);
+                        },
+                        onPresetChanged: (value) {
+                          setState(() => _preset = value);
+                          AppScope.stateOf(context).setReportPreset(value);
+                        },
                         onReadClipboard: _readClipboard,
                         onCreateFolder: _createFolder,
-                        onCreateInFolder: () {
-                          final evaluation = _evaluationCase;
-                          if (evaluation == null) return;
-                          final l10n = AppLocalizations.of(context);
-                          _runOnce(() async {
-                            final reportName = await _renameSelectedTemplates(
-                              evaluation,
-                            );
-                            if (reportName == null || !mounted) return;
-                            final values = await showCoverFormDialog(
-                              context,
-                              request: evaluation.request,
-                              reportName: reportName,
-                            );
-                            if (values == null || !mounted) return;
-                            try {
-                              _showNotice(l10n.coverWriting, isError: false);
-                              await _writeCover(evaluation, reportName, values);
-                              if (!mounted) return;
-                              _showNotice(l10n.equipmentWriting, isError: false);
-                              await _writeEquipment(evaluation, reportName);
-                            } catch (error) {
-                              if (!mounted) return;
-                              final message = error is FormatException
-                                  ? error.message
-                                  : error.toString();
-                              _showNotice(message, isError: true);
-                              return;
-                            }
-                            if (!mounted) return;
-                            try {
-                              await _openEditor(
-                                evaluation.reportDirectory,
-                                '${evaluation.reportDirectory}${Platform.pathSeparator}$reportName.pptx',
-                              );
-                            } catch (error) {
-                              if (!mounted) return;
-                              final recorded = AppScope.stateOf(
-                                context,
-                              ).errorMessage;
-                              if (recorded != null) return;
-                              final message = error is FormatException
-                                  ? error.message
-                                  : error.toString();
-                              _showNotice(message, isError: true);
-                            }
-                          });
+                        onNext: () {
+                          final appState = AppScope.stateOf(context);
+                          appState.setPaper(_paper);
+                          appState.setReportPreset(_preset);
+                          appState.setStep(WorkflowStep.documents);
                         },
                         onChooseFolder: () => _runOnce(() async {
                           final path = await pickFolder();
@@ -461,7 +333,7 @@ class _NewProjectCard extends StatelessWidget {
     required this.onPresetChanged,
     required this.onReadClipboard,
     required this.onCreateFolder,
-    required this.onCreateInFolder,
+    required this.onNext,
     required this.onChooseFolder,
   });
 
@@ -474,7 +346,7 @@ class _NewProjectCard extends StatelessWidget {
   final ValueChanged<String> onPresetChanged;
   final VoidCallback onReadClipboard;
   final VoidCallback onCreateFolder;
-  final VoidCallback onCreateInFolder;
+  final VoidCallback onNext;
   final VoidCallback onChooseFolder;
 
   @override
@@ -643,10 +515,10 @@ class _NewProjectCard extends StatelessWidget {
                   ),
                 if (prepared)
                   FilledButton.icon(
-                    key: const Key('start-create'),
-                    onPressed: busy ? null : onCreateInFolder,
-                    icon: const Icon(Icons.rocket_launch, size: 18),
-                    label: Text(l10n.evalCreateInFolder),
+                    key: const Key('start-next'),
+                    onPressed: busy ? null : onNext,
+                    icon: const Icon(Icons.arrow_forward, size: 18),
+                    label: Text(l10n.stepNext),
                   ),
                 OutlinedButton.icon(
                   key: const Key('start-choose-folder'),

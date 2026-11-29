@@ -1,0 +1,256 @@
+{
+ "source": "VBA v0.6.1 q1_parallel",
+ "spec": {
+  "schema_version": 1,
+  "stages": [
+   {
+    "name": "ST1",
+    "pattern": "並列",
+    "params": [],
+    "views": [
+     "front",
+     "top"
+    ]
+   },
+   {
+    "name": "ST2",
+    "pattern": "並列",
+    "params": [],
+    "views": [
+     "front",
+     "top"
+    ]
+   }
+  ],
+  "cameras": [
+   {
+    "id": "Cam1-1",
+    "camera_model": "VTC-D050M0A-SE",
+    "camera_fig": 1,
+    "lens_model": "MGTL0345VM",
+    "cable_model": "VT Digital E SE",
+    "wd_mm": null,
+    "tilt_deg": null,
+    "stage": "ST1",
+    "offset_x_mm": null
+   },
+   {
+    "id": "Cam1-2",
+    "camera_model": "VTC-R120M00-SE",
+    "camera_fig": 1,
+    "lens_model": "FTV05-150",
+    "cable_model": "VT Digital E SE",
+    "wd_mm": null,
+    "tilt_deg": null,
+    "stage": "ST2",
+    "offset_x_mm": null
+   },
+   {
+    "id": "Cam1-3",
+    "camera_model": "VTC-R120M00-SE",
+    "camera_fig": 1,
+    "lens_model": "FTV05-150",
+    "cable_model": "VT Digital E SE",
+    "wd_mm": null,
+    "tilt_deg": null,
+    "stage": "ST2",
+    "offset_x_mm": null
+   }
+  ],
+  "lights": [
+   {
+    "id": "Cam1-1_L1",
+    "model": "IFVA-50WHV",
+    "fig": 1,
+    "base": "Cam1-1",
+    "distance_mm": 27.4,
+    "angle_deg": 0.0,
+    "stage": "ST1"
+   },
+   {
+    "id": "Cam1-2_L1",
+    "model": "IFVA-70WHV",
+    "fig": 1,
+    "base": "Cam1-2",
+    "distance_mm": 38.3,
+    "angle_deg": 0.0,
+    "stage": "ST2"
+   },
+   {
+    "id": "Cam1-2_L2",
+    "model": "IPQC-78WHV",
+    "fig": 1,
+    "base": "Cam1-2",
+    "distance_mm": 20.0,
+    "angle_deg": 180.0,
+    "stage": "ST2"
+   },
+   {
+    "id": "Cam1-3_L1",
+    "model": "IFVA-70WHV",
+    "fig": 1,
+    "base": "Cam1-3",
+    "distance_mm": 38.3,
+    "angle_deg": 0.0,
+    "stage": "ST2"
+   },
+   {
+    "id": "Cam1-3_L2",
+    "model": "IPQC-78WHV",
+    "fig": 1,
+    "base": "Cam1-3",
+    "distance_mm": 20.0,
+    "angle_deg": 180.0,
+    "stage": "ST2"
+   }
+  ],
+  "work_width_mm": 60.0
+ },
+ "expected": {
+  "ST1": {
+   "Cam1-1|カメラ": [
+    19.8312,
+    -270.5237,
+    270.0
+   ],
+   "Cam1-1|レンズ": [
+    70.7737,
+    -131.56,
+    270.0
+   ],
+   "Cam1-1|ケーブル": [
+    49.52,
+    -340.8525,
+    270.0
+   ],
+   "Cam1-1_L1|照明": [
+    13.4463,
+    -53.0237,
+    0.0
+   ]
+  },
+  "ST2": {
+   "Cam1-2|カメラ": [
+    -43.95,
+    -298.4463,
+    270.0
+   ],
+   "Cam1-2|レンズ": [
+    4.0675,
+    -134.79,
+    270.0
+   ],
+   "Cam1-2|ケーブル": [
+    -14.2613,
+    -368.775,
+    270.0
+   ],
+   "Cam1-3|カメラ": [
+    83.6125,
+    -298.4463,
+    270.0
+   ],
+   "Cam1-3|レンズ": [
+    131.63,
+    -134.79,
+    270.0
+   ],
+   "Cam1-3|ケーブル": [
+    113.3013,
+    -368.775,
+    270.0
+   ],
+   "Cam1-2_L1|照明": [
+    -50.335,
+    -73.9237,
+    0.0
+   ],
+   "Cam1-2_L2|照明": [
+    -63.7825,
+    32.6238,
+    180.0
+   ],
+   "Cam1-3_L1|照明": [
+    77.2275,
+    -73.9237,
+    0.0
+   ],
+   "Cam1-3_L2|照明": [
+    63.78,
+    32.6238,
+    180.0
+   ]
+  }
+ },
+ "tilts": {
+  "ST1": {
+   "Cam1-1": {
+    "tilt": 0.0
+   }
+  },
+  "ST2": {
+   "Cam1-2": {
+    "tilt": 0.0
+   },
+   "Cam1-3": {
+    "tilt": 0.0
+   }
+  }
+ },
+ "dims": {
+  "Cam1-1": {
+   "1": [
+    "40.7",
+    40.6
+   ],
+   "2": [
+    "139.5",
+    139.5
+   ],
+   "6": [
+    "27.8",
+    27.84
+   ],
+   "9": [
+    "φ52.7",
+    52.73
+   ]
+  },
+  "Cam1-2": {
+   "1": [
+    "40.7",
+    40.6
+   ],
+   "2": [
+    "125.5",
+    125.52
+   ],
+   "6": [
+    "27.8",
+    27.84
+   ],
+   "9": [
+    "φ56.8",
+    56.82
+   ]
+  },
+  "Cam1-3": {
+   "1": [
+    "40.7",
+    40.6
+   ],
+   "2": [
+    "125.5",
+    125.52
+   ],
+   "6": [
+    "27.8",
+    27.84
+   ],
+   "9": [
+    "φ56.8",
+    56.82
+   ]
+  }
+ }
+}

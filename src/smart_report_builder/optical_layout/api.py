@@ -1,0 +1,229 @@
+"""アプリから呼ぶ入口。UI にも PowerPoint にも依存しない。
+
+  read_layout_spec(xlsm, svg_root)            xlsm → 仕様の初期値(LayoutSpec)
+  build_layout(spec, svg_root)                仕様 → ステージごとの確定配置(StageLayout)
+  layout_to_dict(layouts)                     確定配置 → JSON にできる dict(画面のプレビュー・確認用)
+  fill_layout_slides(pptx, spec, out, names)  評価レポートのカメラレイアウトのスライドに描く
+  layout_preview(spec, stage, png, template)  1 ステージのプレビュー PNG と確定配置
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .geometry import StageLayout, build_stage
+from .library import PartLibrary
+from .model import LayoutSpec, SpecError
+from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, find_slide, layout_slides,
+                          set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
+                          write_scene)
+from .scene import Scene, build_scene
+from .spec_reader import read_layout_spec
+
+SVG_ROOT_ENV = "OPTICAL_LAYOUT_SVG_ROOT"
+DEFAULT_PORTRAIT = (540.0, 720.0, (7.0, 76.0, 525.0, 528.0))
+
+
+def resolve_svg_root(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) -> Path:
+    for cand in (svg_root, spec.svg_root if spec else None, os.environ.get(SVG_ROOT_ENV)):
+        if cand:
+            p = Path(cand)
+            if p.is_dir():
+                return p
+            raise SpecError(f"部品図のフォルダが見つかりません: {p}")
+    raise SpecError(f"部品図のフォルダ(svg_cache)を指定してください(--svg-root か環境変数 {SVG_ROOT_ENV})")
+
+
+_LIBS: dict[str, PartLibrary] = {}
+
+
+def library(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) -> PartLibrary:
+    root = str(resolve_svg_root(spec, svg_root).resolve())
+    if root not in _LIBS:
+        _LIBS[root] = PartLibrary(root)
+    return _LIBS[root]
+
+
+def build_layout(spec: LayoutSpec, svg_root: str | Path | None = None) -> dict[str, StageLayout]:
+    spec.validate()
+    lib = library(spec, svg_root)
+    return {s.name: build_stage(lib, spec, s.name) for s in spec.stages if spec.cameras_of(s.name)}
+
+
+def _r(v: float, nd: int = 4) -> float:
+    return round(float(v), nd) + 0.0
+
+
+def layout_to_dict(layouts: dict[str, StageLayout]) -> dict:
+    out = {"stages": []}
+    for name, lay in layouts.items():
+        out["stages"].append({
+            "name": name,
+            "pattern": lay.stage.pattern,
+            "note": lay.note,
+            "work_width_mm": _r(lay.work_width, 3),
+            "cameras": [{
+                "id": c.id, "ok": c.ok, "message": c.message, "tilt_deg": _r(c.tilt), "offset_x_mm": _r(c.offset_x),
+                "wd_mm": _r(c.wd_used), "wd_source": c.wd_source, "cable_model": c.cable_model,
+                "tip": [_r(v) for v in c.tip], "focus": [_r(v) for v in c.focus], "rear": [_r(v) for v in c.rear],
+                "axis": [_r(v, 6) for v in c.axis], "flags": c.flags,
+            } for c in lay.cameras],
+            "lights": [{
+                "id": l.id, "ok": l.ok, "message": l.message, "base": l.base, "distance_mm": _r(l.distance),
+                "angle_deg": _r(l.angle), "face": [_r(v) for v in l.face], "focus": [_r(v) for v in l.focus],
+                "flags": l.flags,
+            } for l in lay.lights],
+            "parts": [{
+                "owner": k.label, "role": k.role, "drawing": k.part.key, "cx_mm": _r(k.cx), "cy_mm": _r(k.cy),
+                "rot_deg": _r(k.rot), "w_mm": _r(k.part.w), "h_mm": _r(k.part.h),
+            } for k in lay.placed],
+            "checks": [{key: (None if v is None else (_r(v, 6) if isinstance(v, float) else v))
+                        for key, v in vars(ch).items()} for ch in lay.checks],
+            "notes": lay.notes,
+        })
+    return out
+
+
+@dataclass
+class FilledSlide:
+    stage: str
+    slide_name: str
+    slide_index: int
+    scale: float
+    area: tuple[float, float, float, float]
+    created: bool
+    notes: list[str] = field(default_factory=list)
+
+
+def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | Path | None = None,
+                       slide_names: dict[str, str] | list[str] | None = None,
+                       svg_root: str | Path | None = None) -> list[FilledSlide]:
+    """評価レポートのカメラレイアウトのスライドに、ステージごとに 1 枚ずつ描く。
+
+    描く先: slide_names[ステージ] → Stage.slide_name → 「Slide_CAM_Layout…」のスライドを順に。
+    足りなければ最後のレイアウトのスライドを複製して足す(題名の「(ステージN)」も合わせる)。
+    out_path を省くと pptx_path に上書きする。前に描いた OL_ の図形は消してから描き直す。
+    """
+    from pptx import Presentation
+
+    src = Path(pptx_path)
+    if not src.is_file():
+        raise ValueError(f"評価レポートが見つかりません: {src}")
+    layouts = build_layout(spec, svg_root)
+    if not layouts:
+        raise SpecError("カメラのあるステージがありません")
+    lib = library(spec, svg_root)
+    prs = Presentation(str(src))
+    sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
+    names = slide_names or {}
+    if isinstance(names, list):
+        names = {st: n for st, n in zip(layouts, names)}
+    pool = layout_slides(prs)
+    used: set = set()
+    svgs = _SvgParts(prs)
+    results: list[FilledSlide] = []
+    for idx, (st_name, lay) in enumerate(layouts.items(), 1):
+        stage = lay.stage
+        want = names.get(st_name) or stage.slide_name
+        slide, created = None, False
+        if want:
+            slide = find_slide(prs, want)
+            if slide is None:
+                raise SpecError(f"スライド「{want}」が見つかりません(ステージ {st_name})")
+        else:
+            prev = slide_with_group(prs, f"{PREFIX}layout_{st_name}")
+            if prev is not None and prev.slide_id not in used:
+                slide = prev
+            else:
+                slide = next((s for s in pool if s.slide_id not in used and not _drawn_for_other(s, st_name, layouts)),
+                             None)
+            if slide is None:
+                if not pool:
+                    raise SpecError("カメラレイアウトのスライド(Slide_CAM_Layout… か題名「カメラレイアウト」)がありません")
+                base = find_slide(prs, results[-1].slide_name) if results else pool[-1]
+                slide = duplicate_slide(prs, base or pool[-1])
+                created = True
+                pool.append(slide)
+            if not (slide_c_name(slide) or "").startswith("Slide_CAM_Layout"):
+                set_slide_c_name(slide, unique_layout_name(prs, idx))
+            set_stage_title(slide, idx)
+        used.add(slide.slide_id)
+        area, obst, arr = _region(slide, sw, sh, stage.area_pt)
+        scene = build_scene(lib, lay, area, sw, sh, stage.views, spec.scale, spec.show_settings, obstacles=obst,
+                            arrangement=arr)
+        write_scene(prs, slide, scene, svgs)
+        sl_index = next(i for i, s in enumerate(prs.slides) if s.slide_id == slide.slide_id)
+        results.append(FilledSlide(st_name, slide_c_name(slide) or "", sl_index + 1, scene.scale, area, created,
+                                   scene.notes))
+    dst = Path(out_path) if out_path else src
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(dst))
+    return results
+
+
+def _drawn_for_other(slide, stage: str, layouts) -> bool:
+    """別のステージ(今回も描くもの)のグループがあるスライドは、そのステージ用に残す。"""
+    for sh in slide.shapes:
+        n = sh.name or ""
+        if n.startswith(f"{PREFIX}layout_") and n != f"{PREFIX}layout_{stage}" and n[len(PREFIX) + 7:] in layouts:
+            return True
+    return False
+
+
+def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None = None,
+                svg_root: str | Path | None = None, slide_name: str | None = None) -> Scene:
+    """1 ステージのシーン(PPTX と同じ確定配置)。テンプレートがあれば、その描画範囲で作る。"""
+    lib = library(spec, svg_root)
+    lay = build_stage(lib, spec, stage)
+    st = spec.stage(stage)
+    sw, sh, area = DEFAULT_PORTRAIT
+    obst, arr = [], None
+    if template_pptx:
+        from pptx import Presentation
+        prs = Presentation(str(template_pptx))
+        sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
+        slides = layout_slides(prs)
+        target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
+        target = target or (slides[0] if slides else None)
+        if target is not None:
+            area, obst, arr = _region(target, sw, sh, None)
+    if st.area_pt:
+        area, obst, arr = _region(None, sw, sh, st.area_pt)
+    return build_scene(lib, lay, area, sw, sh, st.views, spec.scale, spec.show_settings, obstacles=obst,
+                       arrangement=arr)
+
+
+def _region(slide, sw: float, sh: float, area_pt):
+    """範囲・避ける文字・並べ方。area_pt を指定したときは、その形(横長 = 左右)で決める。"""
+    if area_pt:
+        a = tuple(area_pt)
+        return a, [], ("columns" if a[2] > 1.3 * a[3] else "stack")
+    return layout_region(slide, sw, sh)
+
+
+def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = None,
+                   template_pptx: str | Path | None = None, svg_root: str | Path | None = None,
+                   px_per_pt: float = 2.0) -> dict:
+    """プレビュー: 確定配置の dict を返し、out_png があれば PNG も書く。"""
+    from .preview import render_scene_png
+
+    scene = stage_scene(spec, stage, template_pptx, svg_root)
+    lay = build_layout(spec, svg_root)
+    data = layout_to_dict({stage: lay[stage]})["stages"][0]
+    data["scale_pt_per_mm"] = scene.scale
+    data["area_pt"] = list(scene.area)
+    data["slide_pt"] = [scene.slide_w, scene.slide_h]
+    data["arrangement"] = scene.arrangement          # "stack"(上下) / "columns"(右に正面図、左に平面図)
+    data["regions_pt"] = {k: list(v) for k, v in scene.regions.items()}
+    data["labels"] = [{"name": t.name, "text": t.text, "x": round(t.x, 2), "y": round(t.y, 2), "w": round(t.w, 2),
+                       "h": round(t.h, 2)} for t in scene.labels()]
+    if out_png:
+        render_scene_png(scene, out_png, px_per_pt)
+        data["png"] = str(out_png)
+    return data
+
+
+__all__ = ["read_layout_spec", "build_layout", "layout_to_dict", "fill_layout_slides", "layout_preview",
+           "stage_scene", "resolve_svg_root"]

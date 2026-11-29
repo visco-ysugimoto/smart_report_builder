@@ -36,13 +36,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get redoTooltip => 'Redo (Ctrl+Y)';
 
   @override
-  String get stepStart => 'Start and sources';
+  String get stepStart => 'Case';
 
   @override
-  String get stepMaster => 'Edit the first slide';
+  String get stepDocuments => 'Cover and equipment';
 
   @override
-  String get stepExpand => 'Expand and adjust';
+  String get stepCamera => 'Cameras';
+
+  @override
+  String get stepMaster => 'Imaging';
+
+  @override
+  String get stepExpand => 'Expand';
+
+  @override
+  String get stepNext => 'Next';
 
   @override
   String get startHeadline => 'Build a report quickly';
@@ -1127,7 +1136,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get evalPreparedHint =>
-      'The next button writes the cover, equipment list, and camera FOV, then opens the layout editor.';
+      'Next writes the cover and the equipment list.';
+
+  @override
+  String get documentsTitle => 'Cover and equipment';
+
+  @override
+  String get documentsBody =>
+      'Check the cover and the result, write them, then write the equipment list and the camera FOV into the report.';
+
+  @override
+  String get documentsMissing => 'Create the case folder first.';
+
+  @override
+  String get cameraMissing => 'Write the cover and the equipment list first.';
 
   @override
   String get coverTitle => 'Cover and result';
@@ -1259,5 +1281,143 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsFileMissing => 'That template was not found';
 
   @override
+  String get settingsSvgRoot => 'Part drawings (svg_cache)';
+
+  @override
+  String get settingsSvgRootHint =>
+      'Drawings read by the camera layout. When empty, you choose the folder the first time.';
+
+  @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
+
+  @override
+  String get layoutButton => 'Camera layout';
+
+  @override
+  String get layoutTitle => 'Camera layout';
+
+  @override
+  String get layoutStages => 'Stages';
+
+  @override
+  String get layoutPattern => 'Arrangement';
+
+  @override
+  String get layoutSpacing => 'Spacing mm';
+
+  @override
+  String get layoutSpacingHint => 'Empty means automatic (widest part + 20)';
+
+  @override
+  String get layoutAngles => 'Angles (empty means the default)';
+
+  @override
+  String get layoutViewFront => 'Front view (side)';
+
+  @override
+  String get layoutViewTop => 'Top view';
+
+  @override
+  String get layoutWorkWidth => 'Work width mm';
+
+  @override
+  String get layoutCameras => 'Cameras';
+
+  @override
+  String get layoutLights => 'Lights';
+
+  @override
+  String get layoutId => 'ID';
+
+  @override
+  String get layoutCameraModel => 'Camera';
+
+  @override
+  String get layoutLensModel => 'Lens';
+
+  @override
+  String get layoutTilt => 'Angle°';
+
+  @override
+  String get layoutWd => 'WD mm';
+
+  @override
+  String get layoutOffsetX => 'Position X mm';
+
+  @override
+  String get layoutFlags => 'Notes';
+
+  @override
+  String get layoutLightModel => 'Model';
+
+  @override
+  String get layoutBase => 'Base';
+
+  @override
+  String get layoutKind => 'Kind';
+
+  @override
+  String get layoutDistance => 'Distance mm';
+
+  @override
+  String get layoutKindCoaxial => 'Coaxial';
+
+  @override
+  String get layoutKindBacklight => 'Backlight';
+
+  @override
+  String get layoutKindOther => 'Other';
+
+  @override
+  String get layoutReset => 'Restore defaults';
+
+  @override
+  String get layoutWrite => 'Write to slides';
+
+  @override
+  String get layoutPreview => 'Preview';
+
+  @override
+  String get layoutNotes => 'Notes';
+
+  @override
+  String get layoutWriting => 'Writing the slides';
+
+  @override
+  String get layoutLoading => 'Reading the layout from the equipment list';
+
+  @override
+  String get layoutPreviewing => 'Updating the preview';
+
+  @override
+  String get layoutSpecFailed =>
+      'Could not build a layout from the equipment list';
+
+  @override
+  String get layoutReload => 'Reload';
+
+  @override
+  String get layoutPreviewFailed => 'Could not update the preview';
+
+  @override
+  String get layoutWriteFailed => 'Could not write the slides';
+
+  @override
+  String get layoutSvgTitle => 'Part drawing folder';
+
+  @override
+  String get layoutSvgBody =>
+      'Camera layout reads part drawings (svg_cache). Choose the folder.';
+
+  @override
+  String get layoutSvgMissing => 'The part drawing folder is not set';
+
+  @override
+  String get layoutNoStages => 'There is no stage with a camera';
+
+  @override
+  String get layoutNoPreview => 'No preview yet';
+
+  @override
+  String get layoutAutoHint => 'Empty means automatic';
 }

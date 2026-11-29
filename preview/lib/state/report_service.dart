@@ -24,6 +24,38 @@ class ReportService {
   Directory? _tempDirectory;
   int _tempCounter = 0;
 
+  /// 評価フォルダの撮像編集用ワークスペースを開く。無ければ作る。
+  Future<void> openEvaluationEditor() async {
+    final evaluation = _state.evaluationCase;
+    if (evaluation == null) return;
+    final reportName =
+        evaluation.reportName ??
+        evaluation.request.reportNameFor(DateTime.now());
+    final reportDirectory = evaluation.reportDirectory;
+    final reportPath = _joinPath(reportDirectory, '$reportName.pptx');
+    final workspace = editorWorkspaceFor(reportDirectory);
+    await rememberEvaluationDirectory(
+      workspace: workspace,
+      evaluationDirectory: reportDirectory,
+    );
+    await rememberEvaluationReport(
+      workspace: workspace,
+      reportPath: reportPath,
+    );
+    final projectFile = File(_joinPath(workspace, 'project.json'));
+    final existingPaper = await readWorkspacePaper(workspace);
+    if (await projectFile.exists() && existingPaper == _state.paper) {
+      await openProject(projectFile.path);
+      return;
+    }
+    await createProject(
+      directory: workspace,
+      paper: _state.paper,
+      preset: _state.reportPreset,
+      replace: await projectFile.exists(),
+    );
+  }
+
   /// 新規プロジェクトを作って開く。
   ///
   /// [paper] は '16x9' / 'portrait' / 'landscape'。
@@ -69,6 +101,7 @@ class ReportService {
       if (preset != 'horizontal-2') {
         await pickLayout(preset: preset);
       }
+      _state.reach(WorkflowStep.master);
       _state.setStep(WorkflowStep.master);
       _state.setStatus(_l.projectCreated);
     } catch (exc) {
@@ -103,9 +136,11 @@ class ReportService {
       _state.setEvaluationReportPath(await readEvaluationReport(directory));
       await _refresh();
       restoreLibraryFromProject();
-      _state.setStep(
-        (_state.slideCount > 1) ? WorkflowStep.expand : WorkflowStep.master,
-      );
+      final opened = (_state.slideCount > 1)
+          ? WorkflowStep.expand
+          : WorkflowStep.master;
+      _state.reach(opened);
+      _state.setStep(opened);
       _state.setStatus(_l.projectOpened);
     } catch (exc) {
       _state.setError(exc.toString());
@@ -481,6 +516,7 @@ class ReportService {
   /// 展開後に 1 枚目の編集へ戻る。画像一覧がメモリから落ちていれば素材から戻す。
   Future<void> returnToMaster() async {
     restoreLibraryFromProject();
+    _state.reach(WorkflowStep.master);
     _state.setStep(WorkflowStep.master);
     final id = _firstSlideId();
     if (id == null || id.isEmpty) return;
@@ -525,6 +561,7 @@ class ReportService {
       _throwOnError(res, _l.cannotExpand);
       _state.clearSlidePresets();
       await _refresh();
+      _state.reach(WorkflowStep.expand);
       _state.setStep(WorkflowStep.expand);
       _state.selectSlide(_firstSlideId());
       _state.setStatus(_l.expandedSlides(_state.slideCount));

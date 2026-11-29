@@ -46,9 +46,11 @@ void main() {
     final state = AppState();
     await pumpAtDesktopSize(tester, state);
 
-    expect(find.text('開始・ソース登録'), findsOneWidget);
-    expect(find.text('1枚目を型として編集'), findsOneWidget);
-    expect(find.text('展開して個別調整'), findsOneWidget);
+    expect(find.text('案件'), findsOneWidget);
+    expect(find.text('表紙・機器'), findsOneWidget);
+    expect(find.text('カメラ'), findsOneWidget);
+    expect(find.text('撮像'), findsOneWidget);
+    expect(find.text('展開'), findsOneWidget);
   });
 
   testWidgets('hides save button until a project is open', (tester) async {
@@ -86,5 +88,21 @@ void main() {
     await tester.tap(find.text('キャンセル'));
     await tester.pumpAndSettle();
     expect(find.text('既定の場所'), findsNothing);
+  });
+
+  testWidgets('opens a finished step and leaves a later step closed', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.reach(WorkflowStep.documents);
+    await pumpAtDesktopSize(tester, state);
+
+    await tester.tap(find.byKey(const Key('step-表紙・機器')));
+    await tester.pump();
+    expect(state.step, WorkflowStep.documents);
+
+    await tester.tap(find.byKey(const Key('step-カメラ')));
+    await tester.pump();
+    expect(state.step, WorkflowStep.documents);
   });
 }

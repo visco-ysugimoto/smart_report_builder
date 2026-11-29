@@ -872,6 +872,7 @@ def main(argv: list[str] | None = None) -> int:
     # `cli/` パッケージに登録されたサブコマンドのみ:
     #   register-source / pick-layout / pick-roles / set-templates /
     #   expand-slides / edit-slide / save-pptx / fill-cover / fill-equipment
+    #   layout-spec / layout-preview / fill-layout
     # 旧 UI で使っていた create / delete / link / unlink / register-ordered /
     # propose-ordered / accept-ordered / suggest / apply-suggestion /
     # accept-ready / variants / apply-variant / master-roi / add-table 系 /

@@ -11,6 +11,7 @@ class ReportDefaults {
     this.masterFolder = '',
     this.landscapePptx = '',
     this.portraitPptx = '',
+    this.svgRoot = '',
   });
 
   /// 案件フォルダを作る場所。空ならドキュメントの 01_評価。
@@ -25,6 +26,9 @@ class ReportDefaults {
   /// 評価レポート縦の PPTX。空なら同梱テンプレート。
   final String portraitPptx;
 
+  /// カメラレイアウトが読む部品図フォルダ（svg_cache）。空なら初回に選ぶ。
+  final String svgRoot;
+
   String get caseRootOrDefault {
     final value = caseRoot.trim();
     if (value.isNotEmpty) return value;
@@ -32,6 +36,15 @@ class ReportDefaults {
   }
 
   String? get masterFolderOrNull => _blankToNull(masterFolder);
+
+  /// 設定の部品図フォルダ。空なら環境変数 OPTICAL_LAYOUT_SVG_ROOT。どちらも無ければ null。
+  String? get svgRootOrNull {
+    final saved = _blankToNull(svgRoot);
+    if (saved != null) return saved;
+    final env = Platform.environment['OPTICAL_LAYOUT_SVG_ROOT']?.trim();
+    if (env == null || env.isEmpty) return null;
+    return env;
+  }
 
   /// [paper] が landscape / portrait で、設定があるときだけパスを返す。
   String? templateFor(String paper) {
@@ -50,12 +63,14 @@ class ReportDefaults {
     String? masterFolder,
     String? landscapePptx,
     String? portraitPptx,
+    String? svgRoot,
   }) {
     return ReportDefaults(
       caseRoot: caseRoot ?? this.caseRoot,
       masterFolder: masterFolder ?? this.masterFolder,
       landscapePptx: landscapePptx ?? this.landscapePptx,
       portraitPptx: portraitPptx ?? this.portraitPptx,
+      svgRoot: svgRoot ?? this.svgRoot,
     );
   }
 
@@ -70,6 +85,7 @@ class ReportDefaults {
     put('masterFolder', masterFolder);
     put('landscapePptx', landscapePptx);
     put('portraitPptx', portraitPptx);
+    put('svgRoot', svgRoot);
     return payload;
   }
 
@@ -85,6 +101,7 @@ class ReportDefaults {
       masterFolder: read('masterFolder'),
       landscapePptx: read('landscapePptx'),
       portraitPptx: read('portraitPptx'),
+      svgRoot: read('svgRoot'),
     );
   }
 }
@@ -126,6 +143,7 @@ class AppSettings extends ChangeNotifier {
       masterFolder: value.masterFolder.trim(),
       landscapePptx: value.landscapePptx.trim(),
       portraitPptx: value.portraitPptx.trim(),
+      svgRoot: value.svgRoot.trim(),
     );
     notifyListeners();
     try {

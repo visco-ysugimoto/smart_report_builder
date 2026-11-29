@@ -1,0 +1,165 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/optical_layout.dart';
+import 'package:smart_report_preview/screens/camera_layout_screen.dart';
+
+void main() {
+  test('blank fields stay null and full-width digits become numbers', () {
+    expect(parseOptionalNumber(''), isNull);
+    expect(parseOptionalNumber('  '), isNull);
+    expect(parseOptionalNumber('１５２．６'), 152.6);
+    expect(parseOptionalNumber('－９０'), -90);
+    expect(formatOptionalNumber(152.6), '152.6');
+    expect(formatOptionalNumber(-90), '-90');
+  });
+
+  test('opposed left-right defaults are -90 then +90', () {
+    expect(defaultAngles('対向(左右)', 2), [-90, 90]);
+    expect(encodeStageAngles(['', ''], defaultAngles('対向(左右)', 2)), isEmpty);
+    expect(
+      encodeStageAngles(['-80', ''], defaultAngles('対向(左右)', 2)),
+      [-80, 90],
+    );
+  });
+
+  test('reset clears the stage inputs back to automatic', () {
+    final spec = _sampleSpec();
+    spec.stages.first.pattern = '対向(左右)';
+    spec.stages.first.params = [-80, 90];
+    spec.stages.first.views = ['front', 'top'];
+    spec.stages.first.workWidthMm = 40;
+    spec.cameras.first.wdMm = 80;
+    spec.cameras.first.tiltDeg = 12;
+    spec.lights.first.distanceMm = 10;
+
+    resetStageInputs(spec, 'ST1');
+
+    final stage = spec.stages.first;
+    expect(stage.pattern, '並列');
+    expect(stage.params, isEmpty);
+    expect(stage.views, ['front']);
+    expect(stage.workWidthMm, isNull);
+    expect(spec.cameras.first.wdMm, isNull);
+    expect(spec.cameras.first.tiltDeg, isNull);
+    expect(spec.lights.first.distanceMm, isNull);
+    expect(spec.cameras.first.cameraModel, 'VTC-D050M0A-SE');
+  });
+
+  test('json keeps nulls so the core can treat them as automatic', () {
+    final spec = _sampleSpec();
+    final again = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(again.stages.first.workWidthMm, isNull);
+    expect(again.cameras.first.wdMm, isNull);
+    expect(again.cameras.first.cableModel, isNull);
+    expect(again.lights.first.kind, 'coaxial');
+    expect(again.toJson()['schema_version'], 1);
+  });
+
+  test('interference notes are the ones that mention a possible clash', () {
+    expect(isInterferenceNote('Cam1: 干渉の可能性'), isTrue);
+    expect(isInterferenceNote('配置: 並列'), isFalse);
+  });
+
+  test('preview json supplies the automatic WD and the slide result', () {
+    final preview = StagePreview.fromJson({
+      'notes': ['Cam1-1 と照明が干渉の可能性'],
+      'cameras': [
+        {
+          'id': 'Cam1-1',
+          'tilt_deg': 0,
+          'wd_mm': 152.6,
+          'wd_source': 'レンズ図',
+          'offset_x_mm': 0,
+        },
+      ],
+      'lights': [
+        {'id': 'Cam1-1_L1', 'distance_mm': 20, 'angle_deg': 0},
+      ],
+    });
+    expect(preview.cameras['Cam1-1']?.wdMm, 152.6);
+    expect(preview.cameras['Cam1-1']?.wdSource, 'レンズ図');
+    expect(preview.lights['Cam1-1_L1']?.distanceMm, 20);
+    expect(preview.notes.single, contains('干渉の可能性'));
+
+    final filled = decodeFilledSlides(
+      jsonEncode({
+        'filled': [
+          {
+            'stage': 'ST1',
+            'slide': 'Slide_CAM_Layout1',
+            'index': 7,
+            'scale': 0.8,
+            'created': false,
+            'notes': [],
+          },
+        ],
+      }),
+    );
+    expect(filled.single.index, 7);
+    expect(filled.single.slide, 'Slide_CAM_Layout1');
+    expect(filled.single.created, isFalse);
+  });
+
+  testWidgets('shows the stage, the camera, and the write button', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CameraLayoutScreen(
+          reportDirectory: r'C:\case\評価',
+          reportPath: r'C:\case\評価\report.pptx',
+          xlsmPath: r'C:\case\評価\list.xlsm',
+          svgRoot: r'C:\svg_cache',
+          pythonExecutable: 'python',
+          initialSpec: _sampleSpec(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ST1'), findsWidgets);
+    expect(find.text('VTC-D050M0A-SE'), findsOneWidget);
+    expect(find.text('MGTL0345VM'), findsOneWidget);
+    expect(find.text('表記ゆれ'), findsOneWidget);
+    expect(find.byKey(const Key('layout-pattern')), findsOneWidget);
+    expect(find.byKey(const Key('layout-write')), findsOneWidget);
+  });
+}
+
+OpticalSpec _sampleSpec() {
+  return OpticalSpec(
+    stages: [OpticalStage(name: 'ST1')],
+    cameras: [
+      OpticalCamera(
+        id: 'Cam1-1',
+        stage: 'ST1',
+        cameraModel: 'VTC-D050M0A-SE',
+        lensModel: 'MGTL0345VM',
+        wdCatalogMm: 111,
+        flags: ['表記ゆれ'],
+      ),
+    ],
+    lights: [
+      OpticalLight(
+        id: 'Cam1-1_L1',
+        stage: 'ST1',
+        model: 'IFVA-50WHV',
+        base: 'Cam1-1',
+        kind: 'coaxial',
+      ),
+    ],
+  );
+}

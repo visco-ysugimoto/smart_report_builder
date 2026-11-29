@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from smart_report_builder.optical_layout.library import PartLibrary
+from smart_report_builder.optical_layout.model import (SCHEMA_VERSION, LayoutSpec, SpecError, json_schema,
+                                                       normalize_pattern)
+from optical_layout_helpers import SVG_ROOT, golden_files, load_golden
+
+
+def _spec() -> LayoutSpec:
+    return LayoutSpec.from_dict(load_golden(golden_files()[0])["spec"])
+
+
+def test_json_round_trip(tmp_path):
+    spec = _spec()
+    spec.stages[0].views = ["front", "top"]
+    spec.stages[0].area_pt = [10, 80, 500, 500]
+    path = tmp_path / "optical_layout.json"
+    spec.save(path)
+    again = LayoutSpec.load(path)
+    assert again.to_dict() == spec.to_dict()
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == SCHEMA_VERSION
+
+
+@pytest.mark.parametrize("text,name", [("対向", "対向(上下)"), ("左右対向", "対向(左右)"), ("対向（左右）", "対向(左右)"),
+                                       ("Ｖ字", "V字"), ("並列", "並列"), ("直角", "直角")])
+def test_pattern_aliases(text, name):
+    assert normalize_pattern(text) == name
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda d: d["stages"][0].update(pattern="斜め"), "配置パターン"),
+    (lambda d: d["stages"][0].update(views=["side"]), "views"),
+    (lambda d: d["cameras"][0].update(stage="ST9"), "ST9"),
+    (lambda d: d["lights"][0].update(base="Cam9"), "Cam9"),
+    (lambda d: d.update(schema_version=99), "版"),
+    (lambda d: d["cameras"].append(dict(d["cameras"][0])), "重複"),
+])
+def test_validation_errors(change, message):
+    data = _spec().to_dict()
+    change(data)
+    with pytest.raises(SpecError) as e:
+        LayoutSpec.from_dict(data)
+    assert message in str(e.value)
+
+
+def test_bad_json_message():
+    with pytest.raises(SpecError):
+        LayoutSpec.from_json("{not json")
+
+
+def test_schema_lists_fields():
+    s = json_schema()
+    assert "stages" in s["properties"] and "cameras" in s["properties"]
+
+
+def test_library_resolve_and_cable():
+    lib = PartLibrary(SVG_ROOT)
+    r = lib.resolve("IPQC-78DWHV", "light")
+    assert r.model == "IPQC-78WHV" and not r.warning
+    assert lib.resolve("ｖｔｃ－ｒ１２０ｍ００－ｓｅ", "camera").model == "VTC-R120M00-SE"
+    near = lib.resolve("VTC-R120M00-SX", "camera")
+    assert near.model == "VTC-R120M00-SE" and near.warning
+    assert lib.resolve("XYZ", "camera").model == ""
+    assert lib.cable_for("VTC-R120M00-SE") == "VT Digital E SE"
+
+
+def test_parse_part_marks_and_wd():
+    lib = PartLibrary(SVG_ROOT)
+    lens = lib.part("FTV05-150", 1)
+    assert lens.std_wd == pytest.approx(152.6)
+    assert 125.5 in lens.dim_texts
+    assert "JOIN_MARK" not in lens.clean_svg and "<text" not in lens.clean_svg
+    x0, y0, x1, y1 = lens.content_box()
+    assert 0 <= x0 < x1 <= lens.w and 0 <= y0 < y1 <= lens.h

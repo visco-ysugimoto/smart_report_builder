@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/screens/camera_step_screen.dart';
+import 'package:smart_report_preview/screens/documents_screen.dart';
 import 'package:smart_report_preview/screens/expand_screen.dart';
 import 'package:smart_report_preview/screens/master_slide_screen.dart';
 import 'package:smart_report_preview/screens/start_screen.dart';
@@ -93,6 +95,8 @@ class _RootRouter extends StatelessWidget {
                   sizing: StackFit.expand,
                   children: const [
                     StartScreen(),
+                    DocumentsScreen(),
+                    CameraStepScreen(),
                     MasterSlideScreen(),
                     ExpandScreen(),
                   ],

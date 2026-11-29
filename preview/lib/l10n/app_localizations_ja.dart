@@ -36,13 +36,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get redoTooltip => 'やり直す (Ctrl+Y)';
 
   @override
-  String get stepStart => '開始・ソース登録';
+  String get stepStart => '案件';
 
   @override
-  String get stepMaster => '1枚目を型として編集';
+  String get stepDocuments => '表紙・機器';
 
   @override
-  String get stepExpand => '展開して個別調整';
+  String get stepCamera => 'カメラ';
+
+  @override
+  String get stepMaster => '撮像';
+
+  @override
+  String get stepExpand => '展開';
+
+  @override
+  String get stepNext => '次へ';
 
   @override
   String get startHeadline => 'レポートを素早く作る';
@@ -1108,7 +1117,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get evalCreateInFolder => '表紙を記入して進む';
 
   @override
-  String get evalPreparedHint => '次のボタンで表紙・機器リスト・カメラ視野を記入し、レイアウト編集へ進みます。';
+  String get evalPreparedHint => '次へで表紙と機器リストを書きます。';
+
+  @override
+  String get documentsTitle => '表紙と機器リスト';
+
+  @override
+  String get documentsBody => '表紙と評価結果を確認して書き、続けて機器リストとカメラ視野を評価レポートに記入します。';
+
+  @override
+  String get documentsMissing => '先に案件のフォルダを作ってください。';
+
+  @override
+  String get cameraMissing => '先に表紙と機器リストを書いてください。';
 
   @override
   String get coverTitle => '表紙と評価結果';
@@ -1236,5 +1257,141 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsFileMissing => '指定したテンプレートが見つかりません';
 
   @override
+  String get settingsSvgRoot => '部品図フォルダ（svg_cache）';
+
+  @override
+  String get settingsSvgRootHint =>
+      'カメラレイアウトが読む部品図です。空欄のときは、初めて使うときにフォルダを選びます。';
+
+  @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';
+
+  @override
+  String get layoutButton => 'カメラレイアウト';
+
+  @override
+  String get layoutTitle => 'カメラレイアウト';
+
+  @override
+  String get layoutStages => 'ステージ';
+
+  @override
+  String get layoutPattern => '配置パターン';
+
+  @override
+  String get layoutSpacing => '間隔 mm';
+
+  @override
+  String get layoutSpacingHint => '空欄は自動（最大幅+20）';
+
+  @override
+  String get layoutAngles => '角度（空欄は既定）';
+
+  @override
+  String get layoutViewFront => '正面図（側面図）';
+
+  @override
+  String get layoutViewTop => '平面図（上から）';
+
+  @override
+  String get layoutWorkWidth => 'ワーク幅 mm';
+
+  @override
+  String get layoutCameras => 'カメラ';
+
+  @override
+  String get layoutLights => '照明';
+
+  @override
+  String get layoutId => 'ID';
+
+  @override
+  String get layoutCameraModel => 'カメラ型式';
+
+  @override
+  String get layoutLensModel => 'レンズ型式';
+
+  @override
+  String get layoutTilt => '角度°';
+
+  @override
+  String get layoutWd => 'WD mm';
+
+  @override
+  String get layoutOffsetX => '位置X mm';
+
+  @override
+  String get layoutFlags => '注意';
+
+  @override
+  String get layoutLightModel => '型式';
+
+  @override
+  String get layoutBase => '基準';
+
+  @override
+  String get layoutKind => '種類';
+
+  @override
+  String get layoutDistance => '距離 mm';
+
+  @override
+  String get layoutKindCoaxial => '同軸';
+
+  @override
+  String get layoutKindBacklight => '面照明';
+
+  @override
+  String get layoutKindOther => 'その他';
+
+  @override
+  String get layoutReset => '既定に戻す';
+
+  @override
+  String get layoutWrite => 'スライドに書き込む';
+
+  @override
+  String get layoutPreview => 'プレビュー';
+
+  @override
+  String get layoutNotes => '注意';
+
+  @override
+  String get layoutWriting => 'スライドに書き込んでいます';
+
+  @override
+  String get layoutLoading => '機器リストから配置を読み込んでいます';
+
+  @override
+  String get layoutPreviewing => 'プレビューを更新しています';
+
+  @override
+  String get layoutSpecFailed => '機器リストから配置を作れませんでした';
+
+  @override
+  String get layoutReload => '再読み込み';
+
+  @override
+  String get layoutPreviewFailed => 'プレビューを更新できませんでした';
+
+  @override
+  String get layoutWriteFailed => 'スライドに書き込めませんでした';
+
+  @override
+  String get layoutSvgTitle => '部品図のフォルダ';
+
+  @override
+  String get layoutSvgBody => 'カメラレイアウトは部品図（svg_cache）を読みます。フォルダを選んでください。';
+
+  @override
+  String get layoutSvgMissing => '部品図のフォルダが設定されていません';
+
+  @override
+  String get layoutNoStages => 'カメラのあるステージがありません';
+
+  @override
+  String get layoutNoPreview => 'プレビューはまだありません';
+
+  @override
+  String get layoutAutoHint => '空欄は自動';
 }

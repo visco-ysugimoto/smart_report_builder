@@ -3,6 +3,7 @@ import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/settings_dialog.dart';
 
@@ -115,10 +116,14 @@ class _StepIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final state = AppScope.stateOf(context);
+    final service = AppScope.serviceOf(context);
     final steps = [
       (WorkflowStep.start, '1', l10n.stepStart),
-      (WorkflowStep.master, '2', l10n.stepMaster),
-      (WorkflowStep.expand, '3', l10n.stepExpand),
+      (WorkflowStep.documents, '2', l10n.stepDocuments),
+      (WorkflowStep.camera, '3', l10n.stepCamera),
+      (WorkflowStep.master, '4', l10n.stepMaster),
+      (WorkflowStep.expand, '5', l10n.stepExpand),
     ];
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -129,29 +134,37 @@ class _StepIndicator extends StatelessWidget {
               number: steps[i].$2,
               label: steps[i].$3,
               active: steps[i].$1 == step,
-              completed: _isCompleted(step, steps[i].$1),
+              completed: step.index > steps[i].$1.index,
+              enabled: state.canOpen(steps[i].$1),
+              onTap: () => _openStep(service, state, steps[i].$1),
             ),
           ),
           if (i < steps.length - 1)
             Container(
-              width: 36,
+              width: 16,
               height: 1,
-              margin: const EdgeInsets.symmetric(horizontal: 8),
+              margin: const EdgeInsets.symmetric(horizontal: 4),
               color: Theme.of(context).colorScheme.outlineVariant,
             ),
         ],
       ],
     );
   }
+}
 
-  bool _isCompleted(WorkflowStep current, WorkflowStep candidate) {
-    const order = {
-      WorkflowStep.start: 0,
-      WorkflowStep.master: 1,
-      WorkflowStep.expand: 2,
-    };
-    return order[current]! > order[candidate]!;
+Future<void> _openStep(
+  ReportService service,
+  AppState state,
+  WorkflowStep step,
+) async {
+  if (!state.canOpen(step) || state.busy) return;
+  if (step == WorkflowStep.master &&
+      !state.hasOpenProject &&
+      state.evaluationCase != null) {
+    await service.openEvaluationEditor();
+    return;
   }
+  state.setStep(step);
 }
 
 class _StepDot extends StatelessWidget {
@@ -160,12 +173,16 @@ class _StepDot extends StatelessWidget {
     required this.label,
     required this.active,
     required this.completed,
+    required this.enabled,
+    required this.onTap,
   });
 
   final String number;
   final String label;
   final bool active;
   final bool completed;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -181,7 +198,7 @@ class _StepDot extends StatelessWidget {
         : completed
         ? scheme.primary
         : scheme.onSurfaceVariant;
-    return Row(
+    final dot = Row(
       children: [
         Container(
           width: 26,
@@ -217,6 +234,14 @@ class _StepDot extends StatelessWidget {
           ),
         ),
       ],
+    );
+    return Opacity(
+      opacity: enabled || active ? 1 : 0.45,
+      child: InkWell(
+        key: Key('step-$label'),
+        onTap: enabled ? onTap : null,
+        child: dot,
+      ),
     );
   }
 }

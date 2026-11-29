@@ -1,0 +1,418 @@
+"""シーンを python-pptx でスライドに書く。
+
+図の貼り方(依存の追加なし):
+  1. 目印・寸法を消した SVG から、Pillow だけで PNG を作る(raster.py)。
+  2. その PNG で普通の画像(p:pic)を作る。PowerPoint 2016 より前や LibreOffice は、これを表示する。
+  3. SVG をパッケージの部品(image/svg+xml)として加え、画像の a:blip に
+     a:extLst/a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"/asvg:svgBlip r:embed="…" を付ける。
+     PowerPoint 2016 以降(Microsoft 365)は SVG の方を表示する(「図形に変換」で編集もできる)。
+  PowerPoint が自分で SVG を貼ったときと同じ形。
+
+作った図形はすべて名前の先頭が「OL_」で、ステージごとに 1 つのグループ「OL_layout_<ステージ>」にまとめる。
+もう一度実行すると、前に作った OL_ の図形を消してから作り直す(手で足した図形・テンプレートの図形は消さない)。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+from copy import deepcopy
+
+from lxml import etree
+from pptx.dml.color import RGBColor
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part as OpcPart
+from pptx.opc.packuri import PackURI
+from pptx.oxml.ns import qn
+from pptx.util import Pt
+
+from .labels import LABEL_FONT_NAME, text_width
+from .library import cropped_svg
+from .raster import svg_to_png
+from .scene import Box, Line, Pic, Scene, Text
+
+PREFIX = "OL_"
+SVG_EXT_URI = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
+ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+PNG_PX_PER_PT = 4.0
+LAYOUT_SLIDE_PREFIX = "Slide_CAM_Layout"
+LAYOUT_TITLE = "カメラレイアウト"
+
+
+# ---------------------------------------------------------------- スライドを探す・増やす
+
+def slide_c_name(slide) -> str | None:
+    el = slide._element.find(qn("p:cSld"))
+    return (el.get("name") or None) if el is not None else None
+
+
+def set_slide_c_name(slide, name: str) -> None:
+    slide._element.find(qn("p:cSld")).set("name", name)
+
+
+def _on_slide(shape, sw: int, sh: int) -> bool:
+    if shape.left is None or shape.top is None:
+        return True
+    return shape.left < sw and shape.top < sh and shape.left + (shape.width or 0) > 0 and shape.top + (shape.height or 0) > 0
+
+
+def _plain(shape) -> str:
+    return shape.text_frame.text if shape.has_text_frame else ""
+
+
+def _is_layout_slide(slide) -> bool:
+    if (slide_c_name(slide) or "").startswith(LAYOUT_SLIDE_PREFIX):
+        return True
+    for sh in slide.shapes:
+        if sh.has_text_frame and _plain(sh).replace("\n", "").replace(" ", "").startswith(LAYOUT_TITLE):
+            return True
+    return False
+
+
+def layout_slides(prs) -> list:
+    """カメラレイアウトのスライド(スライド名「Slide_CAM_Layout…」か、題名「カメラレイアウト」)を順に。"""
+    return [s for s in prs.slides if _is_layout_slide(s)]
+
+
+def slide_with_group(prs, group_name: str):
+    """前に描いたグループ(OL_layout_<ステージ>)のあるスライド。描き直しで同じスライドを使うため。"""
+    for s in prs.slides:
+        if any(sh.name == group_name for sh in s.shapes):
+            return s
+    return None
+
+
+def unique_layout_name(prs, start: int) -> str:
+    names = {slide_c_name(s) for s in prs.slides}
+    n = start
+    while f"{LAYOUT_SLIDE_PREFIX}{n}" in names:
+        n += 1
+    return f"{LAYOUT_SLIDE_PREFIX}{n}"
+
+
+def find_slide(prs, name: str):
+    return next((s for s in prs.slides if slide_c_name(s) == name), None)
+
+
+def duplicate_slide(prs, slide):
+    """同じレイアウトでスライドを複製し、元のすぐ後ろに置く。前に作った OL_ の図形はコピーしない。"""
+    dest = prs.slides.add_slide(slide.slide_layout)
+    for sh in list(dest.shapes):
+        sh._element.getparent().remove(sh._element)
+    mapping = {}
+    for rel in slide.part.rels.values():
+        if rel.reltype in (RT.SLIDE_LAYOUT, RT.NOTES_SLIDE):
+            continue
+        if rel.is_external:
+            mapping[rel.rId] = dest.part.rels.get_or_add_ext_rel(rel.reltype, rel.target_ref)
+        else:
+            mapping[rel.rId] = dest.part.relate_to(rel.target_part, rel.reltype)
+    for sh in slide.shapes:
+        if (sh.name or "").startswith(PREFIX):
+            continue
+        el = deepcopy(sh._element)
+        for node in el.iter():
+            for k, v in list(node.attrib.items()):
+                if k.startswith("{%s}" % R_NS) and v in mapping:
+                    node.set(k, mapping[v])
+        dest.shapes._spTree.append(el)
+    lst = prs.slides._sldIdLst
+    ids = list(lst)
+    src_ix = next(i for i, s in enumerate(prs.slides) if s.slide_id == slide.slide_id)
+    el = ids[-1]
+    lst.remove(el)
+    lst.insert(src_ix + 1, el)
+    return dest
+
+
+def set_stage_title(slide, index: int) -> None:
+    """題名の「(ステージN)」の N をステージの番号に書き換える(書式は残す)。"""
+    for sh in slide.shapes:
+        if not sh.has_text_frame or LAYOUT_TITLE not in sh.text_frame.text:
+            continue
+        for p in sh.text_frame.paragraphs:
+            for r in p.runs:
+                if re.search(r"ステージ\s*\d+", r.text):
+                    r.text = re.sub(r"ステージ\s*\d+", f"ステージ{index}", r.text)
+                    return
+
+
+def clear_generated(slide) -> int:
+    n = 0
+    for sh in list(slide.shapes):
+        if (sh.name or "").startswith(PREFIX):
+            sh._element.getparent().remove(sh._element)
+            n += 1
+    return n
+
+
+# ---------------------------------------------------------------- 描画範囲
+
+def _text_bottom(shape) -> float:
+    """テキストの下端の目安(pt)。大きな枠でも、文字の行数から見積もる。"""
+    top = shape.top / 12700
+    tf = shape.text_frame
+    lines = 0
+    size_sum = 0.0
+    for p in tf.paragraphs:
+        sz = None
+        for r in p.runs:
+            if r.font.size:
+                sz = r.font.size.pt
+        sz = sz or 14.0
+        lines += 1
+        size_sum += sz * 1.25
+    bottom_text = top + size_sum + 8
+    return min(top + shape.height / 12700, bottom_text)
+
+
+def detect_area(slide, slide_w: float, slide_h: float) -> tuple[float, float, float, float]:
+    """図を描く範囲 (左, 上, 幅, 高さ) を pt で。題名・「単位」の下、<注釈> の上。"""
+    sw, sh = int(slide_w * 12700), int(slide_h * 12700)
+    top, bottom = 40.0, slide_h - 20
+    left, right = 15.0, slide_w - 15
+    note = None
+    for shp in slide.shapes:
+        if not _on_slide(shp, sw, sh) or shp.top is None:
+            continue
+        if (shp.name or "").startswith(PREFIX):
+            continue
+        t = shp.top / 12700
+        txt = _plain(shp)
+        if "注釈" in txt and t > slide_h * 0.4:
+            if note is None or t < note.top / 12700:
+                note = shp
+            continue
+        if t < slide_h * 0.45:
+            if shp.has_text_frame:
+                if not txt.strip():
+                    continue          # 空のテキスト枠は無視
+                b = _text_bottom(shp)
+            else:
+                b = t + (shp.height or 0) / 12700
+            top = max(top, b)
+    if note is not None:
+        bottom = note.top / 12700
+        left = max(left, note.left / 12700)
+        right = min(right, (note.left + note.width) / 12700)
+    top += 4
+    bottom -= 4
+    if bottom - top < 80:
+        top = max(40.0, bottom - 80)
+    return left, top, right - left, bottom - top
+
+
+def _run_size(p, default: float = 14.0) -> float:
+    for r in p.runs:
+        if r.font.size:
+            return r.font.size.pt
+    return default
+
+
+def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[float, float, float, float]]:
+    """テンプレートの文字・図の範囲 (x0, y0, x1, y1) pt。<注釈> と OL_ の図形と空の枠は除く。
+    大きな文字枠(本文のプレースホルダーなど)は、実際の文字の幅と行数から見積もる。"""
+    sw, sh = int(slide_w * 12700), int(slide_h * 12700)
+    out = []
+    for shp in slide.shapes:
+        if not _on_slide(shp, sw, sh) or shp.top is None or shp.left is None:
+            continue
+        if (shp.name or "").startswith(PREFIX):
+            continue
+        x0, y0 = shp.left / 12700, shp.top / 12700
+        x1, y1 = x0 + (shp.width or 0) / 12700, y0 + (shp.height or 0) / 12700
+        txt = _plain(shp)
+        if "注釈" in txt and y0 > slide_h * 0.4:
+            continue
+        if shp.has_text_frame:
+            if not txt.strip():
+                continue
+            if (x1 - x0) > slide_w * 0.3:          # 大きな枠: 左寄せの文字として幅を見積もる
+                tf = shp.text_frame
+                ins = (tf.margin_left or 91440) / 12700
+                wmax = 0.0
+                for p in tf.paragraphs:
+                    t = "".join(r.text for r in p.runs)
+                    if t.strip():
+                        wmax = max(wmax, text_width(t, _run_size(p)))
+                x1 = min(x1, x0 + ins + wmax * 1.06 + ins)
+            y1 = _text_bottom(shp)
+        out.append((x0, y0, x1, y1))
+    return out
+
+
+def layout_region(slide, slide_w: float, slide_h: float):
+    """(範囲, 避ける文字, 並べ方)。
+    縦向きのスライド: detect_area(題名・本文の下、<注釈> の上)で上下に並べる("stack")。
+    横向きのスライド: 題名の下から <注釈> の上までの広い範囲を使い、本文などの文字は避けて左右の列に並べる("columns")。"""
+    if slide_w <= slide_h:
+        return detect_area(slide, slide_w, slide_h), [], "stack"
+    L, _, W, _ = detect_area(slide, slide_w, slide_h)
+    obst = template_obstacles(slide, slide_w, slide_h)
+    sw, sh = int(slide_w * 12700), int(slide_h * 12700)
+    bottom = slide_h - 20
+    for shp in slide.shapes:
+        if _on_slide(shp, sw, sh) and shp.top is not None and not (shp.name or "").startswith(PREFIX):
+            t = shp.top / 12700
+            if "注釈" in _plain(shp) and t > slide_h * 0.4:
+                bottom = min(bottom, t)
+    top = 40.0
+    for (x0, y0, x1, y1) in obst:
+        if y0 < slide_h * 0.12:                     # 題名の帯
+            top = max(top, y1)
+    top += 4
+    bottom -= 4
+    return (L, top, W, bottom - top), [o for o in obst if o[1] >= slide_h * 0.12 or o[3] > top], "columns"
+
+
+# ---------------------------------------------------------------- 図形を書く
+
+class _SvgParts:
+    """同じ SVG はパッケージに 1 回だけ入れる。"""
+
+    def __init__(self, prs):
+        self.prs = prs
+        self.cache: dict[str, OpcPart] = {}
+
+    def get(self, svg: str) -> OpcPart:
+        key = hashlib.sha1(svg.encode("utf-8")).hexdigest()
+        if key not in self.cache:
+            pkg = self.prs.part.package
+            name = pkg.next_partname("/ppt/media/image%d.svg")
+            self.cache[key] = OpcPart(PackURI(str(name)), "image/svg+xml", pkg, svg.encode("utf-8"))
+        return self.cache[key]
+
+
+_PNG_CACHE: dict[str, bytes] = {}
+
+
+def _svg_for(pic: Pic) -> str:
+    return cropped_svg(pic.part, pic.crop) if pic.crop else pic.part.clean_svg
+
+
+def _png_for(pic: Pic) -> bytes:
+    """PNG の代わりの画像。svg_cache に同じ名前の PNG があっても、目印が写っているので使わず、SVG から作る。"""
+    svg = _svg_for(pic)
+    key = hashlib.sha1(svg.encode("utf-8")).hexdigest()
+    if key not in _PNG_CACHE:
+        x0, y0, x1, y1 = pic.crop or (0.0, 0.0, pic.part.w, pic.part.h)
+        buf = io.BytesIO()
+        svg_to_png(svg, x1 - x0, y1 - y0, PNG_PX_PER_PT).save(buf, format="PNG")
+        _PNG_CACHE[key] = buf.getvalue()
+    return _PNG_CACHE[key]
+
+
+def _rgb(c) -> RGBColor:
+    return RGBColor(*c)
+
+
+def _add_pic(shapes, slide, svgs: _SvgParts, p: Pic):
+    pic = shapes.add_picture(io.BytesIO(_png_for(p)), Pt(p.cx - p.w / 2), Pt(p.cy - p.h / 2), Pt(p.w), Pt(p.h))
+    part = svgs.get(_svg_for(p))
+    rid = slide.part.relate_to(part, RT.IMAGE)
+    blip = pic._element.find(".//" + qn("a:blip"))
+    ext_lst = blip.find(qn("a:extLst"))
+    if ext_lst is None:
+        ext_lst = etree.SubElement(blip, qn("a:extLst"))
+    ext = etree.SubElement(ext_lst, qn("a:ext"), uri=SVG_EXT_URI)
+    svg_blip = etree.SubElement(ext, "{%s}svgBlip" % ASVG_NS, nsmap={"asvg": ASVG_NS})
+    svg_blip.set("{%s}embed" % R_NS, rid)
+    pic.rotation = p.rot
+    pic.name = p.name
+    return pic
+
+
+def _add_box(shapes, b: Box):
+    shp = shapes.add_shape(MSO_SHAPE.OVAL if b.ellipse else MSO_SHAPE.RECTANGLE, Pt(b.x), Pt(b.y), Pt(max(b.w, 0.5)),
+                           Pt(max(b.h, 0.5)))
+    shp.fill.solid()
+    shp.fill.fore_color.rgb = _rgb(b.fill)
+    if b.transparency:
+        _set_alpha(shp._element.spPr.find(qn("a:solidFill")), b.transparency)
+    shp.line.color.rgb = _rgb(b.line)
+    shp.line.width = Pt(0.5)
+    shp.shadow.inherit = False
+    if shp.has_text_frame:
+        shp.text_frame.text = ""
+    shp.name = b.name
+    return shp
+
+
+def _set_alpha(solid_fill, transparency: float) -> None:
+    if solid_fill is None:
+        return
+    clr = solid_fill[0]
+    a = etree.SubElement(clr, qn("a:alpha"))
+    a.set("val", str(int(round((1 - transparency) * 100000))))
+
+
+def _add_line(shapes, ln: Line):
+    c = shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Pt(ln.x1), Pt(ln.y1), Pt(ln.x2), Pt(ln.y2))
+    c.line.color.rgb = _rgb(ln.color)
+    c.line.width = Pt(ln.width)
+    if ln.dash:
+        c.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    if ln.arrows:
+        lnel = c._element.spPr.find(qn("a:ln"))
+        for tag in ("a:headEnd", "a:tailEnd"):
+            e = etree.SubElement(lnel, qn(tag))
+            e.set("type", "triangle")
+            e.set("w", "sm")
+            e.set("len", "sm")
+    c.name = ln.name
+    return c
+
+
+def _add_text(shapes, t: Text):
+    tb = shapes.add_textbox(Pt(t.x), Pt(t.y), Pt(t.w), Pt(t.h))
+    tf = tb.text_frame
+    tf.word_wrap = bool(t.wrap)
+    tf.auto_size = MSO_AUTO_SIZE.NONE
+    tf.margin_left = tf.margin_right = Pt(1)
+    tf.margin_top = tf.margin_bottom = Pt(0)
+    tf.vertical_anchor = MSO_ANCHOR.TOP if t.wrap else MSO_ANCHOR.MIDDLE
+    for i, line in enumerate(t.text.split("\n")):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.alignment = {1: PP_ALIGN.LEFT, 2: PP_ALIGN.CENTER, 3: PP_ALIGN.RIGHT}[t.align]
+        r = p.add_run()
+        r.text = line
+        r.font.size = Pt(t.size)
+        r.font.color.rgb = _rgb(t.color)
+        r.font.name = LABEL_FONT_NAME
+        rpr = r._r.get_or_add_rPr()
+        ea = rpr.find(qn("a:ea"))
+        if ea is None:
+            ea = etree.SubElement(rpr, qn("a:ea"))
+        ea.set("typeface", LABEL_FONT_NAME)
+    if t.fill:
+        tb.fill.solid()
+        tb.fill.fore_color.rgb = _rgb(t.fill)
+        if t.fill_transparency:
+            _set_alpha(tb._element.spPr.find(qn("a:solidFill")), t.fill_transparency)
+    if t.rot:
+        tb.rotation = t.rot
+    tb.name = t.name
+    return tb
+
+
+def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None:
+    """シーンをスライドに書く。前に作った OL_ の図形は先に消す。"""
+    clear_generated(slide)
+    svgs = svgs or _SvgParts(prs)
+    grp = slide.shapes.add_group_shape()
+    grp.name = f"{PREFIX}layout_{scene.stage}"
+    for it in scene.items:
+        if isinstance(it, Pic):
+            _add_pic(grp.shapes, slide, svgs, it)
+        elif isinstance(it, Box):
+            _add_box(grp.shapes, it)
+        elif isinstance(it, Line):
+            _add_line(grp.shapes, it)
+        elif isinstance(it, Text):
+            _add_text(grp.shapes, it)
