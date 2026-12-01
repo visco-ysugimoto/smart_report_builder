@@ -65,11 +65,10 @@ $python = (Get-Command python -ErrorAction Stop).Source
 & $python -m venv $venvDir
 if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
 
-$pip = Join-Path $venvDir "Scripts\pip.exe"
 $venvPython = Join-Path $venvDir "Scripts\python.exe"
-& $pip install --upgrade pip
+& $venvPython -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
-& $pip install "$ProjectRoot"
+& $venvPython -m pip install "$ProjectRoot"
 if ($LASTEXITCODE -ne 0) { throw "pip install smart-report-builder failed" }
 
 # 動作確認: 同梱 Python からパッケージを import できること
