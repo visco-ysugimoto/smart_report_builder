@@ -16,6 +16,19 @@ from .library import JOIN, LIGHT, TIP
 
 DIM_OFF = 10.0   # 寸法線と外形の間(mm)
 DIM_EXT = 2.0    # 補助線の延長(mm)
+# 縮尺 s が分かっているときは、スライド上(pt)で最低これだけ離す(縮尺が小さくても寸法が詰まらないように)
+DIM_OFF_PT = 9.0     # 外形 → 寸法線
+DIM_EXT_PT = 2.5     # 補助線の延長
+WD_GAP_PT = 20.0     # 内側の寸法線(長さ・LWD)→ WD の寸法線。内側の寸法値(約 11pt)+ 余白
+
+
+def dim_gaps(scale: float | None = None) -> tuple[float, float, float]:
+    """(外形→寸法線, 補助線の延長, 内側→WD の寸法線) の間隔(mm)。
+    scale(pt/mm)を渡すと、スライド上で DIM_OFF_PT などより狭くならないように広げる。None なら従来の mm 固定。"""
+    if not scale or scale <= 0:
+        return DIM_OFF, DIM_EXT, WD_GAP
+    return (max(DIM_OFF, DIM_OFF_PT / scale), max(DIM_EXT, DIM_EXT_PT / scale),
+            max(WD_GAP, WD_GAP_PT / scale))
 
 
 @dataclass
@@ -94,7 +107,8 @@ def out_sign(layout: StageLayout, cam: CameraResult) -> tuple[int, float, float]
     return (1 if (-dy) * ox + dx * oy >= 0 else -1), ox, oy
 
 
-def camera_dims(layout: StageLayout, cam: CameraResult) -> CameraDims | None:
+def camera_dims(layout: StageLayout, cam: CameraResult, scale: float | None = None) -> CameraDims | None:
+    OFF, EXT, _ = dim_gaps(scale)
     kc, kl = cam.camera, cam.lens
     pc, pl = kc.part, kl.part
     mc, ml = pc.ax_mark, pl.ax_mark
@@ -123,7 +137,7 @@ def camera_dims(layout: StageLayout, cam: CameraResult) -> CameraDims | None:
     else:
         u_tip, len_l = pl.u_min, -pl.u_min
     v_ll, v_d = dim_value(len_l, pl.dim_texts), dim_value(len_d, pl.dim_texts)
-    d = max(ec, el) + DIM_OFF
+    d = max(ec, el) + OFF
     lines: list[DimLine] = []
 
     def seg(kind, p1, p2, text="", mode=0, nx=0.0, ny=0.0):
@@ -133,30 +147,30 @@ def camera_dims(layout: StageLayout, cam: CameraResult) -> CameraDims | None:
     p1, p2, p3 = kc.local(mc, u_rear, sc * d), kc.local(mc, 0, sc * d), kl.local(ml, u_tip, sl * d)
     seg("dim", p1, p2, f"{v_l.value:.1f}", 1, -dy * sc, dx * sc)
     seg("dim", p2, p3, f"{v_ll.value:.1f}", 1, -dy * sc, dx * sc)
-    seg("ext", kc.local(mc, u_rear, sc * (ec + DIM_EXT)), kc.local(mc, u_rear, sc * (d + DIM_EXT)))
-    seg("ext", kc.local(mc, 0, sc * (ec + DIM_EXT)), kc.local(mc, 0, sc * (d + DIM_EXT)))
-    seg("ext", kl.local(ml, u_tip, sl * (el + DIM_EXT)), kl.local(ml, u_tip, sl * (d + DIM_EXT)))
+    seg("ext", kc.local(mc, u_rear, sc * (ec + EXT)), kc.local(mc, u_rear, sc * (d + EXT)))
+    seg("ext", kc.local(mc, 0, sc * (ec + EXT)), kc.local(mc, 0, sc * (d + EXT)))
+    seg("ext", kl.local(ml, u_tip, sl * (el + EXT)), kl.local(ml, u_tip, sl * (d + EXT)))
     # 2) カメラの幅: 背面の後ろ。文字は外側の端の先
-    a = kc.local(mc, u_rear - DIM_OFF, sc * (pc.r_pos if sc > 0 else pc.r_neg))
-    b = kc.local(mc, u_rear - DIM_OFF, -sc * (pc.r_neg if sc > 0 else pc.r_pos))
+    a = kc.local(mc, u_rear - OFF, sc * (pc.r_pos if sc > 0 else pc.r_neg))
+    b = kc.local(mc, u_rear - OFF, -sc * (pc.r_neg if sc > 0 else pc.r_pos))
     seg("dim", b, a, f"{v_w.value:.1f}", 2)
-    seg("ext", kc.local(mc, u_rear - DIM_EXT, pc.r_pos), kc.local(mc, u_rear - DIM_OFF - DIM_EXT, pc.r_pos))
-    seg("ext", kc.local(mc, u_rear - DIM_EXT, -pc.r_neg), kc.local(mc, u_rear - DIM_OFF - DIM_EXT, -pc.r_neg))
+    seg("ext", kc.local(mc, u_rear - EXT, pc.r_pos), kc.local(mc, u_rear - OFF - EXT, pc.r_pos))
+    seg("ext", kc.local(mc, u_rear - EXT, -pc.r_neg), kc.local(mc, u_rear - OFF - EXT, -pc.r_neg))
     # 3) レンズの外径: 先端の前(ワーク側)。文字は線の中央のワーク側
     r = len_d / 2
     fw = 1 if ml == TIP else -1
-    seg("dim", kl.local(ml, u_tip + fw * DIM_OFF, sl * r), kl.local(ml, u_tip + fw * DIM_OFF, -sl * r),
+    seg("dim", kl.local(ml, u_tip + fw * OFF, sl * r), kl.local(ml, u_tip + fw * OFF, -sl * r),
         f"φ{v_d.value:.1f}", 1, dx, dy)
-    seg("ext", kl.local(ml, u_tip + fw * DIM_EXT, r), kl.local(ml, u_tip + fw * (DIM_OFF + DIM_EXT), r))
-    seg("ext", kl.local(ml, u_tip + fw * DIM_EXT, -r), kl.local(ml, u_tip + fw * (DIM_OFF + DIM_EXT), -r))
+    seg("ext", kl.local(ml, u_tip + fw * EXT, r), kl.local(ml, u_tip + fw * (OFF + EXT), r))
+    seg("ext", kl.local(ml, u_tip + fw * EXT, -r), kl.local(ml, u_tip + fw * (OFF + EXT), -r))
     return CameraDims(cam.id, lines, v_l, v_w, v_ll, v_d)
 
 
-def stage_dims(layout: StageLayout) -> dict[str, CameraDims]:
+def stage_dims(layout: StageLayout, scale: float | None = None) -> dict[str, CameraDims]:
     out = {}
     for cam in layout.cameras:
         if cam.ok:
-            d = camera_dims(layout, cam)
+            d = camera_dims(layout, cam, scale)
             if d:
                 out[cam.id] = d
     return out
@@ -182,11 +196,14 @@ def fmt_dim(v: float) -> str:
     return t[:-2] if t.endswith(".0") else t
 
 
-def light_dims(layout: StageLayout, light: LightResult, taken: list | None = None) -> LightDims | None:
+def light_dims(layout: StageLayout, light: LightResult, taken: list | None = None,
+               scale: float | None = None) -> LightDims | None:
     """LWD の寸法線: 照明の光軸に平行に、照明の外形の横へ DIM_OFF 離して引く(カメラの寸法と同じ描き方)。
     置く側 = 縦向きの照明は発光面が中央より左なら左、それ以外は右、横向きの照明は上。
     ただし、その側が先に置いた LWD の寸法線や図(カメラ・レンズ)と込み合うなら反対側(taken = 先に置いた線の点)。
     照明ラベルは寸法線と同じ側の、文字の外側に置く。補助線は発光面の端と基準点(ワーク)から。文字は値だけ(「38.3」「25」)で、線の中央の外側。"""
+    OFF, EXT, _ = dim_gaps(scale)
+    kz = OFF / DIM_OFF                           # 込み具合の判定も同じ割合で広げる
     k = light.placed
     if not light.ok or k is None or LIGHT not in k.part.marks or light.distance < MIN_LWD:
         return None
@@ -203,13 +220,13 @@ def light_dims(layout: StageLayout, light: LightResult, taken: list | None = Non
         want = -1.0 if light.face[0] < -1 else 1.0
         sv = 1 if nvx * want > 0 else -1
     def pts(sg):
-        e = (part.r_pos if sg > 0 else part.r_neg) + DIM_OFF
-        return [k.local(LIGHT, u_end * t / 4, sg * (e + w)) for t in range(5) for w in (0.0, 8.0)]
+        e = (part.r_pos if sg > 0 else part.r_neg) + OFF
+        return [k.local(LIGHT, u_end * t / 4, sg * (e + w)) for t in range(5) for w in (0.0, 8.0 * kz)]
 
     def crowd(sg):
         n = 0
         for (x, y) in pts(sg):
-            n += sum(1 for (tx, ty) in (taken or []) if abs(tx - x) < 9 and abs(ty - y) < 9)
+            n += sum(1 for (tx, ty) in (taken or []) if abs(tx - x) < 9 * kz and abs(ty - y) < 9 * kz)
             for kk in layout.placed:
                 if kk.role == "照明":
                     continue
@@ -225,22 +242,22 @@ def light_dims(layout: StageLayout, light: LightResult, taken: list | None = Non
     if taken is not None:
         taken.extend(pts(sv))
     edge = part.r_pos if sv > 0 else part.r_neg
-    d = edge + DIM_OFF
+    d = edge + OFF
     lines: list[DimLine] = []
     a, b = k.local(LIGHT, 0, sv * d), k.local(LIGHT, u_end, sv * d)
     lines.append(DimLine("dim", a[0], a[1], b[0], b[1], fmt_dim(light.distance), 1, sv * nvx, sv * nvy))
-    p1, p2 = k.local(LIGHT, 0, sv * (edge + DIM_EXT)), k.local(LIGHT, 0, sv * (d + DIM_EXT))
+    p1, p2 = k.local(LIGHT, 0, sv * (edge + EXT)), k.local(LIGHT, 0, sv * (d + EXT))
     lines.append(DimLine("ext", p1[0], p1[1], p2[0], p2[1]))
-    p1, p2 = k.local(LIGHT, u_end, sv * DIM_EXT), k.local(LIGHT, u_end, sv * (d + DIM_EXT))
+    p1, p2 = k.local(LIGHT, u_end, sv * EXT), k.local(LIGHT, u_end, sv * (d + EXT))
     lines.append(DimLine("ext", p1[0], p1[1], p2[0], p2[1]))
     return LightDims(light.id, lines, light.distance, d, sv * nvx, sv * nvy)
 
 
-def stage_light_dims(layout: StageLayout) -> dict[str, LightDims]:
+def stage_light_dims(layout: StageLayout, scale: float | None = None) -> dict[str, LightDims]:
     out = {}
     taken: list = []
     for l in layout.lights:
-        d = light_dims(layout, l, taken)
+        d = light_dims(layout, l, taken, scale)
         if d:
             out[l.id] = d
     return out
@@ -258,10 +275,11 @@ class WdDims:
 WD_GAP = 2 * DIM_OFF + 6     # 内側の寸法線(カメラ・レンズの長さ、LWD)から WD の寸法線までの間(mm)
 
 
-def wd_dims(layout: StageLayout, cam: CameraResult, inner=()) -> WdDims | None:
+def wd_dims(layout: StageLayout, cam: CameraResult, inner=(), scale: float | None = None) -> WdDims | None:
     """WD の寸法線: 光軸に平行に、カメラ・レンズの長さの寸法線のさらに外側(同じ側)に引く。
     レンズ先端(TIP)からピント面中心(ワーク)まで。文字「WD:152.6」は線の中央の外側。
     inner = 先に描く寸法(LWD など)。同じ側で WD の範囲にかかる線があれば、その外側へ出す。"""
+    OFF, EXT, GAP = dim_gaps(scale)
     if not cam.ok or cam.wd_used <= 0:
         return None
     kc, kl = cam.camera, cam.lens
@@ -288,33 +306,38 @@ def wd_dims(layout: StageLayout, cam: CameraResult, inner=()) -> WdDims | None:
     ax, ay = e0[0] - o0[0], e0[1] - o0[1]
     al = math.hypot(ax, ay) or 1.0
     ax, ay = ax / al, ay / al
-    dw = max(ec, el) + DIM_OFF + WD_GAP              # カメラ・レンズの長さの寸法線(max(ec, el)+DIM_OFF)の外側
+    dw = max(ec, el) + OFF + GAP              # カメラ・レンズの長さの寸法線(max(ec, el)+OFF)の外側
     for d in inner:
         for ln in d.lines:
             if ln.kind != "dim":
+                continue
+            # WD と平行な線(同じ向きに並ぶ寸法)だけ避ける。直交する他のカメラの寸法まで避けると WD が遠くへ飛ぶ
+            if ln.length <= 0 or abs(((ln.x2 - ln.x1) * ax + (ln.y2 - ln.y1) * ay) / ln.length) < 0.9:
                 continue
             dists, us = [], []
             for (x, y) in ((ln.x1, ln.y1), (ln.x2, ln.y2)):
                 dists.append((x - o0[0]) * nvx + (y - o0[1]) * nvy)
                 us.append((x - o0[0]) * ax + (y - o0[1]) * ay)
             if min(dists) > 0 and max(us) > 0 and min(us) < cam.wd_used:
-                dw = max(dw, max(dists) + WD_GAP)
+                dw = max(dw, max(dists) + GAP)
     lines: list[DimLine] = []
     a, b = kl.local(ml, u_tip, sl * dw), kl.local(ml, u_end, sl * dw)
     lines.append(DimLine("dim", a[0], a[1], b[0], b[1], "WD:" + fmt_dim(cam.wd_used), 1, nvx, nvy))
-    p1, p2 = kl.local(ml, u_tip, sl * (el + DIM_EXT)), kl.local(ml, u_tip, sl * (dw + DIM_EXT))
+    p1, p2 = kl.local(ml, u_tip, sl * (el + EXT)), kl.local(ml, u_tip, sl * (dw + EXT))
     lines.append(DimLine("ext", p1[0], p1[1], p2[0], p2[1]))
-    p1, p2 = kl.local(ml, u_end, sl * DIM_EXT), kl.local(ml, u_end, sl * (dw + DIM_EXT))
+    p1, p2 = kl.local(ml, u_end, sl * EXT), kl.local(ml, u_end, sl * (dw + EXT))
     lines.append(DimLine("ext", p1[0], p1[1], p2[0], p2[1]))
     return WdDims(cam.id, lines, cam.wd_used, dw)
 
 
-def stage_wd_dims(layout: StageLayout, inner: dict | None = None) -> dict[str, WdDims]:
+def stage_wd_dims(layout: StageLayout, inner: dict | None = None, scale: float | None = None) -> dict[str, WdDims]:
     """ステージの全カメラの WD の寸法線。キー = "<カメラ id>_WD"。"""
     out = {}
     others = list((inner or {}).values())
     for cam in layout.cameras:
-        d = wd_dims(layout, cam, others)
+        # 避けるのは自分のカメラ・レンズの寸法と照明の LWD だけ(他のカメラの寸法まで避けると WD が遠くへ飛ぶ)
+        mine = [d for d in others if not (isinstance(d, CameraDims) and d.camera_id != cam.id)]
+        d = wd_dims(layout, cam, mine, scale)
         if d:
             out[f"{cam.id}_WD"] = d
     return out

@@ -63,6 +63,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get workflowGuideTitle => 'この画面でやること';
 
   @override
+  String get workflowGuideCollapse => 'ガイドを閉じる';
+
+  @override
+  String get workflowGuideExpand => 'ガイドを開く';
+
+  @override
   String get workflowGuideChecklist => '手順';
 
   @override

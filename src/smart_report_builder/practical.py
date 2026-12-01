@@ -502,7 +502,7 @@ def set_image_frame_kind(project: Project, element_id: str, kind: str) -> str:
     """選択した画像枠の種類を変える。位置と素材の割当は残す。
 
     拡大にすると、その枠に描いていた ROI は外す。拡大先だった枠を通常の画像に戻すと、
-    その枠への連動だけ外し、元画像の上の ROI 矩形は残す。
+    その枠へ連動していた拡大枠(ROI)も外す(元画像に矩形だけ残さない)。
     """
     if kind in _IMAGE_KIND_ALIASES:
         kind = "image"
@@ -528,9 +528,8 @@ def set_image_frame_kind(project: Project, element_id: str, kind: str) -> str:
     if kind == "zoom":
         project.slide.rois = [roi for roi in project.slide.rois if roi.source_element_id != element_id]
     elif previous == "zoom":
-        for roi in project.slide.rois:
-            if roi.zoom_element_id == element_id:
-                roi.zoom_element_id = None
+        # 拡大先がなくなった ROI は元画像上の拡大枠として残ると邪魔なので削除する
+        project.slide.rois = [roi for roi in project.slide.rois if roi.zoom_element_id != element_id]
     return element_id
 
 

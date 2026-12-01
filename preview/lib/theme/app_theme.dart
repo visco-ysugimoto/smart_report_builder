@@ -86,6 +86,7 @@ class AppTheme {
 class AppDims {
   static const double sidebarWidth = 300;
   static const double guideWidth = 248;
+  static const double guideCollapsedWidth = 44;
   static const double rightPaneWidth = 360;
   static const double timelineWidth = 220;
   static const double stepHeaderHeight = 72;

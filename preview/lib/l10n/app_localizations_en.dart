@@ -64,6 +64,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workflowGuideTitle => 'What to do here';
 
   @override
+  String get workflowGuideCollapse => 'Hide guide';
+
+  @override
+  String get workflowGuideExpand => 'Show guide';
+
+  @override
   String get workflowGuideChecklist => 'Steps';
 
   @override

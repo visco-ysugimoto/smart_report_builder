@@ -18,6 +18,8 @@
   "startHeadline": "Build a report quickly",
   "startSubtitle": "Finish the first slide as a template, and later slides are created from the image list.",
   "workflowGuideTitle": "What to do here",
+  "workflowGuideCollapse": "Hide guide",
+  "workflowGuideExpand": "Show guide",
   "workflowGuideChecklist": "Steps",
   "workflowGuideFlow": "Overall flow",
   "workflowStartSummary": "Prepare the evaluation folder and choose the paper size and first-slide layout.",

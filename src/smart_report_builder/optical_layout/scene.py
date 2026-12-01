@@ -274,9 +274,25 @@ class Region:
 def _free_top(obstacles, xa: float, xb: float, top: float, bottom: float) -> float:
     """x の範囲 [xa, xb] で、テンプレートの文字(obstacles)より下になる最初の y。"""
     y = top
+    mid = top + (bottom - top) * 0.5
     for (ox0, oy0, ox1, oy1) in obstacles:
-        if ox0 < xb and ox1 > xa and oy0 < bottom:
+        if ox0 < xb and ox1 > xa and oy0 < bottom and oy0 <= mid:   # 下半分から始まる注釈などは下端側(_free_bottom)で扱う
             y = max(y, oy1 + 4)
+    return y
+
+
+def _bottom_obstacles(obstacles, xa: float, xb: float, top: float, bottom: float, slide_h: float) -> list:
+    """x の範囲 [xa, xb] に横で重なる、下側(スライドの 4 割より下)の障害物(注釈など)。"""
+    return [o for o in obstacles
+            if o[0] < xb and o[2] > xa and o[1] > max(top + 40.0, slide_h * 0.4) and o[1] < bottom]
+
+
+def _free_bottom(obstacles, xa: float, xb: float, top: float, bottom: float, slide_h: float) -> float:
+    """x の範囲 [xa, xb] で、下側(スライドの 4 割より下)にある障害物(注釈など)の上端 − 4。無ければ bottom。"""
+    y = bottom
+    for (ox0, oy0, ox1, oy1) in obstacles:
+        if ox0 < xb and ox1 > xa and oy0 > max(top + 40.0, slide_h * 0.4) and oy0 < bottom:
+            y = min(y, oy0 - 4)
     return y
 
 
@@ -309,18 +325,32 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         notes: list[str] = []
         ctx = _Ctx(lib, layout, area, slide_w, slide_h, do_front, do_top, scale if scale and scale > 0 else None,
                    prefix, obstacles or [])
-        ctx.dims = stage_dims(layout) if do_front else {}
-        if do_front and show_lwd:              # 照明の LWD の寸法線(カメラの寸法と同じ描き方)
-            ctx.dims.update(stage_light_dims(layout))
-        if do_front and show_wd:               # カメラの WD(レンズ先端 → ワーク)の寸法線: 長さ・LWD の寸法線の外側
-            ctx.dims.update(stage_wd_dims(layout, ctx.dims))
+        def make_dims(sc_hint):
+            d = stage_dims(layout, sc_hint) if do_front else {}
+            if do_front and show_lwd:          # 照明の LWD の寸法線(カメラの寸法と同じ描き方)
+                d.update(stage_light_dims(layout, sc_hint))
+            if do_front and show_wd:           # カメラの WD(レンズ先端 → ワーク)の寸法線: 長さ・LWD の寸法線の外側
+                d.update(stage_wd_dims(layout, d, sc_hint))
+            return d
+
         ctx.tops = top_items(lib, layout, notes) if do_top else []
         sl = settings_lines(layout, do_top) if show_settings else []
         sl += [n for n in notes if n not in sl]
         ctx.settings = sl
-        ctx.fbox = front_bbox(layout, ctx.dims) if do_front else (0.0, 0.0, 0.0, 0.0)
         ctx.tbox = top_bbox(ctx.tops) if do_top else (0.0, 0.0, 0.0)
-        scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
+        # 寸法線の間隔はスライド上の pt で確保する(dimensions.dim_gaps)。間隔は縮尺に、縮尺は間隔に依存するので、
+        # 縮尺がほぼ変わらなくなるまで数回作り直す(1 回目は従来の mm 固定の間隔)
+        s_hint = ctx.fixed
+        scene = None
+        for _ in range(4):
+            ctx.dims = make_dims(s_hint)
+            ctx.fbox = front_bbox(layout, ctx.dims) if do_front else (0.0, 0.0, 0.0, 0.0)
+            scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
+            if ctx.fixed or not do_front:
+                break
+            if s_hint and abs(scene.scale - s_hint) <= 0.02 * s_hint:
+                break
+            s_hint = scene.scale
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
     finally:
@@ -555,18 +585,23 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
     """
     L, T, W, H = ctx.area
     B = T + H
-    # 右ペインは題名直下〜フッタ手前(Confidential 帯の上)まで必ず使う
+    # 右ペインは描画域(題名の帯の下〜<注釈>の上)いっぱいを使う。注釈枠には重ねない
     T_right = T
-    B_right = max(B, ctx.slide_h - 48.0)
+    # 右上の短い注記(「単位」など)とは重ねない: その下から右ペインを始める
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if ox0 > L + W * 0.5 and oy0 < T + 60.0 and (oy1 - oy0) < 40.0 and oy1 > T:
+            T_right = max(T_right, oy1 + 4.0)
     gap = COLUMN_GAP
     info_right = _left_info_right_edge(ctx.obstacles, L, W, T, B)
     x0 = min(max(info_right + gap, L + W * 0.36), L + W - 220.0)
+    # 下端は列ごと: 右列に横で重なる注釈などの上(注釈を左の列の幅に縮めれば、右列はフッタ手前まで伸びる)
+    B_right = _free_bottom(ctx.obstacles, x0, L + W, T_right, B, ctx.slide_h)
     right = Region(x0, T_right, L + W - x0, B_right - T_right)
     # 左の設定は注釈より上に収める
     notes_bottom = B
     for ox0, oy0, ox1, oy1 in ctx.obstacles:
         if oy0 > ctx.slide_h * 0.4 and ox0 < L + W * 0.55:
-            notes_bottom = min(notes_bottom, oy0)
+            notes_bottom = min(notes_bottom, oy0 - 4)
     left = Region(L, T, max(x0 - gap - L, 40.0), max(notes_bottom - T, 40.0))
     body = front_parts_bbox(ctx.layout)
     bw = max(body[2] - body[0], 1.0)
@@ -664,13 +699,16 @@ def _columns(ctx: _Ctx) -> Scene:
             lambda: TagPlacer(L, L + W, T, B), 0.5,
         )[5]
     best = None
+    ranked: list = []
     for x0 in cands:
         ry = _free_top(obst_right, x0, L + W, T, B)
-        right = Region(x0, ry, L + W - x0, B - ry)
+        rb = _free_bottom(obst, x0, L + W, ry, B, ctx.slide_h)       # 列ごとの下端(注釈など)
+        right = Region(x0, ry, L + W - x0, rb - ry)
         if left_needed:
             lx1 = x0 - gap
             ly = _free_top(obst, L, lx1, T, B)
-            left = Region(L, ly, lx1 - L, B - ly)
+            lb = _free_bottom(obst, L, lx1, ly, B, ctx.slide_h)
+            left = Region(L, ly, lx1 - L, lb - ly)
         else:
             left = Region(L, T, 0, 0)
         if right.h < 40 or right.w < 60 or (left_needed and (left.w < 60 or left.h < 40)):
@@ -679,10 +717,21 @@ def _columns(ctx: _Ctx) -> Scene:
         # 縦長配置は高さを特に重視
         if tall:
             score += 0.001 * right.h
+        ranked.append((score, plan, False))
         if best is None or score > best[0] + 1e-9:
             best = (score, plan)
+        # 右列の下端を注釈などが切っているが、注釈が列の一部(左側)にしかかからないとき:
+        # 列の下端をフッタ手前まで伸ばした候補も試す(図を上に寄せ、注釈と重ならなければ採用。L 字の空きを使う)
+        if ctx.do_front and rb < B - 1 and right.w >= 60:
+            right2 = Region(x0, ry, L + W - x0, B - ry)
+            if any(o[0] < x0 + 1 and o[2] < L + W - 60 for o in _bottom_obstacles(obst, x0, L + W, ry, B, ctx.slide_h)):
+                score2, plan2 = _columns_plan(ctx, right2, left, margins)
+                if tall:
+                    score2 += 0.001 * right2.h
+                ranked.append((score2, plan2, True))
     if best is None:            # 範囲が狭すぎる: 縦に並べる
         return _stack(ctx)
+    ranked.sort(key=lambda r: -r[0])
     right, left, s_cap, sl, ssize, hs = best[1]
     two = ctx.do_front and ctx.do_top
     P = ctx.P
@@ -696,10 +745,34 @@ def _columns(ctx: _Ctx) -> Scene:
         return p
 
     if ctx.do_front:
+        right, left, s_cap, sl, ssize, hs = best[1]
         fregion = Region(right.x, right.y + cap, right.w, right.h - cap)
-        s, ox, oy, items, placer, _ = _fit_front(
-            ctx, fregion, s_cap, "right", factory, 0.5, margins=margins,
-        )
+        fit = _fit_front(ctx, fregion, s_cap, "right", factory, 0.5, margins=margins)
+        chosen = best[1]
+        # L 字候補(右列を注釈の横からフッタ手前まで伸ばす): 図を上に寄せて置き、注釈などに重ならない最大の縮尺を探す。
+        # 通常の候補より縮尺が大きくなるときだけ採用
+        tried = 0
+        for score_c, plan_c, lshape in ranked:
+            if not lshape or ctx.fixed:
+                continue
+            if score_c <= fit[0] * 1.02 or tried >= 4:
+                break
+            tried += 1
+            right, left, s_cap0, sl_c, ssize_c, hs_c = plan_c
+            fregion = Region(right.x, right.y + cap, right.w, right.h - cap)
+            bobs = _bottom_obstacles(obst, right.x, right.x1, right.y, right.y1, ctx.slide_h)
+            s_try = s_cap0
+            while s_try > fit[0] * 1.02:
+                cand = _fit_front(ctx, fregion, s_try, "right", factory, 0.0, margins=margins)
+                boxes = [b for b in (_item_box(it) for it in cand[3]) if b]
+                boxes += [(t.x, t.y, t.x + t.w, t.y + t.h) for t in cand[4].tags if t.text]
+                if not any(_boxes_hit(b, o, 2.0) > 0 for b in boxes for o in bobs):
+                    if cand[0] > fit[0] * 1.02:
+                        fit, chosen = cand, plan_c
+                    break
+                s_try = min(s_try, cand[0]) * 0.94
+        right, left, s_cap, sl, ssize, hs = chosen
+        s, ox, oy, items, placer, _ = fit
     else:
         s = ctx.fixed or s_cap
         items, placer, ox, oy = [], factory(), 0.0, 0.0
@@ -729,11 +802,12 @@ def _columns(ctx: _Ctx) -> Scene:
         boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
         top_h = max([y + s * th] + [b[3] for b in boxes]) - left.y
     if sl:
-        sy = left.y + top_h + 6 if ctx.do_top else B - hs
-        if ctx.do_top and B - sy < hs:          # 平面図のラベルの下に入るように、設定一覧を詰め直す
-            sl, ssize, hs = fit_settings(ctx.settings, left.w, max(B - sy, 20))
-        sy = max(sy, B - hs) if not ctx.do_top else sy
-        sc.items.append(Text(P + "settings", "\n".join(sl), left.x, sy, left.w, min(hs, B - sy), ssize, _note(),
+        LB = left.y1 if left.h > 0 else B           # 左の列の下端(注釈の上)
+        sy = left.y + top_h + 6 if ctx.do_top else LB - hs
+        if ctx.do_top and LB - sy < hs:         # 平面図のラベルの下に入るように、設定一覧を詰め直す
+            sl, ssize, hs = fit_settings(ctx.settings, left.w, max(LB - sy, 20))
+        sy = max(sy, LB - hs) if not ctx.do_top else sy
+        sc.items.append(Text(P + "settings", "\n".join(sl), left.x, sy, left.w, min(hs, LB - sy), ssize, _note(),
                              wrap=True, kind="settings"))
     return sc
 
@@ -782,29 +856,15 @@ def _front(scene: Scene, layout: StageLayout, dims, s, ox, oy, placer: TagPlacer
                 it.append(cropped_pic(f"{P}{k.label}_{k.role}", k.part, ox + s * k.cx, oy + s * k.cy,
                                       s * k.part.w, s * k.part.h, k.rot))
     dim_items: list = []
+    texts: list = []                       # (長さ, 名前, 文字, 線の両端)
     for cid, d in dims.items():
         for i, ln in enumerate(d.lines, 1):
             x1, y1, x2, y2 = ox + s * ln.x1, oy + s * ln.y1, ox + s * ln.x2, oy + s * ln.y2
             dim_items.append(Line(f"{P}{cid}_寸法線{i}", x1, y1, x2, y2, _dim(),
                                   0.75 if ln.kind == "dim" else 0.5, arrows=ln.kind == "dim"))
-            if ln.text_mode and ln.text:
-                L = math.hypot(x2 - x1, y2 - y1)
-                if L <= 0.001:
-                    continue
-                ux, uy = (x2 - x1) / L, (y2 - y1) / L
-                a = ang(ux, uy)
-                while a > 90:
-                    a -= 180
-                while a <= -90:
-                    a += 180
-                w, h = text_box_size(ln.text, 8)
-                if ln.text_mode == 1:
-                    cx, cy = (x1 + x2) / 2 + ln.nx * (h / 2 + 1.5), (y1 + y2) / 2 + ln.ny * (h / 2 + 1.5)
-                else:
-                    cx, cy = x2 + ux * (w / 2 + 3), y2 + uy * (w / 2 + 3)
-                dim_items.append(Text(f"{P}{cid}_寸法値{i}", ln.text, cx - w / 2, cy - h / 2, w, h, 8, _dim(),
-                                      align=2, rot=norm_deg(a), fill=(255, 255, 255), fill_transparency=0.2,
-                                      kind="dim"))
+            if ln.text_mode and ln.text and math.hypot(x2 - x1, y2 - y1) > 0.001:
+                texts.append((math.hypot(x2 - x1, y2 - y1), f"{P}{cid}_寸法値{i}", ln, (x1, y1, x2, y2)))
+    dim_items.extend(_place_dim_texts(texts))
     for t in dim_items:                    # 寸法の文字にはラベルを重ねない
         if isinstance(t, Text):
             b = _item_box(t)
@@ -853,6 +913,65 @@ def _front(scene: Scene, layout: StageLayout, dims, s, ox, oy, placer: TagPlacer
         it.append(_tag_text(tag))
     it.extend(dim_items)
 
+
+
+DIM_TEXT_SIZE = 8
+DIM_TEXT_PAD = 1.5        # 寸法値どうしの最小のすき間(pt)
+
+
+def _boxes_hit(a, b, pad: float = DIM_TEXT_PAD) -> float:
+    """2 つの枠の重なり面積(pad だけ広げて測る)。"""
+    w = min(a[2], b[2]) + pad - max(a[0], b[0])
+    h = min(a[3], b[3]) + pad - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0.0
+
+
+def _place_dim_texts(texts) -> list:
+    """寸法値を置く。長い寸法から順に、候補位置のうち他の寸法値と重ならない最初の位置へ。
+    矢印の間に入らない短い寸法は、線の延長上(矢印の外)に出す。どこも重なるなら重なりの最も小さい位置。"""
+    out: list = []
+    boxes: list = []
+    for L, name, ln, (x1, y1, x2, y2) in sorted(texts, key=lambda t: -t[0]):
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        a = ang(ux, uy)
+        while a > 90:
+            a -= 180
+        while a <= -90:
+            a += 180
+        w, h = text_box_size(ln.text, DIM_TEXT_SIZE)
+        cands = []
+        if ln.text_mode == 1:
+            off = h / 2 + 1.5
+            mx, my = (x1 + x2) / 2 + ln.nx * off, (y1 + y2) / 2 + ln.ny * off
+            along = w / 2 + 3                       # 線の端から文字の中心まで(矢印の外)
+            end2 = (x2 + ux * along + ln.nx * off, y2 + uy * along + ln.ny * off)
+            end1 = (x1 - ux * along + ln.nx * off, y1 - uy * along + ln.ny * off)
+            # 少し外側へ出した中央(隣の寸法値とずらす)
+            far = (mx + ln.nx * (h + 2), my + ln.ny * (h + 2))
+            sh = min(L / 2 - w / 2, w) if L > w else 0.0   # 線の範囲内で前後にずらす量
+            slide1 = (mx + ux * sh, my + uy * sh)
+            slide2 = (mx - ux * sh, my - uy * sh)
+            far2 = (mx + ln.nx * 2 * (h + 2), my + ln.ny * 2 * (h + 2))
+            if w + 1 <= L:
+                cands = [(mx, my), slide1, slide2, end2, end1, far, far2]
+            else:                                   # 矢印の間に入らない: 外に出す
+                cands = [end2, end1, far, far2, (mx, my)]
+        else:
+            cands = [(x2 + ux * (w / 2 + 3), y2 + uy * (w / 2 + 3)),
+                     (x1 - ux * (w / 2 + 3), y1 - uy * (w / 2 + 3))]
+        best = None
+        for (cx, cy) in cands:
+            t = Text(name, ln.text, cx - w / 2, cy - h / 2, w, h, DIM_TEXT_SIZE, _dim(),
+                     align=2, rot=norm_deg(a), fill=(255, 255, 255), fill_transparency=0.2, kind="dim")
+            b = _item_box(t)
+            hit = sum(_boxes_hit(b, o) for o in boxes)
+            if best is None or hit < best[0] - 1e-6:
+                best = (hit, t, b)
+            if hit <= 0:
+                break
+        out.append(best[1])
+        boxes.append(best[2])
+    return out
 
 def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, P: str) -> None:
     it = scene.items

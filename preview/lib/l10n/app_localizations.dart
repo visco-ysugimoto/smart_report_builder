@@ -206,6 +206,18 @@ abstract class AppLocalizations {
   /// **'この画面でやること'**
   String get workflowGuideTitle;
 
+  /// No description provided for @workflowGuideCollapse.
+  ///
+  /// In ja, this message translates to:
+  /// **'ガイドを閉じる'**
+  String get workflowGuideCollapse;
+
+  /// No description provided for @workflowGuideExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'ガイドを開く'**
+  String get workflowGuideExpand;
+
   /// No description provided for @workflowGuideChecklist.
   ///
   /// In ja, this message translates to:

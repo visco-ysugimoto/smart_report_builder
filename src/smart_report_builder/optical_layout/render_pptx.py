@@ -255,14 +255,35 @@ def layout_region(slide, slide_w: float, slide_h: float):
         return detect_area(slide, slide_w, slide_h), [], "stack"
     L, _, W, _ = detect_area(slide, slide_w, slide_h)
     obst = template_obstacles(slide, slide_w, slide_h)
-    # 横向きは題名直下〜フッタ手前までを描画域にする(注釈で高さを切らない。右ペインでヘッダ〜フッタを使う)
+    # 題名の帯 = 上端 12% から始まる「背の低い」文字(題名・単位など)だけ。
+    # 視野情報のように上端付近から始まる背の高い本文は帯に含めず、左列の障害物として避ける
+    # (含めると描画域の上端がその下端まで下がり、図が下に小さく押し込まれる)。
+    band = slide_h * 0.12
     top = 40.0
     for (x0, y0, x1, y1) in obst:
-        if y0 < slide_h * 0.12:                     # 題名の帯
+        if y0 < band and (y1 - y0) <= band:
             top = max(top, y1)
     top += 4
+    # 下端: <注釈> が描画域のほぼ全幅(7 割以上)なら、その上で切る(従来どおり)。
+    # 注釈を左の列の幅に縮めたテンプレートでは、下端はフッタ手前(slide_h - 50)にし、注釈は障害物として渡す。
+    # 列ごとの下端は scene 側で「その列に横で重なる障害物(注釈など)の上端 − 4」に決める(scene._free_bottom)。
     bottom = slide_h - 50.0
-    return (L, top, W, bottom - top), [o for o in obst if o[1] >= slide_h * 0.12 or o[3] > top], "columns"
+    for shp in slide.shapes:
+        if not getattr(shp, "has_text_frame", False) or shp.top is None or shp.left is None:
+            continue
+        t = shp.top / 12700.0
+        if "注釈" in _plain(shp) and t > slide_h * 0.4:
+            x0 = shp.left / 12700.0
+            x1 = x0 + (shp.width or 0) / 12700.0
+            full_l = max(15.0, min(L, x0))                  # 左右の幅は注釈の左端を基準に左右対称
+            full_w = slide_w - 2 * full_l
+            if (x1 - x0) >= full_w * 0.7:
+                bottom = min(bottom, t - 4)
+            else:
+                # detect_area は注釈の幅で左右を切るので、注釈が細いときはスライド幅(左右対称の余白)に戻す
+                L, W = full_l, full_w
+                obst.append((x0, t, x1, t + (shp.height or 0) / 12700.0))
+    return (L, top, W, bottom - top), [o for o in obst if o[3] > top], "columns"
 
 
 # ---------------------------------------------------------------- 図形を書く

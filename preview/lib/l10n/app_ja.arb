@@ -18,6 +18,8 @@
   "startHeadline": "レポートを素早く作る",
   "startSubtitle": "1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。",
   "workflowGuideTitle": "この画面でやること",
+  "workflowGuideCollapse": "ガイドを閉じる",
+  "workflowGuideExpand": "ガイドを開く",
   "workflowGuideChecklist": "手順",
   "workflowGuideFlow": "全体の流れ",
   "workflowStartSummary": "評価案件のフォルダを用意し、レポート用紙と1枚目のレイアウト型を決めます。",

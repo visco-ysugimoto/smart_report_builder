@@ -191,7 +191,7 @@ class _CoverFormDialogState extends State<_CoverFormDialog> {
                 _opinion,
                 l10n.coverOpinion,
                 const Key('cover-opinion'),
-                lines: 4,
+                lines: 8,
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),

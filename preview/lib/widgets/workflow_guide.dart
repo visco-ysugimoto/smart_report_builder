@@ -3,6 +3,9 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 
+/// 全タブで共有するガイド開閉。閉じると作業領域が広がる。
+final ValueNotifier<bool> workflowGuideExpanded = ValueNotifier(true);
+
 /// 各タブ左側の「この画面でやること」ガイド。
 class WorkflowGuide extends StatelessWidget {
   const WorkflowGuide({super.key, required this.step});
@@ -23,19 +26,32 @@ class WorkflowGuide extends StatelessWidget {
     ];
 
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              l10n.workflowGuideTitle,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: scheme.primary,
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.workflowGuideTitle,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: l10n.workflowGuideCollapse,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => workflowGuideExpanded.value = false,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               content.title,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -87,6 +103,48 @@ class WorkflowGuide extends StatelessWidget {
               if (i < steps.length - 1) const SizedBox(height: 4),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CollapsedWorkflowGuide extends StatelessWidget {
+  const _CollapsedWorkflowGuide();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Tooltip(
+        message: l10n.workflowGuideExpand,
+        child: InkWell(
+          onTap: () => workflowGuideExpanded.value = true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Icon(Icons.chevron_right, color: scheme.primary),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: Text(
+                      l10n.workflowGuideTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -256,16 +314,29 @@ class WorkflowPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(AppDims.gutter),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: AppDims.guideWidth,
-            child: WorkflowGuide(step: step),
-          ),
-          const SizedBox(width: AppDims.gutter),
-          Expanded(child: child),
-        ],
+      child: ValueListenableBuilder<bool>(
+        valueListenable: workflowGuideExpanded,
+        builder: (context, expanded, _) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRect(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeInOut,
+                  width: expanded
+                      ? AppDims.guideWidth
+                      : AppDims.guideCollapsedWidth,
+                  child: expanded
+                      ? WorkflowGuide(step: step)
+                      : const _CollapsedWorkflowGuide(),
+                ),
+              ),
+              const SizedBox(width: AppDims.gutter),
+              Expanded(child: child),
+            ],
+          );
+        },
       ),
     );
   }

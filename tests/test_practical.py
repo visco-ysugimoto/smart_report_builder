@@ -596,7 +596,6 @@ def test_set_image_frame_kind_switches_between_picture_and_zoom(tmp_path: Path):
         )
     )
     bindings = list(project.slide.bindings)
-    rectangles = [(roi.x, roi.y, roi.width, roi.height) for roi in project.slide.rois]
 
     assert set_image_frame_kind(project, FRAME_OVERALL_ID, "zoom") == FRAME_OVERALL_ID
     overall = _frame(project, FRAME_OVERALL_ID)
@@ -625,10 +624,11 @@ def test_set_image_frame_kind_switches_between_picture_and_zoom(tmp_path: Path):
     assert changed.role_id == "image"
     assert changed.fit_mode.value == "contain"
     assert changed.display_name == "画像"
-    assert [(roi.x, roi.y, roi.width, roi.height) for roi in project.slide.rois] == rectangles[:1]
-    assert project.slide.rois[0].zoom_element_id is None
+    # 拡大画像へ連動していた ROI は削除され、元画像に拡大枠が残らない
+    assert project.slide.rois == []
     shown = next(item for item in layout_slide(project).elements if item.element_id == ZOOM_FRAME_ID)
     assert shown.asset_path is None
+    assert all(item.kind != "roi" for item in layout_slide(project).elements)
     with pytest.raises(ValueError, match="種類は"):
         set_image_frame_kind(project, FRAME_OVERALL_ID, "cover")
     with pytest.raises(ValueError, match="画像枠が見つからない"):
