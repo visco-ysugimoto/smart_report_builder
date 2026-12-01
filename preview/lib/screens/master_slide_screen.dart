@@ -125,6 +125,24 @@ class MasterSlideScreen extends StatelessWidget {
                                   text: text,
                                 );
                               },
+                              onTextBorder: (textId, color) async {
+                                await service.setTextBorder(
+                                  textId: textId,
+                                  color: color,
+                                );
+                              },
+                              onTextColor: (textId, color) async {
+                                await service.setTextColor(
+                                  textId: textId,
+                                  color: color,
+                                );
+                              },
+                              onZoomColor: (zoomFrameId, color) async {
+                                await service.setZoomColor(
+                                  zoomFrameId: zoomFrameId,
+                                  color: color,
+                                );
+                              },
                               onDeleteText: (textId) async {
                                 await service.deleteFreeText(textId: textId);
                               },

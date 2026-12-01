@@ -88,9 +88,7 @@ class AppState extends ChangeNotifier {
 
   bool get hasOpenProject => _projectPath != null && _result != null;
 
-  LibraryImage? get selectedLibraryImage {
-    final id = _selectedLibraryImageId;
-    if (id == null) return null;
+  LibraryImage? libraryImageById(String id) {
     for (final source in _librarySources) {
       for (final group in source.groups) {
         for (final image in group.images) {
@@ -99,6 +97,12 @@ class AppState extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  LibraryImage? get selectedLibraryImage {
+    final id = _selectedLibraryImageId;
+    if (id == null) return null;
+    return libraryImageById(id);
   }
 
   int get totalLibraryImages =>

@@ -2016,27 +2016,47 @@ Future<void> persistNormalizedRoi({
   }
 }
 
-/// 配置 JSON の隣にある仮想環境の Python。
-/// 新しいプロジェクトを別のフォルダへ作ったあとも、プレビューの隣の仮想環境を使う。
+/// 配置 JSON・カレント・実行ファイルの近くにある Python。
+/// 開発時はリポジトリの `.venv`、配布物は `app/` の親にある `.venv` か `python/` を使う。
 String? pythonExecutableNearLayout(String layoutPath) {
-  final nearLayout = _venvPython(File(layoutPath).parent.parent);
-  if (nearLayout != null) {
-    return nearLayout;
+  final roots = <Directory>[
+    File(layoutPath).parent.parent,
+    Directory.current.parent,
+    Directory.current,
+    File(Platform.resolvedExecutable).parent.parent,
+    File(Platform.resolvedExecutable).parent,
+  ];
+  final seen = <String>{};
+  for (final root in roots) {
+    final key = root.path.toLowerCase();
+    if (!seen.add(key)) {
+      continue;
+    }
+    final found = _pythonInRoot(root);
+    if (found != null) {
+      return found;
+    }
   }
-  return _venvPython(Directory.current.parent);
+  return null;
 }
 
-String? _venvPython(Directory packageDir) {
-  final candidate = File(
+String? _pythonInRoot(Directory root) {
+  final venv = File(
     [
-      packageDir.path,
+      root.path,
       '.venv',
       'Scripts',
       'python.exe',
     ].join(Platform.pathSeparator),
   );
-  if (candidate.existsSync()) {
-    return candidate.path;
+  if (venv.existsSync()) {
+    return venv.path;
+  }
+  final embedded = File(
+    [root.path, 'python', 'python.exe'].join(Platform.pathSeparator),
+  );
+  if (embedded.existsSync()) {
+    return embedded.path;
   }
   return null;
 }

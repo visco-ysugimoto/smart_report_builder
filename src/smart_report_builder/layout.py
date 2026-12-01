@@ -638,6 +638,8 @@ def _place_text(
         text = binding.text
     else:
         text = node.text
+    border = None if not node.border_color or node.border_color.lower() == "none" else node.border_color
+    font_color = None if not node.font_color or node.font_color.lower() == "none" else node.font_color
     elements.append(
         PlacedElement(
             element_id=node.id,
@@ -650,6 +652,8 @@ def _place_text(
             asset_path=None,
             fit_mode=FitMode.CONTAIN.value,
             font_pt=node.font_pt,
+            stroke_color=border,
+            font_color=font_color,
         )
     )
 
@@ -712,6 +716,7 @@ def _apply_rois(
         normalized = _normalized_roi(roi, asset, violations)
         if normalized is None:
             continue
+        stroke = roi.line_color or "#FF0000"
         elements.append(
             PlacedElement(
                 element_id=roi.id,
@@ -726,6 +731,7 @@ def _apply_rois(
                 crop=normalized,
                 source_element_id=source.element_id,
                 zoom_element_id=roi.zoom_element_id,
+                stroke_color=stroke,
             )
         )
         _append_roi_note(elements, roi, elements[-1].frame, bounds)
@@ -809,6 +815,8 @@ def _effective_roi(project: Project, roi: Roi, violations: list[LayoutViolation]
         dy=roi.dy,
         dw=roi.dw,
         dh=roi.dh,
+        custom=roi.custom,
+        line_color=roi.line_color,
     )
 
 
@@ -886,6 +894,7 @@ def _append_roi_note(
             source_element_id=roi.id,
             line_start=start,
             line_end=end,
+            stroke_color=roi.line_color or "#FF0000",
         )
     )
     elements.append(

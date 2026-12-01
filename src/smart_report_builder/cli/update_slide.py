@@ -48,6 +48,9 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--text", default="テキスト")
     parser.add_argument("--text-box", nargs=5, metavar=("TEXT_ID", "X", "Y", "W", "H"))
     parser.add_argument("--text-body", nargs=2, metavar=("TEXT_ID", "TEXT"))
+    parser.add_argument("--text-border", nargs=2, metavar=("TEXT_ID", "COLOR"))
+    parser.add_argument("--text-color", nargs=2, metavar=("TEXT_ID", "COLOR"))
+    parser.add_argument("--zoom-color", nargs=2, metavar=("ZOOM_ID", "COLOR"))
     parser.add_argument("--remove-text")
     parser.add_argument("--layout")
     parser.add_argument("--pptx")
@@ -124,6 +127,15 @@ def run(argv: list[str]) -> int:
         if args.text_body:
             text_id, body = args.text_body
             _set_free_text(project, slide, text_id, body)
+        if args.text_border:
+            text_id, color = args.text_border
+            _set_text_border(project, text_id, color)
+        if args.text_color:
+            text_id, color = args.text_color
+            _set_text_color(project, text_id, color)
+        if args.zoom_color:
+            zoom_id, color = args.zoom_color
+            _set_zoom_color(slide, zoom_id, color)
         if args.remove_text:
             _remove_free_text(project, args.remove_text)
         roi_edit._save_outputs(project, args.project, args.layout, args.pptx, record_undo=True)
@@ -272,8 +284,59 @@ def _set_text_size(project: Project, text_id: str, size: float) -> None:
     node.font_pt = size
 
 
+def _normalize_color(raw: str, *, allow_none: bool) -> str | None:
+    value = (raw or "").strip()
+    if not value or value.lower() == "none":
+        if allow_none:
+            return None
+        raise ValueError("色に none は使えません")
+    hex_value = value[1:] if value.startswith("#") else value
+    if len(hex_value) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in hex_value):
+        raise ValueError("色は #RRGGBB か none です")
+    return f"#{hex_value.upper()}"
+
+
+def _set_text_border(project: Project, text_id: str, color: str) -> None:
+    normalized = _normalize_color(color, allow_none=True)
+    roots = [project.content_master.root, *[item.content_master.root for item in project.layouts]]
+    updated = False
+    for root in roots:
+        node = _find_text(root, text_id)
+        if node is None:
+            continue
+        node.border_color = normalized
+        updated = True
+    if not updated:
+        raise ValueError("テキストが見つからない")
+
+
+def _set_text_color(project: Project, text_id: str, color: str) -> None:
+    normalized = _normalize_color(color, allow_none=False)
+    roots = [project.content_master.root, *[item.content_master.root for item in project.layouts]]
+    updated = False
+    for root in roots:
+        node = _find_text(root, text_id)
+        if node is None:
+            continue
+        node.font_color = normalized
+        updated = True
+    if not updated:
+        raise ValueError("テキストが見つからない")
+
+
+def _set_zoom_color(slide: SlideInstance, zoom_id: str, color: str) -> None:
+    roi = next((item for item in slide.rois if item.zoom_element_id == zoom_id), None)
+    if roi is None:
+        raise ValueError("拡大枠の ROI が見つからない")
+    roi.line_color = _normalize_color(color, allow_none=False)
+
+
 def _clear_binding(slide: SlideInstance, element_id: str) -> None:
-    slide.bindings = [b for b in slide.bindings if b.element_id != element_id]
+    """画像の割当だけ外す。見出しなど枠の他の設定は残す。"""
+    for binding in slide.bindings:
+        if binding.element_id == element_id:
+            binding.asset_id = None
+            return
 
 
 def _link_zoom(project: Project, slide: SlideInstance, zoom_id: str, source_id: str) -> None:

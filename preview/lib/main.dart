@@ -12,6 +12,7 @@ import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/busy_overlay.dart';
 import 'package:smart_report_preview/widgets/step_header.dart';
 
 Future<void> main() async {
@@ -86,23 +87,28 @@ class _RootRouter extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          body: Column(
-            children: [
-              const StepHeader(),
-              Expanded(
-                child: IndexedStack(
-                  index: state.step.index,
-                  sizing: StackFit.expand,
-                  children: const [
-                    StartScreen(),
-                    DocumentsScreen(),
-                    CameraStepScreen(),
-                    MasterSlideScreen(),
-                    ExpandScreen(),
-                  ],
+          body: BusyOverlay(
+            busy: state.busy,
+            message: state.statusMessage ??
+                AppLocalizations.of(context).workingPleaseWait,
+            child: Column(
+              children: [
+                const StepHeader(),
+                Expanded(
+                  child: IndexedStack(
+                    index: state.step.index,
+                    sizing: StackFit.expand,
+                    children: const [
+                      StartScreen(),
+                      DocumentsScreen(),
+                      CameraStepScreen(),
+                      MasterSlideScreen(),
+                      ExpandScreen(),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

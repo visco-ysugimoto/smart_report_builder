@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 
 /// 評価依頼書のテキストから、案件フォルダ名とレポート名を取り出す。
 ///
@@ -156,25 +159,40 @@ String formatYyMmDd(DateTime date) {
   return '$year$month$day';
 }
 
-/// ひな形をコピーして案件フォルダを作る。同じ案件Noのフォルダがあればそれを返す。
+/// ひな形をコピーして案件フォルダを作る。
+///
+/// 同じ案件Noのフォルダがあるとき:
+/// - [overwrite] が false(既定) → 既存を返す(`alreadyExisted: true`)
+/// - [overwrite] が true → 既存を消して、選んだひな形から作り直す
 Future<EvaluationCase> createEvaluationCase({
   required EvaluationRequest request,
   required String rootPath,
   String? masterFolder,
   DateTime? now,
+  bool overwrite = false,
 }) async {
   final root = Directory(rootPath);
   if (!await root.exists()) {
     throw EvaluationFolderException(EvaluationFolderFailure.rootMissing);
   }
   final existing = findExistingCase(root, request.projectNo);
-  if (existing != null) {
+  if (existing != null && !overwrite) {
     return EvaluationCase(
       request: request,
       caseDirectory: existing.path,
       reportDirectory: reportDirectoryOf(existing),
       alreadyExisted: true,
     );
+  }
+  if (existing != null && overwrite) {
+    try {
+      await existing.delete(recursive: true);
+    } catch (error) {
+      throw EvaluationFolderException(
+        EvaluationFolderFailure.createFailed,
+        error.toString(),
+      );
+    }
   }
   final template = await _templateFolder(root, masterFolder);
   if (template == null) {
@@ -218,6 +236,122 @@ Future<EvaluationCase> createEvaluationCase({
     alreadyExisted: false,
     reportName: request.reportNameFor(clock),
   );
+}
+
+/// 評価フォルダ内の既存レポート情報(上書きしないで開くとき用)。
+class ExistingEvaluationReport {
+  const ExistingEvaluationReport({
+    required this.reportPath,
+    required this.reportName,
+    required this.paper,
+    this.backupPath,
+  });
+
+  final String reportPath;
+  final String reportName;
+  final String paper;
+  final String? backupPath;
+}
+
+/// 既存の評価レポート pptx を探し、用紙を読み、バックアップを取る。
+Future<ExistingEvaluationReport> prepareExistingEvaluationReport({
+  required String reportDirectory,
+  DateTime? now,
+}) async {
+  final pptx = await findEvaluationReportPptx(reportDirectory);
+  if (pptx == null) {
+    throw EvaluationFolderException(EvaluationFolderFailure.reportFileMissing);
+  }
+  final paper = await detectPaperFromPptx(pptx.path);
+  if (paper == null) {
+    throw EvaluationFolderException(EvaluationFolderFailure.reportFileMissing);
+  }
+  final name = _baseName(pptx.path);
+  final reportName = name.toLowerCase().endsWith('.pptx')
+      ? name.substring(0, name.length - 5)
+      : name;
+  final backup = await backupEvaluationReport(pptx, now: now);
+  return ExistingEvaluationReport(
+    reportPath: pptx.path,
+    reportName: reportName,
+    paper: paper,
+    backupPath: backup?.path,
+  );
+}
+
+/// 評価フォルダ内の評価レポート pptx。リネーム済みを優先し、なければテンプレ名。
+Future<File?> findEvaluationReportPptx(String reportDirectory) async {
+  final directory = Directory(reportDirectory);
+  if (!await directory.exists()) return null;
+  final files = <File>[];
+  await for (final entity in directory.list(followLinks: false)) {
+    if (entity is File && _extension(_baseName(entity.path)) == '.pptx') {
+      files.add(entity);
+    }
+  }
+  if (files.isEmpty) return null;
+  File? renamed;
+  File? landscape;
+  File? portrait;
+  for (final file in files) {
+    final name = _baseName(file.path);
+    if (name.startsWith('評価レポートPPT版_JP横')) {
+      landscape ??= file;
+    } else if (name.startsWith('評価レポートPPT版_JP縦')) {
+      portrait ??= file;
+    } else {
+      renamed ??= file;
+    }
+  }
+  return renamed ?? landscape ?? portrait;
+}
+
+/// pptx のスライドサイズから用紙向きを読む。読めなければ null。
+Future<String?> detectPaperFromPptx(String pptxPath) async {
+  try {
+    final zipBytes = await File(pptxPath).readAsBytes();
+    final archive = ZipDecoder().decodeBytes(zipBytes);
+    final entry = archive.findFile('ppt/presentation.xml');
+    if (entry == null) return null;
+    final content = utf8.decode(entry.content);
+    final tag = RegExp(r'<p:sldSz\b[^>]*/?>').firstMatch(content)?.group(0);
+    if (tag == null) return null;
+    final cx = int.tryParse(
+      RegExp(r'\bcx="(\d+)"').firstMatch(tag)?.group(1) ?? '',
+    );
+    final cy = int.tryParse(
+      RegExp(r'\bcy="(\d+)"').firstMatch(tag)?.group(1) ?? '',
+    );
+    if (cx == null || cy == null || cx <= 0 || cy <= 0) return null;
+    return cy > cx ? 'portrait' : 'landscape';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 評価レポートのバックアップを `バックアップ/` に作る。
+Future<File?> backupEvaluationReport(File report, {DateTime? now}) async {
+  if (!await report.exists()) return null;
+  final parent = Directory(report.parent.path);
+  final backupDir = Directory(
+    '${parent.path}${Platform.pathSeparator}バックアップ',
+  );
+  await backupDir.create(recursive: true);
+  final clock = now ?? DateTime.now();
+  final stamp =
+      '${formatYyMmDd(clock)}_'
+      '${clock.hour.toString().padLeft(2, '0')}'
+      '${clock.minute.toString().padLeft(2, '0')}'
+      '${clock.second.toString().padLeft(2, '0')}';
+  final base = _baseName(report.path);
+  final stem = base.toLowerCase().endsWith('.pptx')
+      ? base.substring(0, base.length - 5)
+      : base;
+  final destination = File(
+    '${backupDir.path}${Platform.pathSeparator}${stem}_$stamp.pptx',
+  );
+  await report.copy(destination.path);
+  return destination;
 }
 
 /// 評価フォルダ内の機器リスト xlsm。レポート名付きを優先する。

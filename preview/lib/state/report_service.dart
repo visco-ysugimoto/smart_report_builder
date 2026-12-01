@@ -28,32 +28,42 @@ class ReportService {
   Future<void> openEvaluationEditor() async {
     final evaluation = _state.evaluationCase;
     if (evaluation == null) return;
-    final reportName =
-        evaluation.reportName ??
-        evaluation.request.reportNameFor(DateTime.now());
-    final reportDirectory = evaluation.reportDirectory;
-    final reportPath = _joinPath(reportDirectory, '$reportName.pptx');
-    final workspace = editorWorkspaceFor(reportDirectory);
-    await rememberEvaluationDirectory(
-      workspace: workspace,
-      evaluationDirectory: reportDirectory,
-    );
-    await rememberEvaluationReport(
-      workspace: workspace,
-      reportPath: reportPath,
-    );
-    final projectFile = File(_joinPath(workspace, 'project.json'));
-    final existingPaper = await readWorkspacePaper(workspace);
-    if (await projectFile.exists() && existingPaper == _state.paper) {
-      await openProject(projectFile.path);
-      return;
+    _state.setBusy(true, status: _l.openingResultEditor);
+    try {
+      final reportName =
+          evaluation.reportName ??
+          evaluation.request.reportNameFor(DateTime.now());
+      final reportDirectory = evaluation.reportDirectory;
+      final reportPath = _joinPath(reportDirectory, '$reportName.pptx');
+      final workspace = editorWorkspaceFor(reportDirectory);
+      await rememberEvaluationDirectory(
+        workspace: workspace,
+        evaluationDirectory: reportDirectory,
+      );
+      await rememberEvaluationReport(
+        workspace: workspace,
+        reportPath: reportPath,
+      );
+      final projectFile = File(_joinPath(workspace, 'project.json'));
+      final existingPaper = await readWorkspacePaper(workspace);
+      if (await projectFile.exists() && existingPaper == _state.paper) {
+        await openProject(projectFile.path);
+        return;
+      }
+      await createProject(
+        directory: workspace,
+        paper: _state.paper,
+        preset: _state.reportPreset,
+        replace: await projectFile.exists(),
+      );
+    } catch (exc) {
+      _state.setError(exc.toString());
+      rethrow;
+    } finally {
+      if (_state.busy) {
+        _state.setBusy(false);
+      }
     }
-    await createProject(
-      directory: workspace,
-      paper: _state.paper,
-      preset: _state.reportPreset,
-      replace: await projectFile.exists(),
-    );
   }
 
   /// 新規プロジェクトを作って開く。
@@ -513,6 +523,42 @@ class ReportService {
     );
   }
 
+  Future<void> setTextBorder({
+    required String textId,
+    required String color,
+    String? slideId,
+  }) async {
+    await editSlide(
+      slideId:
+          slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
+      textBorder: (textId, color),
+    );
+  }
+
+  Future<void> setTextColor({
+    required String textId,
+    required String color,
+    String? slideId,
+  }) async {
+    await editSlide(
+      slideId:
+          slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
+      textColor: (textId, color),
+    );
+  }
+
+  Future<void> setZoomColor({
+    required String zoomFrameId,
+    required String color,
+    String? slideId,
+  }) async {
+    await editSlide(
+      slideId:
+          slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
+      zoomColor: (zoomFrameId, color),
+    );
+  }
+
   /// 展開後に 1 枚目の編集へ戻る。画像一覧がメモリから落ちていれば素材から戻す。
   Future<void> returnToMaster() async {
     restoreLibraryFromProject();
@@ -624,6 +670,9 @@ class ReportService {
     String? newText,
     (String textId, double x, double y, double width, double height)? textBox,
     (String textId, String text)? textBody,
+    (String textId, String color)? textBorder,
+    (String textId, String color)? textColor,
+    (String zoomFrameId, String color)? zoomColor,
     String? removeText,
   }) async {
     if (!_state.hasOpenProject) return;
@@ -685,6 +734,13 @@ class ReportService {
           textBox.$5.toStringAsFixed(2),
         ],
         if (textBody != null) ...['--text-body', textBody.$1, textBody.$2],
+        if (textBorder != null) ...[
+          '--text-border',
+          textBorder.$1,
+          textBorder.$2,
+        ],
+        if (textColor != null) ...['--text-color', textColor.$1, textColor.$2],
+        if (zoomColor != null) ...['--zoom-color', zoomColor.$1, zoomColor.$2],
         if (removeText != null) ...['--remove-text', removeText],
         '--layout',
         _state.layoutPath!,
@@ -794,6 +850,206 @@ class ReportService {
     }
   }
 
+  /// 一覧から画像を外し、レイアウト上でその画像を使っている枠の割当も解除する。
+  Future<void> removeLibraryImage(String imageId) async {
+    final image = _state.libraryImageById(imageId);
+    if (image == null) return;
+    await _unbindLibraryImages([image]);
+    _state.removeLibraryImage(imageId);
+  }
+
+  /// VTV ソースなど、一覧のソースごと外す。1 枚目を含む全スライドの割当も外す。
+  Future<void> removeLibrarySource(String sourceId) async {
+    LibrarySource? source;
+    for (final item in _state.librarySources) {
+      if (item.id == sourceId) {
+        source = item;
+        break;
+      }
+    }
+    if (source == null) return;
+    final images = [
+      for (final group in source.groups)
+        for (final image in group.images) image,
+    ];
+    await _unbindLibraryImages(images);
+    _state.removeLibrarySource(sourceId);
+  }
+
+  /// ライブラリ画像に対応する素材を、全スライドの画像枠から外す。
+  Future<void> _unbindLibraryImages(List<LibraryImage> images) async {
+    if (!_state.hasOpenProject || images.isEmpty) return;
+    final assetIds = _assetIdsForLibraryImages(images);
+    final targets = _bindingsUsingAssets(assetIds, images);
+    // 1 枚目(マスター)を先に外す
+    targets.sort((a, b) {
+      final aFirst = a.slideId == _firstSlideId() ? 0 : 1;
+      final bFirst = b.slideId == _firstSlideId() ? 0 : 1;
+      return aFirst.compareTo(bFirst);
+    });
+    for (final target in targets) {
+      await editSlide(slideId: target.slideId, unbind: target.frameId);
+      if (_state.selectedFrameId == target.frameId) {
+        _state.selectFrame(null);
+      }
+    }
+  }
+
+  Set<String> _assetIdsForLibraryImages(List<LibraryImage> images) {
+    final ids = <String>{};
+    for (final image in images) {
+      for (final id in _findAllAssetIdsForImage(image)) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /// パス・ファイル名・listIndex で素材 ID を拾う(VTV は一時パスになるため名前照合もする)。
+  List<String> _findAllAssetIdsForImage(LibraryImage image) {
+    final json = _state.projectJson;
+    if (json == null) return const [];
+    final decoded = jsonDecode(json);
+    if (decoded is! Map || decoded['assets'] is! List) return const [];
+    final found = <String>[];
+    final target = image.filePath?.replaceAll('\\', '/').toLowerCase();
+    final targetName = (image.filePath != null
+            ? image.filePath!.split(RegExp(r'[\\/]')).last
+            : image.name)
+        .toLowerCase();
+    final name = image.name.toLowerCase();
+    final stem = name.replaceAll(RegExp(r'\.[^.]+$'), '');
+    for (final raw in decoded['assets'] as List) {
+      if (raw is! Map) continue;
+      final id = raw['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      final path = (raw['path'] ?? '').toString().replaceAll('\\', '/').toLowerCase();
+      final file = (raw['fileName'] ?? '').toString().toLowerCase();
+      final displayName = (raw['displayName'] ?? '').toString().toLowerCase();
+      final listIndex = raw['listIndex'];
+      var hit = false;
+      if (target != null && path.isNotEmpty && path == target) hit = true;
+      if (!hit && path.isNotEmpty && targetName.isNotEmpty) {
+        if (path.endsWith('/$targetName') || path.endsWith(targetName)) {
+          hit = true;
+        }
+      }
+      if (!hit && (file == name || file == targetName)) hit = true;
+      if (!hit &&
+          (displayName == stem ||
+              displayName == name ||
+              displayName == targetName.replaceAll(RegExp(r'\.[^.]+$'), ''))) {
+        hit = true;
+      }
+      if (!hit &&
+          image.listIndex != null &&
+          listIndex is num &&
+          listIndex.toInt() == image.listIndex) {
+        hit = true;
+      }
+      if (hit) found.add(id);
+    }
+    return found;
+  }
+
+  List<({String slideId, String frameId})> _bindingsUsingAssets(
+    Set<String> assetIds,
+    List<LibraryImage> images,
+  ) {
+    final out = <({String slideId, String frameId})>[];
+    final seen = <String>{};
+    void add(String slideId, String frameId) {
+      final key = '$slideId::$frameId';
+      if (seen.add(key)) {
+        out.add((slideId: slideId, frameId: frameId));
+      }
+    }
+
+    final json = _state.projectJson;
+    if (json != null) {
+      final decoded = jsonDecode(json);
+      if (decoded is Map) {
+        final slides = decoded['slides'];
+        if (slides is List) {
+          for (final raw in slides) {
+            if (raw is! Map) continue;
+            final slideId = raw['id']?.toString();
+            final slide = raw['slide'];
+            if (slideId == null || slide is! Map) continue;
+            final bindings = slide['bindings'];
+            if (bindings is! List) continue;
+            for (final binding in bindings) {
+              if (binding is! Map) continue;
+              final assetId = binding['assetId']?.toString();
+              final frameId = binding['elementId']?.toString();
+              if (frameId == null || frameId.isEmpty) continue;
+              if (assetId != null && assetIds.contains(assetId)) {
+                add(slideId, frameId);
+              }
+            }
+          }
+        }
+        final single = decoded['slide'];
+        if (single is Map) {
+          final slideId =
+              single['id']?.toString() ?? _firstSlideId() ?? 'slide-1';
+          final bindings = single['bindings'];
+          if (bindings is List) {
+            for (final binding in bindings) {
+              if (binding is! Map) continue;
+              final assetId = binding['assetId']?.toString();
+              final frameId = binding['elementId']?.toString();
+              if (frameId == null || frameId.isEmpty) continue;
+              if (assetId != null && assetIds.contains(assetId)) {
+                add(slideId, frameId);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 素材 ID が取れないとき用: 表示中レイアウトのパス/名前照合
+    final layout = _state.result;
+    if (layout != null) {
+      final slideId =
+          _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1';
+      for (final element in layout.elements) {
+        if (element.kind != 'image_frame' || element.fitMode != 'contain') {
+          continue;
+        }
+        for (final image in images) {
+          if (_assetMatchesLibraryImage(element.assetPath, image)) {
+            add(slideId, element.elementId);
+            break;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  bool _assetMatchesLibraryImage(String? assetPath, LibraryImage image) {
+    if (assetPath == null || assetPath.isEmpty) return false;
+    final normalizedAsset = assetPath.replaceAll('\\', '/').toLowerCase();
+    final assetName = normalizedAsset.split('/').last;
+    final filePath = image.filePath;
+    if (filePath != null && filePath.isNotEmpty) {
+      final normalizedFile = filePath.replaceAll('\\', '/').toLowerCase();
+      final fileName = normalizedFile.split('/').last;
+      if (normalizedAsset == normalizedFile ||
+          normalizedAsset.endsWith('/$fileName') ||
+          assetName == fileName) {
+        return true;
+      }
+    }
+    final name = image.name.toLowerCase();
+    if (assetName == name) return true;
+    final stem = name.replaceAll(RegExp(r'\.[^.]+$'), '');
+    final assetStem = assetName.replaceAll(RegExp(r'\.[^.]+$'), '');
+    return stem.isNotEmpty && stem == assetStem;
+  }
+
   /// 画像 1 枚を特定の画像枠へ割り当てる。マスター / 展開どちらでも使う。
   ///
   /// トレイの画像がまだ素材として登録されていない場合は、まずその 1 枚だけを
@@ -847,30 +1103,8 @@ class ReportService {
   }
 
   String? _findAssetIdForPath(LibraryImage image) {
-    final json = _state.projectJson;
-    if (json == null) return null;
-    final decoded = jsonDecode(json);
-    if (decoded is! Map || decoded['assets'] is! List) return null;
-    final target = image.filePath;
-    final name = image.name.toLowerCase();
-    for (final raw in decoded['assets'] as List) {
-      if (raw is! Map) continue;
-      final path = (raw['path'] ?? '').toString();
-      final file = (raw['fileName'] ?? '').toString().toLowerCase();
-      final displayName = (raw['displayName'] ?? '').toString().toLowerCase();
-      if (target != null && path.isNotEmpty) {
-        if (path.replaceAll('\\', '/').toLowerCase() ==
-                target.replaceAll('\\', '/').toLowerCase() ||
-            path.endsWith(target.split(Platform.pathSeparator).last)) {
-          return raw['id']?.toString();
-        }
-      }
-      if (file == name ||
-          displayName == name.replaceAll(RegExp(r'\.[^.]+$'), '')) {
-        return raw['id']?.toString();
-      }
-    }
-    return null;
+    final ids = _findAllAssetIdsForImage(image);
+    return ids.isEmpty ? null : ids.first;
   }
 
   int _maxListIndex() {

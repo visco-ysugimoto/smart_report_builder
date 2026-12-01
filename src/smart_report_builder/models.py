@@ -98,6 +98,10 @@ class TextNode:
     place: Literal["before", "after"] = "after"
     shown: bool = True
     font_pt: float = 16.0
+    # テキスト枠の線色。None / "none" は枠なし。それ以外は "#RRGGBB"。
+    border_color: str | None = None
+    # 文字色。"#RRGGBB"。未指定は黒。
+    font_color: str | None = None
     kind: Literal["text"] = "text"
 
 
@@ -283,6 +287,8 @@ class Roi:
     dh: float = 0.0
     # 展開後にそのスライドだけ拡大範囲を変えた印。
     custom: bool = False
+    # 拡大枠の線色。"#RRGGBB"。未指定は赤。
+    line_color: str | None = None
 
 
 @dataclass
@@ -393,6 +399,10 @@ class PlacedElement:
     font_pt: float | None = None
     # 見出しの差し込みを展開した表示用の文字。text は入力したテンプレートのまま。
     rendered_text: str | None = None
+    # テキスト枠線 / ROI・コネクタ線の色。"#RRGGBB"。テキストで None は枠なし。
+    stroke_color: str | None = None
+    # 文字色。"#RRGGBB"。未指定は黒。
+    font_color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -538,6 +548,10 @@ def _placed_to_dict(element: PlacedElement) -> dict[str, Any]:
         payload["fontPt"] = element.font_pt
     if element.rendered_text is not None:
         payload["renderedText"] = element.rendered_text
+    if element.stroke_color is not None:
+        payload["strokeColor"] = element.stroke_color
+    if element.font_color is not None:
+        payload["fontColor"] = element.font_color
     return payload
 
 
@@ -570,6 +584,8 @@ def _placed_from_dict(data: dict[str, Any]) -> PlacedElement:
         label_frame=None if data.get("labelFrame") is None else Rect.from_dict(data["labelFrame"]),
         font_pt=None if data.get("fontPt") is None else float(data["fontPt"]),
         rendered_text=None if data.get("renderedText") is None else str(data["renderedText"]),
+        stroke_color=_optional_str(data, "strokeColor"),
+        font_color=_optional_str(data, "fontColor"),
     )
 
 
@@ -884,6 +900,8 @@ def _roi_to_dict(roi: Roi) -> dict[str, Any]:
         payload["masterRoiId"] = roi.master_roi_id
     if roi.custom:
         payload["custom"] = True
+    if roi.line_color:
+        payload["lineColor"] = roi.line_color
     if roi.inheritance != Inheritance.DETACHED:
         payload["inheritance"] = roi.inheritance.value
         payload["dx"] = roi.dx
@@ -915,6 +933,7 @@ def _roi_from_dict(data: dict[str, Any]) -> Roi:
         dw=float(data.get("dw", 0.0)),
         dh=float(data.get("dh", 0.0)),
         custom=data.get("custom") is True,
+        line_color=_optional_str(data, "lineColor"),
     )
 
 
@@ -1016,6 +1035,10 @@ def _element_to_dict(element: Element) -> dict[str, Any]:
         default_font = 12.0 if element.role_id == "caption" else 16.0
         if element.font_pt != default_font:
             payload["fontPt"] = element.font_pt
+        if element.border_color:
+            payload["borderColor"] = element.border_color
+        if element.font_color:
+            payload["fontColor"] = element.font_color
         return payload
     if isinstance(element, TableNode):
         return {
@@ -1070,6 +1093,8 @@ def _element_from_dict(data: dict[str, Any]) -> Element:
             place="before" if data.get("place") == "before" else "after",
             shown=data.get("shown", True) is not False,
             font_pt=default_font if data.get("fontPt") is None else float(data["fontPt"]),
+            border_color=_optional_str(data, "borderColor"),
+            font_color=_optional_str(data, "fontColor"),
         )
     if kind == "table":
         return TableNode(

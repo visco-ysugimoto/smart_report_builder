@@ -191,6 +191,27 @@ class ExpandScreen extends StatelessWidget {
                                   slideId: state.selectedSlideId,
                                 );
                               },
+                              onTextBorder: (textId, color) async {
+                                await service.setTextBorder(
+                                  textId: textId,
+                                  color: color,
+                                  slideId: state.selectedSlideId,
+                                );
+                              },
+                              onTextColor: (textId, color) async {
+                                await service.setTextColor(
+                                  textId: textId,
+                                  color: color,
+                                  slideId: state.selectedSlideId,
+                                );
+                              },
+                              onZoomColor: (zoomFrameId, color) async {
+                                await service.setZoomColor(
+                                  zoomFrameId: zoomFrameId,
+                                  color: color,
+                                  slideId: state.selectedSlideId,
+                                );
+                              },
                               onDeleteText: (textId) async {
                                 await service.deleteFreeText(
                                   textId: textId,

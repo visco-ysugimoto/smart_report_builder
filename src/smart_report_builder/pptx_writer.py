@@ -184,13 +184,20 @@ def _add_picture(slide, element: PlacedElement, prefix: str) -> None:
         picture.crop_bottom = 1 - element.crop.y - element.crop.height
 
 
+def _stroke_rgb(element: PlacedElement, default: RGBColor = _ROI_COLOR) -> RGBColor:
+    raw = (element.stroke_color or "").strip().lstrip("#")
+    if len(raw) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in raw):
+        return RGBColor(int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
+    return default
+
+
 def _add_roi(slide, element: PlacedElement, prefix: str) -> None:
     if not _positive(element.frame):
         return
     shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *_emu_box(element.frame))
     shape.name = _shape_name(prefix, element.display_name)
     shape.fill.background()
-    shape.line.color.rgb = _ROI_COLOR
+    shape.line.color.rgb = _stroke_rgb(element)
     shape.line.width = Pt(1.5)
     _without_theme_effects(shape)
 
@@ -208,7 +215,7 @@ def _add_connector(slide, element: PlacedElement, prefix: str) -> None:
         Emu(pt_to_emu(end.y)),
     )
     shape.name = _shape_name(prefix, element.display_name)
-    shape.line.color.rgb = _ROI_COLOR
+    shape.line.color.rgb = _stroke_rgb(element)
     shape.line.width = Pt(1.5)
     _without_theme_effects(shape)
     _arrow_toward_roi(shape)
@@ -294,18 +301,34 @@ def _add_text(slide, element: PlacedElement, prefix: str, font_name: str | None)
     text_frame.margin_bottom = Emu(0)
     text_frame.text = element.text or ""
     size = element.font_pt or _FONT_SIZE_PT
+    font_rgb = _font_rgb(element)
     for paragraph in text_frame.paragraphs:
         for run in paragraph.runs:
-            _apply_font(run, font_name or _FONT_NAME, size)
+            _apply_font(run, font_name or _FONT_NAME, size, color=font_rgb)
+    stroke = (element.stroke_color or "").strip()
+    if stroke and stroke.lower() != "none":
+        box.line.color.rgb = _stroke_rgb(element, default=RGBColor(0x00, 0x00, 0x00))
+        box.line.width = Pt(1.0)
+    else:
+        box.line.fill.background()
 
 
 def _shape_name(prefix: str, name: str) -> str:
     return f"{prefix}{name}" if prefix else name
 
 
-def _apply_font(run, name: str, size_pt: float) -> None:
+def _font_rgb(element: PlacedElement) -> RGBColor | None:
+    raw = (element.font_color or "").strip().lstrip("#")
+    if len(raw) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in raw):
+        return RGBColor(int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
+    return None
+
+
+def _apply_font(run, name: str, size_pt: float, color: RGBColor | None = None) -> None:
     run.font.size = Pt(size_pt)
     run.font.name = name
+    if color is not None:
+        run.font.color.rgb = color
     properties = run._r.get_or_add_rPr()
     for tag in ("a:latin", "a:ea", "a:cs"):
         node = properties.find(qn(tag))

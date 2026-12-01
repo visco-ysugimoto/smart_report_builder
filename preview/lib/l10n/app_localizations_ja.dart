@@ -234,6 +234,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get dragResize => 'ドラッグで移動、角で拡大・縮小';
 
   @override
+  String get moveEditPanel => 'パネルをドラッグして移動';
+
+  @override
   String get kind => '種類';
 
   @override
@@ -287,6 +290,48 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get frameWidth => '枠の幅';
+
+  @override
+  String get boxBorderColor => '枠線の色';
+
+  @override
+  String get textColor => '文字の色';
+
+  @override
+  String get zoomFrameColor => '拡大枠の色';
+
+  @override
+  String get borderNone => 'なし';
+
+  @override
+  String get loadingLibraryImages => '画像一覧を読み込んでいます';
+
+  @override
+  String get openingResultEditor => '結果レイアウトを開いています';
+
+  @override
+  String get workingPleaseWait => '処理中です…';
+
+  @override
+  String get borderBlack => '黒';
+
+  @override
+  String get borderGray => '灰';
+
+  @override
+  String get borderRed => '赤';
+
+  @override
+  String get borderBlue => '青';
+
+  @override
+  String get borderGreen => '緑';
+
+  @override
+  String get borderOrange => '橙';
+
+  @override
+  String get borderPurple => '紫';
 
   @override
   String get deleteThisText => 'このテキストを削除';
@@ -1097,6 +1142,29 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get evalFolderExists =>
       'この案件のフォルダは既にあります。選んだ向きの評価レポートと機器リストの名前を変えました。';
+
+  @override
+  String get evalOverwriteTitle => '同じ案件のフォルダがあります';
+
+  @override
+  String get evalOverwriteBody =>
+      '既に同じ評価依頼書のフォルダがあります。\n\n上書きする: 選んだ用紙・型でフォルダを作り直します。\n既存を使う: 評価レポートをバックアップし、フォルダ内の用紙・型を読んで続行します。';
+
+  @override
+  String get evalOverwrite => '上書きする';
+
+  @override
+  String get evalUseExisting => '既存を使う';
+
+  @override
+  String get evalOpeningExisting => '既存フォルダを開いています';
+
+  @override
+  String get evalFolderOverwritten => '既存フォルダを上書きし、選んだ用紙・型で新規作成しました。';
+
+  @override
+  String get evalFolderReused =>
+      '既存フォルダを開き、評価レポートのバックアップを取りました。用紙・型はフォルダの内容に合わせています。';
 
   @override
   String get evalChooseOrientation => '評価レポートの縦か横を選んでから作成してください。';

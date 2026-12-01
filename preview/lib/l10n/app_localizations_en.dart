@@ -236,6 +236,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dragResize => 'Drag to move, corners to resize';
 
   @override
+  String get moveEditPanel => 'Drag the panel to move it';
+
+  @override
   String get kind => 'Kind';
 
   @override
@@ -290,6 +293,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get frameWidth => 'Frame width';
+
+  @override
+  String get boxBorderColor => 'Border color';
+
+  @override
+  String get textColor => 'Text color';
+
+  @override
+  String get zoomFrameColor => 'Zoom frame color';
+
+  @override
+  String get borderNone => 'None';
+
+  @override
+  String get loadingLibraryImages => 'Loading image list';
+
+  @override
+  String get openingResultEditor => 'Opening the result layout';
+
+  @override
+  String get workingPleaseWait => 'Working…';
+
+  @override
+  String get borderBlack => 'Black';
+
+  @override
+  String get borderGray => 'Gray';
+
+  @override
+  String get borderRed => 'Red';
+
+  @override
+  String get borderBlue => 'Blue';
+
+  @override
+  String get borderGreen => 'Green';
+
+  @override
+  String get borderOrange => 'Orange';
+
+  @override
+  String get borderPurple => 'Purple';
 
   @override
   String get deleteThisText => 'Delete this text';
@@ -1113,6 +1158,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get evalFolderExists =>
       'This deal already has a folder. The selected report and equipment list were renamed.';
+
+  @override
+  String get evalOverwriteTitle => 'This deal already has a folder';
+
+  @override
+  String get evalOverwriteBody =>
+      'A folder for this evaluation request already exists.\n\nOverwrite: recreate it with the paper size and layout you selected.\nUse existing: back up the evaluation report, then continue with the paper size and layout found in the folder.';
+
+  @override
+  String get evalOverwrite => 'Overwrite';
+
+  @override
+  String get evalUseExisting => 'Use existing';
+
+  @override
+  String get evalOpeningExisting => 'Opening the existing folder';
+
+  @override
+  String get evalFolderOverwritten =>
+      'The existing folder was overwritten and recreated with the selected paper size and layout.';
+
+  @override
+  String get evalFolderReused =>
+      'Opened the existing folder and backed up the evaluation report. Paper size and layout follow the folder contents.';
 
   @override
   String get evalChooseOrientation =>

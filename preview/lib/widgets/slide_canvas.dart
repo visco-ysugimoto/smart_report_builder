@@ -6,6 +6,7 @@ import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/widgets/color_choice_field.dart';
 
 AppLocalizations get _l => AppLocale.current;
 
@@ -31,6 +32,9 @@ class SlideCanvas extends StatelessWidget {
     this.onMoveText,
     this.onCaptionHeight,
     this.onTextBody,
+    this.onTextBorder,
+    this.onTextColor,
+    this.onZoomColor,
     this.onDeleteText,
     this.onResizeFrame,
     super.key,
@@ -66,6 +70,9 @@ class SlideCanvas extends StatelessWidget {
   onMoveText;
   final Future<void> Function(String textId, double height)? onCaptionHeight;
   final Future<void> Function(String textId, String text)? onTextBody;
+  final Future<void> Function(String textId, String color)? onTextBorder;
+  final Future<void> Function(String textId, String color)? onTextColor;
+  final Future<void> Function(String zoomFrameId, String color)? onZoomColor;
   final Future<void> Function(String textId)? onDeleteText;
   final Future<void> Function(
     String frameId,
@@ -114,15 +121,22 @@ class SlideCanvas extends StatelessWidget {
             ),
             if (_selectedElement(current) case final selected?
                 when selected.roleId != 'caption')
-              Positioned(
-                right: 12,
-                top: 12,
+              _DraggableInspector(
+                preferLeft: _preferInspectorLeft(
+                  viewport: constraints.biggest,
+                  slideSize: scaledSize,
+                  slideWidthPt: current.slideWidthPt,
+                  selected: selected,
+                ),
+                viewport: constraints.biggest,
+                resetToken: selected.elementId,
                 child: selected.kind == 'text'
                     ? _TextInspector(
                         element: selected,
                         onTextBody: onTextBody,
                         onTextSize: onTextSize,
-                        onMoveText: onMoveText,
+                        onTextBorder: onTextBorder,
+                        onTextColor: onTextColor,
                         onDeleteText: onDeleteText,
                         onClose: () => onSelectFrame?.call(null),
                       )
@@ -134,8 +148,10 @@ class SlideCanvas extends StatelessWidget {
                                 element.fitMode == 'contain')
                               element,
                         ],
+                        linkedRoi: _roiForZoom(current, selected.elementId),
                         onRoleChange: onRoleChange,
                         onZoomSource: onZoomSource,
+                        onZoomColor: onZoomColor,
                         onHeading: onHeading,
                         onHeadingPlace: onHeadingPlace,
                         onHeadingSize: onHeadingSize,
@@ -169,6 +185,32 @@ class SlideCanvas extends StatelessWidget {
       }
     }
     return null;
+  }
+
+  PlacedElement? _roiForZoom(LayoutResult r, String zoomFrameId) {
+    for (final element in r.elements) {
+      if (element.kind == 'roi' && element.zoomElementId == zoomFrameId) {
+        return element;
+      }
+    }
+    return null;
+  }
+
+  /// 選択枠の側と反対を初期位置にする（ユーザーはドラッグで移動できる）。
+  bool _preferInspectorLeft({
+    required Size viewport,
+    required Size slideSize,
+    required double slideWidthPt,
+    required PlacedElement selected,
+  }) {
+    final slideLeft = ((viewport.width - slideSize.width) / 2).clamp(
+      0.0,
+      viewport.width,
+    );
+    final scale = slideWidthPt <= 0 ? 1.0 : slideSize.width / slideWidthPt;
+    final frameCenterX =
+        slideLeft + (selected.frame.x + selected.frame.width / 2) * scale;
+    return frameCenterX >= viewport.width / 2;
   }
 
   double _fitScale(Size viewport, Size slide) {
@@ -660,21 +702,26 @@ class _SlideBoardState extends State<_SlideBoard> {
     final caption = element.roleId == 'caption';
     final selected =
         (movable || caption) && element.elementId == selectedFrameId;
+    final stroke = parseHexColor(element.strokeColor);
+    final fontColor = parseHexColor(element.fontColor) ?? scheme.onSurface;
     final box = Container(
       padding: EdgeInsets.all(6 * scale),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(
-          color: selected ? scheme.primary : scheme.outlineVariant,
-          width: selected ? 2 : 1,
-        ),
+        border: selected
+            ? Border.all(color: scheme.primary, width: 2)
+            : (stroke == null
+                  ? null
+                  : Border.all(color: stroke, width: 1)),
       ),
       child: Text(
         text.isEmpty ? _l.captionPlaceholder : text,
+        softWrap: true,
         style: TextStyle(
           fontSize: (element.fontPt ?? 16) * scale,
-          color: text.isEmpty ? scheme.outline : scheme.onSurface,
+          color: text.isEmpty ? scheme.outline : fontColor,
           fontStyle: text.isEmpty ? FontStyle.italic : FontStyle.normal,
+          height: 1.25,
         ),
       ),
     );
@@ -932,9 +979,10 @@ class _SlideBoardState extends State<_SlideBoard> {
         element.zoomElementId != null &&
         element.zoomElementId == selectedFrameId;
     final frame = _roiFrame(element);
+    final color = parseHexColor(element.strokeColor) ?? _zoomColor;
     final box = Container(
       decoration: BoxDecoration(
-        border: Border.all(color: _zoomColor, width: movable ? 2.5 : 1.5),
+        border: Border.all(color: color, width: movable ? 2.5 : 1.5),
       ),
     );
     if (!movable) {
@@ -991,7 +1039,10 @@ class _SlideBoardState extends State<_SlideBoard> {
             height: size,
             decoration: BoxDecoration(
               color: Colors.white,
-              border: Border.all(color: _zoomColor, width: 2),
+              border: Border.all(
+                color: parseHexColor(element.strokeColor) ?? _zoomColor,
+                width: 2,
+              ),
             ),
           ),
         ),
@@ -1229,12 +1280,137 @@ class _CroppedImage extends StatelessWidget {
   }
 }
 
+const _inspectorPanelWidth = 240.0;
+
+/// 編集パネル。初期位置は選択枠の反対側。ハンドルで任意位置へ移動できる。
+class _DraggableInspector extends StatefulWidget {
+  const _DraggableInspector({
+    required this.preferLeft,
+    required this.viewport,
+    required this.resetToken,
+    required this.child,
+  });
+
+  final bool preferLeft;
+  final Size viewport;
+  final Object resetToken;
+  final Widget child;
+
+  @override
+  State<_DraggableInspector> createState() => _DraggableInspectorState();
+}
+
+class _DraggableInspectorState extends State<_DraggableInspector> {
+  Offset? _pos;
+
+  @override
+  void didUpdateWidget(covariant _DraggableInspector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetToken != widget.resetToken) {
+      _pos = null;
+    }
+  }
+
+  Offset _defaultPos() {
+    const margin = 12.0;
+    final maxLeft = (widget.viewport.width - _inspectorPanelWidth).clamp(
+      0.0,
+      double.infinity,
+    );
+    final left = widget.preferLeft ? margin : maxLeft - margin;
+    return Offset(left.clamp(0.0, maxLeft), margin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxLeft = (widget.viewport.width - _inspectorPanelWidth).clamp(
+      0.0,
+      double.infinity,
+    );
+    final maxTop = (widget.viewport.height - 64).clamp(0.0, double.infinity);
+    final pos = _pos ?? _defaultPos();
+    final left = pos.dx.clamp(0.0, maxLeft);
+    final top = pos.dy.clamp(0.0, maxTop);
+
+    return Positioned(
+      left: left,
+      top: top,
+      child: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(10),
+        color: Colors.white,
+        child: SizedBox(
+          width: _inspectorPanelWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MouseRegion(
+                cursor: SystemMouseCursors.move,
+                child: GestureDetector(
+                  onPanUpdate: (details) {
+                    setState(() {
+                      final base = _pos ?? _defaultPos();
+                      _pos = Offset(
+                        (base.dx + details.delta.dx).clamp(0.0, maxLeft),
+                        (base.dy + details.delta.dy).clamp(0.0, maxTop),
+                      );
+                    });
+                  },
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest.withValues(
+                        alpha: 0.55,
+                      ),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(10),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.drag_indicator,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            _l.moveEditPanel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: widget.child,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FrameInspector extends StatelessWidget {
   const _FrameInspector({
     required this.frame,
     required this.sourceFrames,
+    required this.linkedRoi,
     required this.onRoleChange,
     required this.onZoomSource,
+    required this.onZoomColor,
     required this.onHeading,
     required this.onHeadingPlace,
     required this.onHeadingSize,
@@ -1244,9 +1420,11 @@ class _FrameInspector extends StatelessWidget {
 
   final PlacedElement frame;
   final List<PlacedElement> sourceFrames;
+  final PlacedElement? linkedRoi;
   final Future<void> Function(String frameId, String role)? onRoleChange;
   final Future<void> Function(String zoomFrameId, String sourceFrameId)?
   onZoomSource;
+  final Future<void> Function(String zoomFrameId, String color)? onZoomColor;
   final Future<void> Function(String frameId, String text)? onHeading;
   final Future<void> Function(String frameId, String place)? onHeadingPlace;
   final Future<void> Function(String frameId, double size)? onHeadingSize;
@@ -1264,166 +1442,166 @@ class _FrameInspector extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final currentRole = _currentRole(frame);
-    return Material(
-      elevation: 6,
-      borderRadius: BorderRadius.circular(10),
-      color: Colors.white,
-      child: Container(
-        width: 220,
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    frame.displayName,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 16),
-                  onPressed: onClose,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 20,
-                    minHeight: 20,
-                  ),
-                ),
-              ],
-            ),
-            if (frame.assetPath != null && frame.groupFrame != null) ...[
-              const SizedBox(height: 8),
-              _PictureSizeRow(frame: frame, onResizeFrame: onResizeFrame),
-              const SizedBox(height: 4),
-              Text(
-                _l.dragResize,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+            Expanded(
+              child: Text(
+                frame.displayName,
+                style: Theme.of(context).textTheme.titleSmall,
               ),
-            ],
-            const SizedBox(height: 8),
-            Text(_l.kind, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
-            DropdownButtonFormField<String>(
-              key: const Key('frame-role-dropdown'),
-              initialValue: currentRole,
-              decoration: const InputDecoration(isDense: true),
-              items: [
-                DropdownMenuItem(value: 'image', child: Text(_l.image)),
-                DropdownMenuItem(value: 'zoom', child: Text(_l.zoomImage)),
-              ],
-              onChanged: (role) {
-                if (role != null && role != currentRole) {
-                  onRoleChange?.call(frame.elementId, role);
-                }
-              },
             ),
-            const SizedBox(height: 10),
-            Text(_l.heading, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
-            _CommitTextField(
-              fieldKey: Key('frame-heading:${frame.elementId}:${frame.text}'),
-              initialValue: frame.text ?? '',
-              hint: headingHintText(_l),
-              onCommit: (value) => onHeading?.call(frame.elementId, value),
+            IconButton(
+              icon: const Icon(Icons.close, size: 16),
+              onPressed: onClose,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
             ),
-            const SizedBox(height: 4),
-            Text(
-              '{page} {index} {n} {comment}',
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              key: Key(
-                'frame-heading-place:${frame.elementId}:${frame.textAnchor}',
-              ),
-              initialValue: frame.textAnchor == 'below' ? 'below' : 'above',
-              decoration: const InputDecoration(isDense: true),
-              items: [
-                DropdownMenuItem(value: 'above', child: Text(_l.aboveImage)),
-                DropdownMenuItem(value: 'below', child: Text(_l.belowCenter)),
-              ],
-              onChanged: (place) {
-                if (place != null &&
-                    place !=
-                        (frame.textAnchor == 'below' ? 'below' : 'above')) {
-                  onHeadingPlace?.call(frame.elementId, place);
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(_l.headingSize, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
-            _SizeDropdown(
-              fieldKey: Key(
-                'frame-heading-size:${frame.elementId}:${frame.fontPt}',
-              ),
-              value: (frame.fontPt ?? 14).round(),
-              onChanged: (size) =>
-                  onHeadingSize?.call(frame.elementId, size.toDouble()),
-            ),
-            if (currentRole == 'zoom') ...[
-              const SizedBox(height: 10),
-              Text(
-                _l.zoomSource,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-              const SizedBox(height: 4),
-              if (sourceFrames.isEmpty)
-                Text(
-                  _l.noNormalFrame,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                )
-              else
-                DropdownButtonFormField<String>(
-                  key: Key(
-                    'zoom-source:${frame.elementId}:${frame.sourceElementId}',
-                  ),
-                  initialValue:
-                      sourceFrames.any(
-                        (item) => item.elementId == frame.sourceElementId,
-                      )
-                      ? frame.sourceElementId
-                      : null,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: _l.zoomFrameHint,
-                  ),
-                  items: [
-                    for (final source in sourceFrames)
-                      DropdownMenuItem(
-                        value: source.elementId,
-                        child: Text(source.displayName),
-                      ),
-                  ],
-                  onChanged: (sourceId) {
-                    if (sourceId != null && sourceId != frame.sourceElementId) {
-                      onZoomSource?.call(frame.elementId, sourceId);
-                    }
-                  },
-                ),
-              const SizedBox(height: 8),
-              Text(
-                _l.roiHint,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-              ),
-            ],
-            if (frame.assetPath != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _l.assignment(_fileName(frame.assetPath!)),
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
           ],
         ),
-      ),
+        if (frame.assetPath != null && frame.groupFrame != null) ...[
+          const SizedBox(height: 8),
+          _PictureSizeRow(frame: frame, onResizeFrame: onResizeFrame),
+          const SizedBox(height: 4),
+          Text(
+            _l.dragResize,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text(_l.kind, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        DropdownButtonFormField<String>(
+          key: const Key('frame-role-dropdown'),
+          initialValue: currentRole,
+          decoration: const InputDecoration(isDense: true),
+          items: [
+            DropdownMenuItem(value: 'image', child: Text(_l.image)),
+            DropdownMenuItem(value: 'zoom', child: Text(_l.zoomImage)),
+          ],
+          onChanged: (role) {
+            if (role != null && role != currentRole) {
+              onRoleChange?.call(frame.elementId, role);
+            }
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(_l.heading, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        _CommitTextField(
+          fieldKey: Key('frame-heading:${frame.elementId}:${frame.text}'),
+          initialValue: frame.text ?? '',
+          hint: headingHintText(_l),
+          onCommit: (value) => onHeading?.call(frame.elementId, value),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '{page} {index} {n} {comment}',
+          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          key: Key(
+            'frame-heading-place:${frame.elementId}:${frame.textAnchor}',
+          ),
+          initialValue: frame.textAnchor == 'below' ? 'below' : 'above',
+          decoration: const InputDecoration(isDense: true),
+          items: [
+            DropdownMenuItem(value: 'above', child: Text(_l.aboveImage)),
+            DropdownMenuItem(value: 'below', child: Text(_l.belowCenter)),
+          ],
+          onChanged: (place) {
+            if (place != null &&
+                place != (frame.textAnchor == 'below' ? 'below' : 'above')) {
+              onHeadingPlace?.call(frame.elementId, place);
+            }
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(_l.headingSize, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        _SizeDropdown(
+          fieldKey: Key(
+            'frame-heading-size:${frame.elementId}:${frame.fontPt}',
+          ),
+          value: (frame.fontPt ?? 14).round(),
+          onChanged: (size) =>
+              onHeadingSize?.call(frame.elementId, size.toDouble()),
+        ),
+        if (currentRole == 'zoom') ...[
+          const SizedBox(height: 10),
+          Text(_l.zoomSource, style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(height: 4),
+          if (sourceFrames.isEmpty)
+            Text(
+              _l.noNormalFrame,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            )
+          else
+            DropdownButtonFormField<String>(
+              key: Key(
+                'zoom-source:${frame.elementId}:${frame.sourceElementId}',
+              ),
+              initialValue:
+                  sourceFrames.any(
+                    (item) => item.elementId == frame.sourceElementId,
+                  )
+                  ? frame.sourceElementId
+                  : null,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: _l.zoomFrameHint,
+              ),
+              items: [
+                for (final source in sourceFrames)
+                  DropdownMenuItem(
+                    value: source.elementId,
+                    child: Text(source.displayName),
+                  ),
+              ],
+              onChanged: (sourceId) {
+                if (sourceId != null && sourceId != frame.sourceElementId) {
+                  onZoomSource?.call(frame.elementId, sourceId);
+                }
+              },
+            ),
+          const SizedBox(height: 8),
+          Text(
+            _l.roiHint,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          ),
+          if (linkedRoi != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _l.zoomFrameColor,
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+            const SizedBox(height: 4),
+            ColorChoiceField(
+              fieldKey: Key(
+                'zoom-color:${frame.elementId}:${linkedRoi!.strokeColor}',
+              ),
+              value: linkedRoi!.strokeColor ?? '#FF0000',
+              allowNone: false,
+              fallback: '#FF0000',
+              onChanged: (color) =>
+                  onZoomColor?.call(frame.elementId, color),
+            ),
+          ],
+        ],
+        if (frame.assetPath != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _l.assignment(_fileName(frame.assetPath!)),
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
     );
   }
 
@@ -1532,7 +1710,8 @@ class _TextInspector extends StatelessWidget {
     required this.element,
     required this.onTextBody,
     required this.onTextSize,
-    required this.onMoveText,
+    required this.onTextBorder,
+    required this.onTextColor,
     required this.onDeleteText,
     required this.onClose,
   });
@@ -1540,143 +1719,94 @@ class _TextInspector extends StatelessWidget {
   final PlacedElement element;
   final Future<void> Function(String textId, String text)? onTextBody;
   final Future<void> Function(String textId, double size)? onTextSize;
-  final Future<void> Function(
-    String textId,
-    double x,
-    double y,
-    double width,
-    double height,
-  )?
-  onMoveText;
+  final Future<void> Function(String textId, String color)? onTextBorder;
+  final Future<void> Function(String textId, String color)? onTextColor;
   final Future<void> Function(String textId)? onDeleteText;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      elevation: 6,
-      borderRadius: BorderRadius.circular(10),
-      color: Colors.white,
-      child: Container(
-        width: 220,
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(child: Text(_l.textLabel)),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 16),
-                  onPressed: onClose,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 20,
-                    minHeight: 20,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _CommitTextField(
-              fieldKey: Key('free-text:${element.elementId}:${element.text}'),
-              initialValue: element.text ?? '',
-              hint: _l.textLabel,
-              onCommit: (value) => onTextBody?.call(element.elementId, value),
-            ),
-            const SizedBox(height: 8),
-            Text(_l.textSize, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
-            _SizeDropdown(
-              fieldKey: Key(
-                'free-text-size:${element.elementId}:${element.fontPt}',
-              ),
-              value: (element.fontPt ?? 16).round(),
-              onChanged: (size) =>
-                  onTextSize?.call(element.elementId, size.toDouble()),
-            ),
-            const SizedBox(height: 8),
-            Text(_l.frameWidth, style: Theme.of(context).textTheme.labelSmall),
-            _WidthSlider(
-              fieldKey: Key(
-                'free-text-width:${element.elementId}:${element.frame.width.round()}',
-              ),
-              width: element.frame.width,
-              onCommit: onMoveText == null
-                  ? null
-                  : (width) => onMoveText!.call(
-                      element.elementId,
-                      element.frame.x,
-                      element.frame.y,
-                      width,
-                      element.frame.height,
-                    ),
-            ),
-            const SizedBox(height: 4),
-            OutlinedButton.icon(
-              key: Key('free-text-delete:${element.elementId}'),
-              onPressed: onDeleteText == null
-                  ? null
-                  : () => onDeleteText!.call(element.elementId),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: Text(_l.deleteThisText),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _l.textDragHint,
-              style: TextStyle(
-                fontSize: 11,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            Expanded(child: Text(_l.textLabel)),
+            IconButton(
+              icon: const Icon(Icons.close, size: 16),
+              onPressed: onClose,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+        _CommitTextField(
+          fieldKey: Key('free-text:${element.elementId}:${element.text}'),
+          initialValue: element.text ?? '',
+          hint: _l.textLabel,
+          minLines: 3,
+          maxLines: 8,
+          onCommit: (value) => onTextBody?.call(element.elementId, value),
+        ),
+        const SizedBox(height: 8),
+        Text(_l.textSize, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        _SizeDropdown(
+          fieldKey: Key(
+            'free-text-size:${element.elementId}:${element.fontPt}',
+          ),
+          value: (element.fontPt ?? 16).round(),
+          onChanged: (size) =>
+              onTextSize?.call(element.elementId, size.toDouble()),
+        ),
+        const SizedBox(height: 8),
+        Text(_l.textColor, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        ColorChoiceField(
+          fieldKey: Key(
+            'free-text-color:${element.elementId}:${element.fontColor}',
+          ),
+          value: element.fontColor ?? '#000000',
+          allowNone: false,
+          fallback: '#000000',
+          onChanged: (color) => onTextColor?.call(element.elementId, color),
+        ),
+        const SizedBox(height: 8),
+        Text(_l.boxBorderColor, style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        ColorChoiceField(
+          fieldKey: Key(
+            'free-text-border:${element.elementId}:${element.strokeColor}',
+          ),
+          value: element.strokeColor ?? 'none',
+          allowNone: true,
+          onChanged: (color) => onTextBorder?.call(element.elementId, color),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: Key('free-text-delete:${element.elementId}'),
+          onPressed: onDeleteText == null
+              ? null
+              : () => onDeleteText!.call(element.elementId),
+          icon: const Icon(Icons.delete_outline, size: 16),
+          label: Text(_l.deleteThisText),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _l.textDragHint,
+          style: TextStyle(
+            fontSize: 11,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _WidthSlider extends StatefulWidget {
-  const _WidthSlider({
-    required this.fieldKey,
-    required this.width,
-    required this.onCommit,
-  });
-
-  final Key fieldKey;
-  final double width;
-  final ValueChanged<double>? onCommit;
-
-  @override
-  State<_WidthSlider> createState() => _WidthSliderState();
-}
-
-class _WidthSliderState extends State<_WidthSlider> {
-  double? _dragging;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = (_dragging ?? widget.width).clamp(48.0, 520.0);
-    return Slider(
-      key: widget.fieldKey,
-      min: 48,
-      max: 520,
-      value: value,
-      label: '${value.round()} pt',
-      onChanged: widget.onCommit == null
-          ? null
-          : (next) => setState(() => _dragging = next),
-      onChangeEnd: widget.onCommit == null
-          ? null
-          : (next) {
-              setState(() => _dragging = null);
-              widget.onCommit!(next);
-            },
-    );
-  }
-}
-
-const _textSizes = [12, 14, 16, 18, 22, 28, 36];
+const _textSizes = [9, 10, 11, 12, 14, 16, 18, 22, 28, 36];
 
 class _SizeDropdown extends StatelessWidget {
   const _SizeDropdown({
@@ -1713,12 +1843,16 @@ class _CommitTextField extends StatefulWidget {
     required this.initialValue,
     required this.hint,
     required this.onCommit,
+    this.minLines = 1,
+    this.maxLines = 1,
   });
 
   final Key fieldKey;
   final String initialValue;
   final String hint;
   final ValueChanged<String> onCommit;
+  final int minLines;
+  final int maxLines;
 
   @override
   State<_CommitTextField> createState() => _CommitTextFieldState();
@@ -1728,6 +1862,8 @@ class _CommitTextFieldState extends State<_CommitTextField> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialValue,
   );
+
+  bool get _multiline => widget.maxLines != 1;
 
   @override
   void didUpdateWidget(covariant _CommitTextField oldWidget) {
@@ -1744,14 +1880,23 @@ class _CommitTextFieldState extends State<_CommitTextField> {
     super.dispose();
   }
 
+  void _commit() => widget.onCommit(_controller.text);
+
   @override
   Widget build(BuildContext context) {
     return TextField(
       key: widget.fieldKey,
       controller: _controller,
       decoration: InputDecoration(isDense: true, hintText: widget.hint),
-      onSubmitted: widget.onCommit,
-      onTapOutside: (_) => widget.onCommit(_controller.text),
+      minLines: widget.minLines,
+      maxLines: widget.maxLines,
+      keyboardType: _multiline ? TextInputType.multiline : TextInputType.text,
+      textInputAction: _multiline
+          ? TextInputAction.newline
+          : TextInputAction.done,
+      onSubmitted: _multiline ? null : (_) => _commit(),
+      onTapOutside: (_) => _commit(),
+      onEditingComplete: _multiline ? _commit : null,
     );
   }
 }

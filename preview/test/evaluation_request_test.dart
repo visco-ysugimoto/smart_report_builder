@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 
@@ -181,6 +183,64 @@ $_example
       ),
       '${directory.path}\\機器リスト_084316_report.xlsm',
     );
+  });
+
+  test('overwrites an existing case folder when asked', () async {
+    final root = await Directory.systemTemp.createTemp('eval_overwrite_');
+    addTearDown(() => root.delete(recursive: true));
+    final template = Directory('${root.path}\\●新規フォルダ　コピーしてお使いください');
+    await Directory('${template.path}\\評価').create(recursive: true);
+    await File('${template.path}\\評価\\機器リスト.csv').writeAsString('id');
+    final request = parseEvaluationRequest(_example)!;
+    final first = await createEvaluationCase(
+      request: request,
+      rootPath: root.path,
+      now: DateTime(2027, 11, 4),
+    );
+    await File('${first.reportDirectory}\\marker.txt').writeAsString('old');
+
+    final overwritten = await createEvaluationCase(
+      request: request,
+      rootPath: root.path,
+      now: DateTime(2027, 11, 5),
+      overwrite: true,
+    );
+
+    expect(overwritten.alreadyExisted, isFalse);
+    expect(overwritten.caseDirectory, first.caseDirectory);
+    expect(File('${overwritten.reportDirectory}\\marker.txt').existsSync(), isFalse);
+    expect(File('${overwritten.reportDirectory}\\機器リスト.csv').existsSync(), isTrue);
+    expect(
+      overwritten.reportName,
+      request.reportNameFor(DateTime(2027, 11, 5)),
+    );
+  });
+
+  test('backs up an existing report and keeps its name', () async {
+    final directory = await Directory.systemTemp.createTemp('eval_backup_');
+    addTearDown(() => directory.delete(recursive: true));
+    const reportName = '084316_271104_T01_北辰_森田様_端子_01';
+    final report = File('${directory.path}\\$reportName.pptx');
+    // Minimal zip with presentation.xml (landscape: cx > cy)
+    final archive = Archive();
+    final xml = utf8.encode(
+      '<?xml version="1.0"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+      '<p:sldSz cx="9144000" cy="6858000"/></p:presentation>',
+    );
+    archive.addFile(ArchiveFile('ppt/presentation.xml', xml.length, xml));
+    final encoded = ZipEncoder().encode(archive);
+    expect(encoded, isNotNull);
+    await report.writeAsBytes(encoded!);
+
+    final prepared = await prepareExistingEvaluationReport(
+      reportDirectory: directory.path,
+      now: DateTime(2027, 11, 4, 15, 30, 10),
+    );
+    expect(prepared.reportName, reportName);
+    expect(prepared.paper, 'landscape');
+    expect(prepared.backupPath, isNotNull);
+    expect(File(prepared.backupPath!).existsSync(), isTrue);
+    expect(report.existsSync(), isTrue);
   });
 
   test('renames the portrait report and the equipment list', () async {

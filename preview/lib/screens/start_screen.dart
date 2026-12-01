@@ -206,46 +206,153 @@ class _StartScreenState extends State<StartScreen> {
     return String.fromCharCodes(bytes);
   }
 
+  /// 既存フォルダがあるとき: 上書き / 既存を使う / キャンセル。
+  Future<_ExistingFolderAction?> _askExistingFolderAction() async {
+    final l10n = AppLocalizations.of(context);
+    return showDialog<_ExistingFolderAction>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(l10n.evalOverwriteTitle),
+          content: Text(l10n.evalOverwriteBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(
+                dialogContext,
+              ).pop(_ExistingFolderAction.reuse),
+              child: Text(l10n.evalUseExisting),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(
+                dialogContext,
+              ).pop(_ExistingFolderAction.overwrite),
+              child: Text(l10n.evalOverwrite),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _createFolderAt({String? rootPath}) async {
     final request = _request;
     if (request == null || _preparing) return;
     final l10n = AppLocalizations.of(context);
+    final defaults = AppSettings.instance.defaults;
+    final root = rootPath ?? defaults.caseRootOrDefault;
+    final existing = findExistingCase(Directory(root), request.projectNo);
+    var overwrite = false;
+    if (existing != null) {
+      final action = await _askExistingFolderAction();
+      if (!mounted || action == null) return;
+      if (action == _ExistingFolderAction.reuse) {
+        await _openExistingCase(existing, request);
+        return;
+      }
+      overwrite = true;
+    }
     setState(() {
       _preparing = true;
       _notice = l10n.evalCreatingFolder;
       _noticeIsError = false;
     });
     try {
-      final defaults = AppSettings.instance.defaults;
       final created = await createEvaluationCase(
         request: request,
-        rootPath: rootPath ?? defaults.caseRootOrDefault,
+        rootPath: root,
         masterFolder: defaults.masterFolderOrNull,
+        overwrite: overwrite,
       );
       if (!mounted) return;
       setState(() => _evaluationCase = created);
-      if (!created.alreadyExisted) {
-        await clearEditorWorkspace(created.reportDirectory);
-      }
+      await clearEditorWorkspace(created.reportDirectory);
       final reportName = await _renameSelectedTemplates(created);
       if (!mounted || reportName == null) return;
       final named = EvaluationCase(
         request: created.request,
         caseDirectory: created.caseDirectory,
         reportDirectory: created.reportDirectory,
-        alreadyExisted: created.alreadyExisted,
+        alreadyExisted: false,
         reportName: reportName,
       );
-      setState(() => _evaluationCase = named);
+      setState(() {
+        _evaluationCase = named;
+        // 上書き時は画面で選んだ用紙・型のまま
+      });
       final appState = AppScope.stateOf(context);
       appState.setPaper(_paper);
       appState.setReportPreset(_preset);
       appState.setEvaluationCase(named);
       appState.reach(WorkflowStep.documents);
       _showNotice(
-        created.alreadyExisted ? l10n.evalFolderExists : l10n.evalFilesRenamed,
+        overwrite ? l10n.evalFolderOverwritten : l10n.evalFilesRenamed,
         isError: false,
       );
+    } on EvaluationFolderException catch (error) {
+      if (!mounted) return;
+      _showNotice(_folderError(l10n, error), isError: true);
+    } catch (error) {
+      if (!mounted) return;
+      _showNotice(error.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+  }
+
+  /// 既存フォルダを使う: 評価レポートをバックアップし、用紙・型を読んで進む。
+  Future<void> _openExistingCase(
+    Directory caseDirectory,
+    EvaluationRequest request,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _preparing = true;
+      _notice = l10n.evalOpeningExisting;
+      _noticeIsError = false;
+    });
+    try {
+      final reportDirectory = reportDirectoryOf(caseDirectory);
+      final existing = await prepareExistingEvaluationReport(
+        reportDirectory: reportDirectory,
+      );
+      final workspace = editorWorkspaceFor(reportDirectory);
+      final workspacePaper = await readWorkspacePaper(workspace);
+      final workspacePreset = await readWorkspacePreset(workspace);
+      final paper = workspacePaper ?? existing.paper;
+      final preset = workspacePreset ?? _preset;
+      // テンプレ名のままなら、読み取った向きでレポート名に揃える
+      var reportName = existing.reportName;
+      if (reportName.startsWith('評価レポートPPT版_')) {
+        reportName = request.reportNameFor(DateTime.now());
+        await renameEvaluationReportFiles(
+          reportDirectory: reportDirectory,
+          reportName: reportName,
+          paper: paper,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _paper = paper;
+        _preset = preset;
+      });
+      final named = EvaluationCase(
+        request: request,
+        caseDirectory: caseDirectory.path,
+        reportDirectory: reportDirectory,
+        alreadyExisted: true,
+        reportName: reportName,
+      );
+      setState(() => _evaluationCase = named);
+      final appState = AppScope.stateOf(context);
+      appState.setPaper(paper);
+      appState.setReportPreset(preset);
+      appState.setEvaluationCase(named);
+      appState.reach(WorkflowStep.documents);
+      _showNotice(l10n.evalFolderReused, isError: false);
     } on EvaluationFolderException catch (error) {
       if (!mounted) return;
       _showNotice(_folderError(l10n, error), isError: true);
@@ -650,3 +757,5 @@ class _NoticeBanner extends StatelessWidget {
     );
   }
 }
+
+enum _ExistingFolderAction { overwrite, reuse }

@@ -367,6 +367,76 @@ Future<String?> readWorkspacePaper(String workspace) async {
   }
 }
 
+/// 作業フォルダの project.json から結果レイアウトの型(プリセット)を推定する。
+Future<String?> readWorkspacePreset(String workspace) async {
+  final file = File('$workspace${Platform.pathSeparator}project.json');
+  if (!await file.exists()) return null;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map) return null;
+    final layouts = decoded['layouts'];
+    if (layouts is! List || layouts.isEmpty) return null;
+    final first = layouts.first;
+    if (first is! Map) return null;
+    final master = first['contentMaster'];
+    if (master is! Map) return null;
+    final id = '${master['id'] ?? ''}';
+    final name = '${master['name'] ?? ''}';
+    if (id.contains('overall-zoom') || name.contains('拡大')) {
+      return 'overall-zoom';
+    }
+    final root = master['root'];
+    final frames = _countImageFrames(root);
+    final arrangement = _arrangementOf(root);
+    if (frames <= 0) return null;
+    if (arrangement == 'grid' && frames == 4) return 'grid-2x2';
+    if (arrangement == 'vertical') {
+      return frames == 3 ? 'vertical-3' : 'vertical-2';
+    }
+    return switch (frames) {
+      1 => 'horizontal-1',
+      3 => 'horizontal-3',
+      4 => 'horizontal-4',
+      _ => 'horizontal-2',
+    };
+  } on FormatException {
+    return null;
+  } on IOException {
+    return null;
+  }
+}
+
+int _countImageFrames(Object? node) {
+  if (node is! Map) return 0;
+  final kind = '${node['kind'] ?? ''}';
+  if (kind == 'image_frame') return 1;
+  final children = node['children'];
+  if (children is! List) return 0;
+  var total = 0;
+  for (final child in children) {
+    total += _countImageFrames(child);
+  }
+  return total;
+}
+
+String? _arrangementOf(Object? node) {
+  if (node is! Map) return null;
+  final kind = '${node['kind'] ?? ''}';
+  if (kind == 'grid') return 'grid';
+  if (kind == 'stack') {
+    final direction = '${node['direction'] ?? ''}';
+    if (direction == 'vertical') return 'vertical';
+    return 'horizontal';
+  }
+  final children = node['children'];
+  if (children is! List) return null;
+  for (final child in children) {
+    final found = _arrangementOf(child);
+    if (found != null) return found;
+  }
+  return null;
+}
+
 String _workspaceKey(String reportDirectory) {
   final normalized = reportDirectory
       .replaceAll('/', '\\')

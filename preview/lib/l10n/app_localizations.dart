@@ -512,6 +512,12 @@ abstract class AppLocalizations {
   /// **'ドラッグで移動、角で拡大・縮小'**
   String get dragResize;
 
+  /// No description provided for @moveEditPanel.
+  ///
+  /// In ja, this message translates to:
+  /// **'パネルをドラッグして移動'**
+  String get moveEditPanel;
+
   /// No description provided for @kind.
   ///
   /// In ja, this message translates to:
@@ -613,6 +619,90 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'枠の幅'**
   String get frameWidth;
+
+  /// No description provided for @boxBorderColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'枠線の色'**
+  String get boxBorderColor;
+
+  /// No description provided for @textColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'文字の色'**
+  String get textColor;
+
+  /// No description provided for @zoomFrameColor.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大枠の色'**
+  String get zoomFrameColor;
+
+  /// No description provided for @borderNone.
+  ///
+  /// In ja, this message translates to:
+  /// **'なし'**
+  String get borderNone;
+
+  /// No description provided for @loadingLibraryImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像一覧を読み込んでいます'**
+  String get loadingLibraryImages;
+
+  /// No description provided for @openingResultEditor.
+  ///
+  /// In ja, this message translates to:
+  /// **'結果レイアウトを開いています'**
+  String get openingResultEditor;
+
+  /// No description provided for @workingPleaseWait.
+  ///
+  /// In ja, this message translates to:
+  /// **'処理中です…'**
+  String get workingPleaseWait;
+
+  /// No description provided for @borderBlack.
+  ///
+  /// In ja, this message translates to:
+  /// **'黒'**
+  String get borderBlack;
+
+  /// No description provided for @borderGray.
+  ///
+  /// In ja, this message translates to:
+  /// **'灰'**
+  String get borderGray;
+
+  /// No description provided for @borderRed.
+  ///
+  /// In ja, this message translates to:
+  /// **'赤'**
+  String get borderRed;
+
+  /// No description provided for @borderBlue.
+  ///
+  /// In ja, this message translates to:
+  /// **'青'**
+  String get borderBlue;
+
+  /// No description provided for @borderGreen.
+  ///
+  /// In ja, this message translates to:
+  /// **'緑'**
+  String get borderGreen;
+
+  /// No description provided for @borderOrange.
+  ///
+  /// In ja, this message translates to:
+  /// **'橙'**
+  String get borderOrange;
+
+  /// No description provided for @borderPurple.
+  ///
+  /// In ja, this message translates to:
+  /// **'紫'**
+  String get borderPurple;
 
   /// No description provided for @deleteThisText.
   ///
@@ -2107,6 +2197,48 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'この案件のフォルダは既にあります。選んだ向きの評価レポートと機器リストの名前を変えました。'**
   String get evalFolderExists;
+
+  /// No description provided for @evalOverwriteTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'同じ案件のフォルダがあります'**
+  String get evalOverwriteTitle;
+
+  /// No description provided for @evalOverwriteBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'既に同じ評価依頼書のフォルダがあります。\n\n上書きする: 選んだ用紙・型でフォルダを作り直します。\n既存を使う: 評価レポートをバックアップし、フォルダ内の用紙・型を読んで続行します。'**
+  String get evalOverwriteBody;
+
+  /// No description provided for @evalOverwrite.
+  ///
+  /// In ja, this message translates to:
+  /// **'上書きする'**
+  String get evalOverwrite;
+
+  /// No description provided for @evalUseExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存を使う'**
+  String get evalUseExisting;
+
+  /// No description provided for @evalOpeningExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存フォルダを開いています'**
+  String get evalOpeningExisting;
+
+  /// No description provided for @evalFolderOverwritten.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存フォルダを上書きし、選んだ用紙・型で新規作成しました。'**
+  String get evalFolderOverwritten;
+
+  /// No description provided for @evalFolderReused.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存フォルダを開き、評価レポートのバックアップを取りました。用紙・型はフォルダの内容に合わせています。'**
+  String get evalFolderReused;
 
   /// No description provided for @evalChooseOrientation.
   ///

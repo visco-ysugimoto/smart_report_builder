@@ -182,6 +182,8 @@ class PlacedElement {
     this.labelFrame,
     this.fontPt,
     this.renderedText,
+    this.strokeColor,
+    this.fontColor,
   });
 
   final String elementId;
@@ -204,6 +206,10 @@ class PlacedElement {
   final SlideRect? labelFrame;
   final double? fontPt;
   final String? renderedText;
+  /// テキスト枠線 / 拡大枠線。`#RRGGBB`。テキストで null は枠なし。
+  final String? strokeColor;
+  /// 文字色。`#RRGGBB`。null は黒。
+  final String? fontColor;
 
   PlacedElement copyWith({
     SlideRect? frame,
@@ -232,6 +238,8 @@ class PlacedElement {
       labelFrame: labelFrame,
       fontPt: fontPt,
       renderedText: renderedText,
+      strokeColor: strokeColor,
+      fontColor: fontColor,
     );
   }
 
@@ -271,6 +279,8 @@ class PlacedElement {
             ),
       fontPt: (json['fontPt'] as num?)?.toDouble(),
       renderedText: json['renderedText'] as String?,
+      strokeColor: json['strokeColor'] as String?,
+      fontColor: json['fontColor'] as String?,
     );
   }
 }

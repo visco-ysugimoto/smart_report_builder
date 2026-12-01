@@ -49,93 +49,130 @@ class _SourceTrayState extends State<SourceTray> {
     final state = AppScope.stateOf(context);
     final scheme = Theme.of(context).colorScheme;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.photo_library_outlined, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  _l.imageSources,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                Row(
+                  children: [
+                    const Icon(Icons.photo_library_outlined, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      _l.imageSources,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      state.totalLibraryImages == 0
+                          ? '-'
+                          : _l.imageCount(state.totalLibraryImages),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(),
-                Text(
-                  state.totalLibraryImages == 0
-                      ? '-'
-                      : _l.imageCount(state.totalLibraryImages),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                const SizedBox(height: 10),
+                _ActionRow(
+                  loading: _loading,
+                  onFolder: _addFolder,
+                  onFiles: _addFiles,
+                  onVtv: () => _showVtvPicker(context),
+                  onTaskFile: _addTaskFile,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: Key('${widget.scope}-search'),
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    hintText: _l.filterByName,
                   ),
                 ),
+                const SizedBox(height: 10),
+                if (state.totalLibraryImages > 0)
+                  _InclusionBar(
+                    scope: widget.scope,
+                    maxOrdinal: _maxOrdinal(state),
+                    ordinal: _ordinal,
+                    onOrdinal: (value) => setState(() => _ordinal = value),
+                    onAll: () => state.setLibraryImageIdsIncluded(
+                      _allIds(state),
+                      included: true,
+                    ),
+                    onNone: () => state.setLibraryImageIdsIncluded(
+                      _allIds(state),
+                      included: false,
+                    ),
+                    onOnlyOrdinal: () {
+                      final ordinal = _clampedOrdinal(state);
+                      state.setLibraryImageIdsIncluded(
+                        _idsAtOrdinal(state, ordinal),
+                        included: true,
+                        onlyThese: true,
+                      );
+                    },
+                    onAddOrdinal: () {
+                      final ordinal = _clampedOrdinal(state);
+                      state.setLibraryImageIdsIncluded(
+                        _idsAtOrdinal(state, ordinal),
+                        included: true,
+                      );
+                    },
+                  ),
+                Expanded(child: _buildList(state)),
+                if (state.librarySources.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    key: Key('${widget.scope}-clear'),
+                    onPressed: _loading
+                        ? null
+                        : () {
+                            state.clearLibrary();
+                            _evictImageCache();
+                          },
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+                    label: Text(_l.clearTray),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 10),
-            _ActionRow(
-              loading: _loading,
-              onFolder: _addFolder,
-              onFiles: _addFiles,
-              onVtv: () => _showVtvPicker(context),
-              onTaskFile: _addTaskFile,
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: Key('${widget.scope}-search'),
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search, size: 18),
-                hintText: _l.filterByName,
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (state.totalLibraryImages > 0)
-              _InclusionBar(
-                scope: widget.scope,
-                maxOrdinal: _maxOrdinal(state),
-                ordinal: _ordinal,
-                onOrdinal: (value) => setState(() => _ordinal = value),
-                onAll: () => state.setLibraryImageIdsIncluded(
-                  _allIds(state),
-                  included: true,
+          ),
+          if (_loading)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.white.withValues(alpha: 0.72),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          _l.loadingLibraryImages,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                onNone: () => state.setLibraryImageIdsIncluded(
-                  _allIds(state),
-                  included: false,
-                ),
-                onOnlyOrdinal: () {
-                  final ordinal = _clampedOrdinal(state);
-                  state.setLibraryImageIdsIncluded(
-                    _idsAtOrdinal(state, ordinal),
-                    included: true,
-                    onlyThese: true,
-                  );
-                },
-                onAddOrdinal: () {
-                  final ordinal = _clampedOrdinal(state);
-                  state.setLibraryImageIdsIncluded(
-                    _idsAtOrdinal(state, ordinal),
-                    included: true,
-                  );
-                },
               ),
-            Expanded(child: _buildList(state)),
-            if (state.librarySources.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                key: Key('${widget.scope}-clear'),
-                onPressed: _loading ? null : state.clearLibrary,
-                icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                label: Text(_l.clearTray),
-              ),
-            ],
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -146,180 +183,257 @@ class _SourceTrayState extends State<SourceTray> {
     if (sources.isEmpty) {
       return _EmptyPlaceholder();
     }
-    return ListView.builder(
-      key: Key('${widget.scope}-list'),
-      itemCount: sources.length,
-      itemBuilder: (context, sourceIndex) {
-        final source = sources[sourceIndex];
-        final keepEmpty = query.isEmpty && sourceGroupsByComment(source);
-        final visibleGroups = [
-          for (final group in source.groups)
-            LibraryGroup(
-              id: group.id,
-              label: group.label,
-              images: query.isEmpty
-                  ? group.images
-                  : group.images
-                        .where(
-                          (image) => image.name.toLowerCase().contains(query),
-                        )
-                        .toList(),
+
+    // 大量画像時は全サムネを同時構築せず、スクロール可視範囲だけデコードする。
+    _tuneImageCache(state.totalLibraryImages);
+
+    final slivers = <Widget>[];
+    for (final source in sources) {
+      final keepEmpty = query.isEmpty && sourceGroupsByComment(source);
+      final visibleById = <String, LibraryGroup>{};
+      for (final group in source.groups) {
+        final images = query.isEmpty
+            ? group.images
+            : group.images
+                  .where((image) => image.name.toLowerCase().contains(query))
+                  .toList();
+        if (keepEmpty || images.isNotEmpty) {
+          visibleById[group.id] = LibraryGroup(
+            id: group.id,
+            label: group.label,
+            images: images,
+          );
+        }
+      }
+      if (visibleById.isEmpty) continue;
+
+      slivers.add(
+        SliverToBoxAdapter(child: _buildSourceHeader(context, state, source)),
+      );
+      for (final group in source.groups) {
+        final visible = visibleById[group.id];
+        if (visible == null) continue;
+        final images = visible.images;
+
+        slivers.add(
+          SliverToBoxAdapter(
+            child: DragTarget<LibraryImage>(
+              key: Key('${widget.scope}-drop:${group.id}'),
+              onWillAcceptWithDetails: (details) {
+                final image = details.data;
+                if (image.sourceId != source.id) return false;
+                return !group.images.any((item) => item.id == image.id);
+              },
+              onAcceptWithDetails: (details) {
+                state.moveLibraryImage(
+                  imageId: details.data.id,
+                  sourceId: source.id,
+                  groupId: group.id,
+                );
+              },
+              builder: (context, candidate, rejected) {
+                final hovering = candidate.isNotEmpty;
+                final scheme = Theme.of(context).colorScheme;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  margin: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: hovering
+                        ? scheme.primaryContainer.withValues(alpha: 0.45)
+                        : null,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: hovering ? scheme.primary : Colors.transparent,
+                    ),
+                  ),
+                  child: _GroupHeader(
+                    scope: widget.scope,
+                    sourceId: source.id,
+                    group: group,
+                    onIncluded: (included) =>
+                        state.setLibraryImageIdsIncluded({
+                          for (final image in group.images) image.id,
+                        }, included: included),
+                    onAddFiles: sourceGroupsByComment(source)
+                        ? () => _addFilesToGroup(source, group)
+                        : null,
+                    onPaste: sourceGroupsByComment(source)
+                        ? () => _pasteIntoGroup(source, group)
+                        : null,
+                    onDelete: isCatchAllGroup(group)
+                        ? null
+                        : () => _deleteGroup(source, group),
+                  ),
+                );
+              },
             ),
-        ].where((group) => keepEmpty || group.images.isNotEmpty).toList();
-        if (visibleGroups.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      localizeUiLabel(source.label, _l),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: Key('${widget.scope}-add-group:${source.id}'),
-                    icon: const Icon(
-                      Icons.create_new_folder_outlined,
-                      size: 16,
-                    ),
-                    tooltip: _l.addGroup,
-                    onPressed: () => _addGroup(source),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 20,
-                      minHeight: 20,
-                    ),
-                  ),
-                  if (source.imageCount > 0 || sourceGroupsByComment(source))
-                    PopupMenuButton<String>(
-                      key: Key('${widget.scope}-classify:${source.id}'),
-                      tooltip: _l.classifyByName,
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        Icons.drive_file_move_outlined,
-                        size: 16,
-                      ),
-                      onSelected: (value) {
-                        if (_loading) return;
-                        if (value == 'files') _classifyFiles(source);
-                        if (value == 'paste') _classifyClipboard(source);
-                        if (value == 'ai') _classifyWithOllama(source);
-                        if (value == 'cloud') _classifyWithCloud(source);
-                      },
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: 'files',
-                          child: Text(_l.classifyPickedFiles),
-                        ),
-                        PopupMenuItem(
-                          value: 'paste',
-                          child: Text(_l.classifyClipboard),
-                        ),
-                        PopupMenuItem(
-                          value: 'ai',
-                          child: Text(_l.classifyWithAi),
-                        ),
-                        PopupMenuItem(
-                          value: 'cloud',
-                          child: Text(_l.classifyWithCloud),
-                        ),
-                      ],
-                    ),
-                  IconButton(
-                    key: Key('tray-remove:${source.id}'),
-                    icon: const Icon(Icons.close, size: 16),
-                    tooltip: _l.removeSource,
-                    onPressed: () => state.removeLibrarySource(source.id),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 20,
-                      minHeight: 20,
-                    ),
-                  ),
-                ],
+          ),
+        );
+
+        if (images.isEmpty) continue;
+
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final image = images[index];
+                  return DragTarget<LibraryImage>(
+                    onWillAcceptWithDetails: (details) {
+                      final dragged = details.data;
+                      if (dragged.sourceId != source.id) return false;
+                      return !group.images.any((item) => item.id == dragged.id);
+                    },
+                    onAcceptWithDetails: (details) {
+                      state.moveLibraryImage(
+                        imageId: details.data.id,
+                        sourceId: source.id,
+                        groupId: group.id,
+                      );
+                    },
+                    builder: (context, candidate, rejected) {
+                      return _Thumbnail(
+                        key: Key('${widget.scope}:${image.id}'),
+                        scope: widget.scope,
+                        image: image,
+                        selected: image.id == state.selectedLibraryImageId,
+                        onTap: () => state.selectLibraryImage(image.id),
+                        onIncluded: (included) =>
+                            state.setLibraryImageIncluded(image.id, included),
+                        onDelete: () {
+                          AppScope.serviceOf(
+                            context,
+                          ).removeLibraryImage(image.id);
+                        },
+                        source: source,
+                        highlighted: candidate.isNotEmpty,
+                      );
+                    },
+                  );
+                },
+                childCount: images.length,
+                addAutomaticKeepAlives: false,
               ),
             ),
-            for (final group in source.groups)
-              if (visibleGroups.any((item) => item.id == group.id))
-                DragTarget<LibraryImage>(
-                  key: Key('${widget.scope}-drop:${group.id}'),
-                  onWillAcceptWithDetails: (details) {
-                    final image = details.data;
-                    if (image.sourceId != source.id) return false;
-                    return !group.images.any((item) => item.id == image.id);
-                  },
-                  onAcceptWithDetails: (details) {
-                    state.moveLibraryImage(
-                      imageId: details.data.id,
-                      sourceId: source.id,
-                      groupId: group.id,
-                    );
-                  },
-                  builder: (context, candidate, rejected) {
-                    final hovering = candidate.isNotEmpty;
-                    final scheme = Theme.of(context).colorScheme;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: hovering
-                            ? scheme.primaryContainer.withValues(alpha: 0.45)
-                            : null,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: hovering ? scheme.primary : Colors.transparent,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _GroupHeader(
-                            scope: widget.scope,
-                            sourceId: source.id,
-                            group: group,
-                            onIncluded: (included) =>
-                                state.setLibraryImageIdsIncluded({
-                                  for (final image in group.images) image.id,
-                                }, included: included),
-                            onAddFiles: sourceGroupsByComment(source)
-                                ? () => _addFilesToGroup(source, group)
-                                : null,
-                            onPaste: sourceGroupsByComment(source)
-                                ? () => _pasteIntoGroup(source, group)
-                                : null,
-                            onDelete: isCatchAllGroup(group)
-                                ? null
-                                : () => _deleteGroup(source, group),
-                          ),
-                          _ThumbnailGrid(
-                            scope: widget.scope,
-                            images: visibleGroups
-                                .firstWhere((item) => item.id == group.id)
-                                .images,
-                            selectedId: state.selectedLibraryImageId,
-                            onTap: state.selectLibraryImage,
-                            onIncluded: state.setLibraryImageIncluded,
-                            onDelete: state.removeLibraryImage,
-                            source: source,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-          ],
+          ),
         );
-      },
+      }
+    }
+
+    if (slivers.isEmpty) {
+      return _EmptyPlaceholder();
+    }
+    // 右側余白でスクロールバーと操作ボタンの誤タップを防ぐ。
+    // Scrollbar は Material の標準表示に任せ、二重表示しない。
+    return Padding(
+      padding: const EdgeInsets.only(right: 16),
+      child: CustomScrollView(
+        key: Key('${widget.scope}-list'),
+        slivers: slivers,
+      ),
     );
+  }
+
+  Widget _buildSourceHeader(
+    BuildContext context,
+    AppState state,
+    LibrarySource source,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              localizeUiLabel(source.label, _l),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          IconButton(
+            key: Key('${widget.scope}-add-group:${source.id}'),
+            icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+            tooltip: _l.addGroup,
+            onPressed: () => _addGroup(source),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+          ),
+          if (source.imageCount > 0 || sourceGroupsByComment(source))
+            PopupMenuButton<String>(
+              key: Key('${widget.scope}-classify:${source.id}'),
+              tooltip: _l.classifyByName,
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.drive_file_move_outlined, size: 16),
+              onSelected: (value) {
+                if (_loading) return;
+                if (value == 'files') _classifyFiles(source);
+                if (value == 'paste') _classifyClipboard(source);
+                if (value == 'ai') _classifyWithOllama(source);
+                if (value == 'cloud') _classifyWithCloud(source);
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'files',
+                  child: Text(_l.classifyPickedFiles),
+                ),
+                PopupMenuItem(
+                  value: 'paste',
+                  child: Text(_l.classifyClipboard),
+                ),
+                PopupMenuItem(value: 'ai', child: Text(_l.classifyWithAi)),
+                PopupMenuItem(
+                  value: 'cloud',
+                  child: Text(_l.classifyWithCloud),
+                ),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: IconButton(
+              key: Key('tray-remove:${source.id}'),
+              icon: const Icon(Icons.close, size: 16),
+              tooltip: _l.removeSource,
+              onPressed: () {
+                AppScope.serviceOf(context).removeLibrarySource(source.id);
+                _evictImageCache();
+              },
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _tuneImageCache(int totalImages) {
+    final cache = PaintingBinding.instance.imageCache;
+    if (totalImages > 200) {
+      // 可視サムネ + スライド側の余裕。全件保持しない。
+      cache.maximumSize = 96;
+      cache.maximumSizeBytes = 48 << 20;
+    } else {
+      cache.maximumSize = 200;
+      cache.maximumSizeBytes = 80 << 20;
+    }
+  }
+
+  void _evictImageCache() {
+    final cache = PaintingBinding.instance.imageCache;
+    cache.clear();
+    cache.clearLiveImages();
+    _zipPreviewFutures.clear();
   }
 
   Future<void> _addGroup(LibrarySource source) async {
@@ -1249,59 +1363,21 @@ class _GroupHeader extends StatelessWidget {
               ],
             ),
           if (onDelete != null)
-            IconButton(
-              key: Key('$scope-remove-group:${group.id}'),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              tooltip: group.images.isEmpty
-                  ? _l.deleteEmptyGroup
-                  : _l.deleteGroupMove,
-              onPressed: onDelete,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: IconButton(
+                key: Key('$scope-remove-group:${group.id}'),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                tooltip: group.images.isEmpty
+                    ? _l.deleteEmptyGroup
+                    : _l.deleteGroupMove,
+                onPressed: onDelete,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+              ),
             ),
         ],
       ),
-    );
-  }
-}
-
-class _ThumbnailGrid extends StatelessWidget {
-  const _ThumbnailGrid({
-    required this.scope,
-    required this.images,
-    required this.selectedId,
-    required this.onTap,
-    required this.onIncluded,
-    required this.onDelete,
-    required this.source,
-  });
-
-  final String scope;
-  final List<LibraryImage> images;
-  final String? selectedId;
-  final ValueChanged<String?> onTap;
-  final void Function(String imageId, bool included) onIncluded;
-  final ValueChanged<String> onDelete;
-  final LibrarySource source;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final image in images)
-          _Thumbnail(
-            key: Key('$scope:${image.id}'),
-            scope: scope,
-            image: image,
-            selected: image.id == selectedId,
-            onTap: () => onTap(image.id),
-            onIncluded: (included) => onIncluded(image.id, included),
-            onDelete: () => onDelete(image.id),
-            source: source,
-          ),
-      ],
     );
   }
 }
@@ -1316,6 +1392,7 @@ class _Thumbnail extends StatelessWidget {
     required this.onIncluded,
     required this.onDelete,
     required this.source,
+    this.highlighted = false,
   });
 
   final String scope;
@@ -1325,19 +1402,21 @@ class _Thumbnail extends StatelessWidget {
   final ValueChanged<bool> onIncluded;
   final VoidCallback onDelete;
   final LibrarySource source;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final borderColor = highlighted
+        ? scheme.primary
+        : (selected ? scheme.primary : scheme.outlineVariant);
     final tile = Container(
-      width: 72,
-      height: 72,
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: selected ? scheme.primary : scheme.outlineVariant,
-          width: selected ? 2 : 1,
+          color: borderColor,
+          width: selected || highlighted ? 2 : 1,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -1346,63 +1425,87 @@ class _Thumbnail extends StatelessWidget {
     final thumb = Opacity(opacity: image.included ? 1 : 0.35, child: tile);
     return Draggable<LibraryImage>(
       data: image,
+      // ドラッグ中に実画像を二重デコードしない。
       feedback: Material(
-        color: Colors.transparent,
         elevation: 6,
-        child: SizedBox(width: 72, height: 72, child: thumb),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: 72,
+          height: 72,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.primary),
+          ),
+          child: Icon(Icons.image_outlined, color: scheme.primary),
+        ),
       ),
       childWhenDragging: Opacity(opacity: 0.4, child: thumb),
       child: GestureDetector(
         onTap: onTap,
         child: Tooltip(
           message: image.included ? image.name : _l.unusedImage(image.name),
-          child: SizedBox(
-            width: 72,
-            height: 72,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                thumb,
-                Positioned(
-                  right: -6,
-                  top: -8,
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: Checkbox(
-                      value: image.included,
-                      visualDensity: VisualDensity.compact,
-                      onChanged: (value) => onIncluded(value ?? false),
-                    ),
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned.fill(child: thumb),
+              // チェックは左上へ。右端スクロールバーとの誤操作を減らす。
+              Positioned(
+                left: 0,
+                top: 0,
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Checkbox(
+                    value: image.included,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (value) => onIncluded(value ?? false),
                   ),
                 ),
-                Positioned(
-                  left: 2,
-                  bottom: 2,
-                  child: Material(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    shape: const CircleBorder(),
-                    child: Tooltip(
-                      message: _l.removeFromList,
-                      child: InkWell(
-                        key: Key('$scope-delete:${image.id}'),
-                        customBorder: const CircleBorder(),
-                        onTap: onDelete,
-                        child: const Padding(
-                          padding: EdgeInsets.all(2),
-                          child: Icon(Icons.close, size: 14),
-                        ),
+              ),
+              Positioned(
+                left: 2,
+                bottom: 2,
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  shape: const CircleBorder(),
+                  child: Tooltip(
+                    message: _l.removeFromList,
+                    child: InkWell(
+                      key: Key('$scope-delete:${image.id}'),
+                      customBorder: const CircleBorder(),
+                      onTap: onDelete,
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(Icons.close, size: 14),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// ZIP エントリのプレビュー読み込みを再利用し、再ビルドごとの再読込を防ぐ。
+final Map<String, Future<Uint8List>> _zipPreviewFutures = {};
+
+Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry) {
+  final key = '${catalog.filePath}::$entry';
+  final existing = _zipPreviewFutures[key];
+  if (existing != null) return existing;
+  if (_zipPreviewFutures.length >= 48) {
+    _zipPreviewFutures.remove(_zipPreviewFutures.keys.first);
+  }
+  final future = Future(() => readZipEntryBytes(catalog, entry));
+  _zipPreviewFutures[key] = future;
+  return future;
 }
 
 class _Preview extends StatelessWidget {
@@ -1413,12 +1516,17 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (72 * dpr).round().clamp(72, 160);
     final path = image.filePath;
     if (path != null) {
       return Image.file(
         File(path),
         fit: BoxFit.cover,
-        cacheWidth: 144,
+        cacheWidth: cachePx,
+        cacheHeight: cachePx,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) => const _Fallback(),
       );
     }
@@ -1426,13 +1534,16 @@ class _Preview extends StatelessWidget {
     final catalog = source.zipCatalog;
     if (entry != null && catalog != null) {
       return FutureBuilder<Uint8List>(
-        future: Future(() => readZipEntryBytes(catalog, entry)),
+        future: _zipPreviewBytes(catalog, entry),
         builder: (context, snapshot) {
           if (snapshot.hasError || !snapshot.hasData) return const _Fallback();
           return Image.memory(
             snapshot.data!,
             fit: BoxFit.cover,
-            cacheWidth: 144,
+            cacheWidth: cachePx,
+            cacheHeight: cachePx,
+            filterQuality: FilterQuality.low,
+            gaplessPlayback: true,
             errorBuilder: (_, _, _) => const _Fallback(),
           );
         },

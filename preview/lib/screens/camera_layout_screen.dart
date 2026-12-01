@@ -517,7 +517,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 child: Text(l10n.layoutReset),
               ),
               const Spacer(),
-              if (_previewing || _writing)
+              if (_previewing || _writing || widget.continuing)
                 const Padding(
                   padding: EdgeInsets.only(right: 12),
                   child: SizedBox(
@@ -539,7 +539,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       ? null
                       : () => unawaited(widget.onContinue!()),
                   icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: Text(l10n.stepNext),
+                  label: Text(
+                    widget.continuing
+                        ? l10n.openingResultEditor
+                        : l10n.stepNext,
+                  ),
                 ),
               ],
             ],

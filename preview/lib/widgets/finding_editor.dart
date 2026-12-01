@@ -6,6 +6,7 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/widgets/color_choice_field.dart';
 
 /// 右ペイン: 展開時の差し込みテンプレ（タイトル / 見解）。
 ///
@@ -16,12 +17,14 @@ class _CaptionStyle {
     required this.shown,
     required this.place,
     required this.fontPt,
+    required this.borderColor,
   });
 
   final String id;
   final bool shown;
   final String place;
   final int fontPt;
+  final String borderColor;
 }
 
 class FindingEditor extends StatefulWidget {
@@ -222,6 +225,28 @@ class _FindingEditorState extends State<FindingEditor> {
             ),
             const SizedBox(height: 8),
             Text(
+              l10n.boxBorderColor,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 4),
+            IgnorePointer(
+              ignoring: state.busy,
+              child: Opacity(
+                opacity: state.busy ? 0.5 : 1,
+                child: ColorChoiceField(
+                  fieldKey: Key('caption-border:${caption.borderColor}'),
+                  value: caption.borderColor,
+                  allowNone: true,
+                  onChanged: (value) {
+                    if (value != caption.borderColor) {
+                      service.setTextBorder(textId: caption.id, color: value);
+                    }
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
               l10n.autosaveHint,
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
@@ -237,6 +262,7 @@ class _FindingEditorState extends State<FindingEditor> {
       shown: true,
       place: 'below',
       fontPt: 12,
+      borderColor: 'none',
     );
     if (projectJson == null) return fallback;
     try {
@@ -256,6 +282,24 @@ class _FindingEditorState extends State<FindingEditor> {
     if (root['kind'] == 'text' && root['roleId'] == 'caption') {
       final size = root['fontPt'];
       final font = size is num ? size.round() : 12;
+      final border = root['borderColor']?.toString();
+      final normalized = (border == null || border.isEmpty)
+          ? 'none'
+          : (border.toLowerCase() == 'none'
+                ? 'none'
+                : (border.startsWith('#')
+                      ? border.toUpperCase()
+                      : '#${border.toUpperCase()}'));
+      const allowedBorders = {
+        'none',
+        '#000000',
+        '#666666',
+        '#FF0000',
+        '#2F6BFF',
+        '#2E7D32',
+        '#EF6C00',
+        '#6A1B9A',
+      };
       return _CaptionStyle(
         id: root['id']?.toString() ?? 'text-caption',
         shown: root['shown'] != false,
@@ -263,6 +307,7 @@ class _FindingEditorState extends State<FindingEditor> {
         fontPt: const {9, 10, 11, 12, 14, 16, 18, 22, 28, 36}.contains(font)
             ? font
             : 12,
+        borderColor: allowedBorders.contains(normalized) ? normalized : 'none',
       );
     }
     final children = root['children'];
