@@ -117,7 +117,11 @@ if (-not $SkipZip) {
     if (Test-Path $zipPath) {
         Remove-Item -Force $zipPath
     }
-    Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
+    # Compress-Archive は .venv 内ファイルのロックで失敗することがあるため tar を使う
+    $distParent = Split-Path $stageDir -Parent
+    $stageLeaf = Split-Path $stageDir -Leaf
+    tar -a -cf $zipPath -C $distParent $stageLeaf
+    if ($LASTEXITCODE -ne 0) { throw "zip creation failed" }
 }
 
 Write-Host ""
