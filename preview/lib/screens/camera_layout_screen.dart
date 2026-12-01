@@ -296,6 +296,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         widget.reportPath,
         '--svg-root',
         widget.svgRoot,
+        '--xlsm',
+        widget.xlsmPath,
       ]);
       if (!mounted || token != _previewToken) return;
       if (result.exitCode != 0) {
@@ -406,6 +408,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         _specPath,
         '--svg-root',
         widget.svgRoot,
+        '--xlsm',
+        widget.xlsmPath,
       ]);
       if (result.exitCode != 0) {
         throw OpticalLayoutException(

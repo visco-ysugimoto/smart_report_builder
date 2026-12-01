@@ -11,6 +11,7 @@ import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
 import 'package:smart_report_preview/widgets/cover_form_panel.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// 表紙・評価結果と、機器リスト・カメラ視野を評価レポートへ書く。
 class DocumentsScreen extends StatefulWidget {
@@ -247,20 +248,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final caseKey = evaluation == null
         ? null
         : '${evaluation.reportDirectory}|$reportName';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+    return WorkflowPage(
+      step: WorkflowStep.documents,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.documentsTitle,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(l10n.documentsBody),
-          const SizedBox(height: 12),
           if (evaluation == null || reportName == null)
             Expanded(child: Center(child: Text(l10n.documentsMissing)))
           else ...[

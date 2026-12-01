@@ -9,7 +9,13 @@ import argparse
 import sys
 
 from smart_report_builder import roi_edit
-from smart_report_builder.models import AssignmentRule, FrameRef, TextTemplate, TextNode
+from smart_report_builder.models import (
+    AssignmentRule,
+    Binding,
+    FrameRef,
+    TextNode,
+    TextTemplate,
+)
 from smart_report_builder.ordered_assignment import normalize_rule, render_label, set_assignment_rule
 
 
@@ -62,6 +68,7 @@ def _store(project, *, title: str, caption: str) -> None:
         rule.step = max(len(rule.pattern), 1)
     set_assignment_rule(project, normalize_rule(rule))
     _apply_preview_title(project, title)
+    _apply_preview_caption(project, caption)
 
 
 def _apply_preview_title(project, title: str) -> None:
@@ -71,6 +78,23 @@ def _apply_preview_title(project, title: str) -> None:
     if not template:
         project.slide.title = design.page_title if design.orientation else ""
         return
+    project.slide.title = _preview_label(project, template)
+
+
+def _apply_preview_caption(project, caption: str) -> None:
+    """テンプレートを、今見ているスライドの説明文にしてプレビューへ出す。"""
+    node = _caption_node(project.content_master.root)
+    if node is None:
+        return
+    template = caption.strip()
+    preview = "" if not template else _preview_label(project, template)
+    _upsert_caption_binding(project.slide, node.id, preview)
+    for report in project.report_slides:
+        if report.slide is project.slide or report.id == project.active_slide_id:
+            _upsert_caption_binding(report.slide, node.id, preview)
+
+
+def _preview_label(project, template: str) -> str:
     assets = {asset.id: asset for asset in project.assets}
     numbered = {}
     for index, frame_id in enumerate(_contain_frame_ids(project.content_master.root)):
@@ -85,11 +109,19 @@ def _apply_preview_title(project, title: str) -> None:
         numbered[index] = None if binding is None else assets.get(binding.asset_id)
     number = 1
     for index, item in enumerate(project.report_slides, start=1):
-        if item.id == project.active_slide_id:
+        if item.id == project.active_slide_id or item.slide is project.slide:
             number = index
             break
     rendered = render_label(template, numbered, number, assets=project.assets).text.strip()
-    project.slide.title = rendered or template
+    return rendered or template
+
+
+def _upsert_caption_binding(slide, element_id: str, text: str) -> None:
+    for binding in slide.bindings:
+        if binding.element_id == element_id:
+            binding.text = text
+            return
+    slide.bindings.append(Binding(element_id=element_id, text=text))
 
 
 def _caption_node(node) -> TextNode | None:

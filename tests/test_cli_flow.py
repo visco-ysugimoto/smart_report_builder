@@ -633,6 +633,10 @@ def test_title_template_appears_on_the_slide_preview(tmp_path: Path):
     placed = layout_slide(loaded)
     assert placed.title_text == "キズ検査"
     assert placed.title_frame is not None
+    caption = next(item for item in placed.elements if item.kind == "text")
+    assert caption.text == "説明"
+    binding = next(item for item in loaded.slide.bindings if item.element_id == caption.element_id)
+    assert binding.text == "説明"
 
 
 def test_expand_keeps_headings_on_the_first_slide(tmp_path: Path):

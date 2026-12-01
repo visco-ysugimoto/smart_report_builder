@@ -8,7 +8,7 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show pickFolder;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
-import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// Step 1: 評価案件フォルダを用意する入り口。
 class StartScreen extends StatefulWidget {
@@ -367,30 +367,16 @@ class _StartScreenState extends State<StartScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
-    final l10n = AppLocalizations.of(context);
     final busy = state.busy || _choosing || _preparing;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Padding(
-          padding: const EdgeInsets.all(AppDims.gutter),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 8),
-              Text(
-                l10n.startHeadline,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.startSubtitle,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 24),
-              Expanded(
+    return WorkflowPage(
+      step: WorkflowStep.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
                 child: _NewProjectCard(
                   paper: _paper,
                   preset: _preset,
@@ -416,17 +402,17 @@ class _StartScreenState extends State<StartScreen> {
                   onChooseFolder: () => _runOnce(_chooseOtherFolder),
                 ),
               ),
-              if (_notice != null) ...[
-                const SizedBox(height: 12),
-                _NoticeBanner(message: _notice!, isError: _noticeIsError),
-              ],
-              if (state.errorMessage != null) ...[
-                const SizedBox(height: 12),
-                _NoticeBanner(message: state.errorMessage!, isError: true),
-              ],
-            ],
+            ),
           ),
-        ),
+          if (_notice != null) ...[
+            const SizedBox(height: 12),
+            _NoticeBanner(message: _notice!, isError: _noticeIsError),
+          ],
+          if (state.errorMessage != null) ...[
+            const SizedBox(height: 12),
+            _NoticeBanner(message: state.errorMessage!, isError: true),
+          ],
+        ],
       ),
     );
   }

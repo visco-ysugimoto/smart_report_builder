@@ -255,19 +255,13 @@ def layout_region(slide, slide_w: float, slide_h: float):
         return detect_area(slide, slide_w, slide_h), [], "stack"
     L, _, W, _ = detect_area(slide, slide_w, slide_h)
     obst = template_obstacles(slide, slide_w, slide_h)
-    sw, sh = int(slide_w * 12700), int(slide_h * 12700)
-    bottom = slide_h - 20
-    for shp in slide.shapes:
-        if _on_slide(shp, sw, sh) and shp.top is not None and not (shp.name or "").startswith(PREFIX):
-            t = shp.top / 12700
-            if "注釈" in _plain(shp) and t > slide_h * 0.4:
-                bottom = min(bottom, t)
+    # 横向きは題名直下〜フッタ手前までを描画域にする(注釈で高さを切らない。右ペインでヘッダ〜フッタを使う)
     top = 40.0
     for (x0, y0, x1, y1) in obst:
         if y0 < slide_h * 0.12:                     # 題名の帯
             top = max(top, y1)
     top += 4
-    bottom -= 4
+    bottom = slide_h - 50.0
     return (L, top, W, bottom - top), [o for o in obst if o[1] >= slide_h * 0.12 or o[3] > top], "columns"
 
 

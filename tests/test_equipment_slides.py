@@ -78,8 +78,19 @@ def test_landscape_report_receives_list_and_fov_tables(tmp_path):
     assert len(list_table.rows) == 1 + len(read_equipment_list(_XLSM))
     body_font = list_table.cell(1, 1).text_frame.paragraphs[0].runs[0].font.size
     head_font = list_table.cell(0, 0).text_frame.paragraphs[0].runs[0].font.size
-    assert body_font is not None and 8 <= body_font.pt <= 11
-    assert head_font is not None and 8 <= head_font.pt <= 11
+    assert body_font is not None and 5 <= body_font.pt <= 11
+    assert head_font is not None and 5 <= head_font.pt <= 11
+    list_shape = next(shape for shape in list_slide.shapes if shape.has_table)
+    # フッター余白を残してスライド内に収める
+    limit = presentation.slide_height - int(presentation.slide_width * 0.045)
+    assert list_shape.top + list_shape.height <= limit + 2000
+    # コンテンツプレースホルダ(大見出し)は残さない
+    assert not any(
+        getattr(shape, "is_placeholder", False)
+        and getattr(shape, "placeholder_format", None) is not None
+        and shape.placeholder_format.idx == 1
+        for shape in list_slide.shapes
+    )
 
     fov_slide = next(slide for slide in presentation.slides if slide_c_name(slide) == "Slide_FOV")
     fov_table = _table_on(fov_slide, "パーシャル", "分解能")

@@ -253,6 +253,7 @@ def _fill_list_slide(
         fallback_top_pt=70,
         no_wrap_columns={index for index, column in enumerate(columns) if column.key in {"category", "model"}},
     )
+    _remove_content_placeholders(slide)
     _contain_overflowing_tables(presentation, slide)
 
 
@@ -299,7 +300,7 @@ def _fill_fov_slide(presentation: Presentation, items: list[dict[str, str]]) -> 
     for row_index in range(len(items) + 1, len(table.rows)):
         for col in range(len(table.columns)):
             _set_cell_text(table.cell(row_index, col), "")
-    _refit_table(presentation, table_shape, _fov_weight, _fov_min_pt)
+    _refit_table(presentation, table_shape, _fov_weight, _fov_min_pt, slide)
     _contain_overflowing_tables(presentation, slide)
 
 
@@ -389,10 +390,12 @@ def _choose_font_pt(
     body: list[list[str]],
     widths_pt: list[float],
     no_wrap_columns: set[int] | None = None,
+    *,
+    available_height: int | None = None,
 ) -> float:
     no_wrap = no_wrap_columns or set()
 
-    def fits(font_pt: float, body_lines: int) -> bool:
+    def fits_wrap(font_pt: float, body_lines: int) -> bool:
         for index, (lines, width) in enumerate(zip(header_lines, widths_pt)):
             allowed = 1 if index in no_wrap else max(2, len([line for line in lines if line]))
             if _lines_needed("\n".join(lines), width, font_pt) > allowed:
@@ -404,26 +407,105 @@ def _choose_font_pt(
                     return False
         return True
 
-    for font_pt in (11, 10, 9, 8, 7):
-        if fits(float(font_pt), 2):
-            return float(font_pt)
-    return 7.0
+    # PowerPoint は行高を「最小」扱いして文字で伸ばす。行高見積もりに PPT 分を織り込む。
+    candidates = (9, 8, 7, 6, 5)
+    for font_pt in candidates:
+        size = float(font_pt)
+        if not fits_wrap(size, 2):
+            continue
+        if available_height is None:
+            return size
+        heights = _forced_heights(header_lines, body, widths_pt, size, available_height)
+        if sum(heights) <= available_height:
+            return size
+    return 5.0
 
 
 def _row_height(text: str, width_pt: float, font_pt: float) -> int:
     lines = max(1, _lines_needed(text, width_pt, font_pt))
-    return int(Pt(max(16, lines * (font_pt + 2) + 6)))
+    # PowerPoint が日本語フォントで伸ばしても収まるよう、文字より一段高い行にする
+    return int(Pt(max(font_pt + 5.0, lines * (font_pt + 4.0) + 2.0)))
 
 
-def _cap_heights(presentation: Presentation, top: int, heights: list[int]) -> list[int]:
-    available = int(presentation.slide_height) - _slide_margin(presentation) - top
+def _natural_heights(
+    header_lines: list[list[str]],
+    body: list[list[str]],
+    widths_pt: list[float],
+    font_pt: float,
+) -> list[int]:
+    heights = [
+        max(_row_height("\n".join(lines), column_width, font_pt) for lines, column_width in zip(header_lines, widths_pt))
+    ]
+    for row in body:
+        heights.append(max(_row_height(text, column_width, font_pt) for text, column_width in zip(row, widths_pt)))
+    return heights
+
+
+def _forced_heights(
+    header_lines: list[list[str]],
+    body: list[list[str]],
+    widths_pt: list[float],
+    font_pt: float,
+    available_height: int,
+) -> list[int]:
+    """本文に合わせて行高を決め、スライド内に必ず収まるよう上限を掛ける。"""
+    heights = _natural_heights(header_lines, body, widths_pt, font_pt)
+    total = sum(heights)
+    if total <= available_height:
+        return heights
+    # 均等に圧縮(ヘッダも本文も同じ比率)。下限は PPT でも文字が切れない程度。
+    min_body = int(Pt(max(11.0, font_pt + 4.0)))
+    min_head = int(Pt(max(13.0, font_pt + 6.0)))
+    mins = [min_head] + [min_body] * (len(heights) - 1)
+    factor = available_height / total
+    scaled = [max(mins[i], int(h * factor)) for i, h in enumerate(heights)]
+    overflow = sum(scaled) - available_height
+    index = len(scaled) - 1
+    while overflow > 0 and index >= 0:
+        cut = min(overflow, scaled[index] - mins[index])
+        if cut > 0:
+            scaled[index] -= cut
+            overflow -= cut
+        index -= 1
+    return scaled
+
+
+def _table_bottom_limit(presentation: Presentation, slide=None) -> int:
+    """表の下端上限(EMU)。本文プレースホルダがあればその下端、なければフッター余白を残す。"""
+    footer = max(_slide_margin(presentation), int(Pt(40)))
+    limit = int(presentation.slide_height) - footer
+    if slide is None:
+        return limit
+    for shape in slide.shapes:
+        try:
+            if not getattr(shape, "is_placeholder", False):
+                continue
+            if shape.placeholder_format.idx != 1 and "コンテンツ" not in (shape.name or ""):
+                continue
+            if shape.top is None or shape.height is None:
+                continue
+            return min(limit, int(shape.top) + int(shape.height))
+        except Exception:
+            continue
+    return limit
+
+
+def _cap_heights(presentation: Presentation, top: int, heights: list[int], slide=None) -> list[int]:
+    available = _table_bottom_limit(presentation, slide) - top
     if not heights or sum(heights) <= available or available <= 0:
         return heights
     factor = available / sum(heights)
-    scaled = [max(int(Pt(14)), int(height * factor)) for height in heights]
+    min_h = int(Pt(9))
+    scaled = [max(min_h, int(height * factor)) for height in heights]
     overflow = sum(scaled) - available
-    if overflow > 0:
-        scaled[-1] = max(int(Pt(14)), scaled[-1] - overflow)
+    index = len(scaled) - 1
+    while overflow > 0 and index >= 0:
+        reducible = scaled[index] - min_h
+        if reducible > 0:
+            cut = min(reducible, overflow)
+            scaled[index] -= cut
+            overflow -= cut
+        index -= 1
     return scaled
 
 
@@ -443,16 +525,15 @@ def _write_fitted_table(
     left, top, width = _fitted_origin(presentation, shape, fallback_top_pt)
     widths = _allocate_widths(width, weights, [int(Pt(value)) for value in minimums_pt])
     width_pt = [value / 12700 for value in widths]
-    font_pt = _choose_font_pt(header_lines, body, width_pt, no_wrap_columns=no_wrap_columns)
-    heights = [
-        max(_row_height("\n".join(lines), column_width, font_pt) for lines, column_width in zip(header_lines, width_pt))
-    ]
-    for row in body:
-        heights.append(max(_row_height(text, column_width, font_pt) for text, column_width in zip(row, width_pt)))
+    available = max(1, _table_bottom_limit(presentation, slide) - top)
+    font_pt = _choose_font_pt(
+        header_lines, body, width_pt, no_wrap_columns=no_wrap_columns, available_height=available,
+    )
+    heights = _forced_heights(header_lines, body, width_pt, font_pt, available)
     while len(heights) < row_count:
-        heights.append(heights[-1] if heights else int(Pt(18)))
-    heights = _cap_heights(presentation, top, heights)
-    height = sum(heights)
+        heights.append(heights[-1] if heights else int(Pt(12)))
+    heights = _cap_heights(presentation, top, heights, slide)
+    height = min(sum(heights), available)
     if shape is None:
         shape = slide.shapes.add_table(row_count, column_count, left, top, width, height)
     shape.left = left
@@ -475,7 +556,7 @@ def _write_fitted_table(
     return shape
 
 
-def _refit_table(presentation: Presentation, shape, weight_of, minimum_of) -> None:
+def _refit_table(presentation: Presentation, shape, weight_of, minimum_of, slide=None) -> None:
     table = shape.table
     column_count = len(table.columns)
     row_count = len(table.rows)
@@ -492,15 +573,14 @@ def _refit_table(presentation: Presentation, shape, weight_of, minimum_of) -> No
     left, top, width = _fitted_origin(presentation, shape, 64)
     widths = _allocate_widths(width, weights, minimums)
     width_pt = [value / 12700 for value in widths]
-    font_pt = _choose_font_pt(headers, body, width_pt)
-    heights = [max(_row_height(text, column_width, font_pt) for text, column_width in zip(texts[0], width_pt))]
-    for row in body:
-        heights.append(max(_row_height(text, column_width, font_pt) for text, column_width in zip(row, width_pt)))
-    heights = _cap_heights(presentation, top, heights)
+    available = max(1, _table_bottom_limit(presentation, slide) - top)
+    font_pt = _choose_font_pt(headers, body, width_pt, available_height=available)
+    heights = _forced_heights(headers, body, width_pt, font_pt, available)
+    heights = _cap_heights(presentation, top, heights, slide)
     shape.left = left
     shape.top = top
     shape.width = sum(widths)
-    shape.height = sum(heights)
+    shape.height = min(sum(heights), available)
     _set_grid(table, widths)
     _resize_fonts(table, font_pt)
     _set_row_heights(table, heights)
@@ -538,14 +618,17 @@ def _contain_overflowing_tables(presentation: Presentation, slide) -> None:
     """スライドの外にはみ出した表を、空いている範囲へ縮めて戻す。"""
     margin = _slide_margin(presentation)
     slide_width = int(presentation.slide_width)
-    slide_height = int(presentation.slide_height)
+    bottom_limit = _table_bottom_limit(presentation, slide)
     fitting = []
     overflowing = []
     for shape in slide.shapes:
         if not shape.has_table:
             continue
         right = int(shape.left) + int(shape.width)
-        if int(shape.left) >= margin - 4000 and right <= slide_width - margin + 4000:
+        bottom = int(shape.top) + int(shape.height)
+        horizontal_ok = int(shape.left) >= margin - 4000 and right <= slide_width - margin + 4000
+        vertical_ok = bottom <= bottom_limit + 4000
+        if horizontal_ok and vertical_ok:
             fitting.append(shape)
         else:
             overflowing.append(shape)
@@ -554,24 +637,23 @@ def _contain_overflowing_tables(presentation: Presentation, slide) -> None:
         cursor = max(cursor, int(shape.top) + int(shape.height))
     for shape in overflowing:
         width = slide_width - (2 * margin)
-        top = cursor + int(Pt(8))
-        next_top = slide_height - margin
-        for other in slide.shapes:
-            if other.has_table or int(other.top) < top:
-                continue
-            next_top = min(next_top, int(other.top) - int(Pt(6)))
-        available = next_top - top
+        top = min(int(shape.top), cursor + int(Pt(8))) if fitting else int(shape.top)
+        top = max(margin, top)
+        available = bottom_limit - top
         if available < int(Pt(70)):
+            top = max(margin, bottom_limit - int(Pt(70)))
+            available = bottom_limit - top
+        if available < int(Pt(40)):
             continue
-        aspect = int(shape.height) / max(int(shape.width), 1)
-        height = min(int(width * aspect), available)
-        shape.left = margin
+        height = min(int(shape.height), available)
+        shape.left = margin if int(shape.left) < margin - 4000 or int(shape.left) + int(shape.width) > slide_width - margin + 4000 else int(shape.left)
+        if shape.left == margin:
+            shape.width = width
+            _scale_grid(shape.table, width)
         shape.top = top
-        shape.width = width
         shape.height = height
-        _scale_grid(shape.table, width)
         _distribute_row_heights(shape.table, height)
-        _resize_fonts(shape.table, 9)
+        _resize_fonts(shape.table, 8)
         cursor = top + height
 
 
@@ -631,10 +713,17 @@ def _resize_fonts(table, font_pt: float) -> None:
                 properties = etree.Element(qn("a:bodyPr"))
                 body.insert(0, properties)
             properties.set("wrap", "square")
+            for key in ("lIns", "tIns", "rIns", "bIns"):
+                properties.set(key, "0")
             for run_properties in body.findall(".//" + qn("a:rPr")):
                 run_properties.set("sz", hundredths)
             for end in body.findall(".//" + qn("a:endParaRPr")):
                 end.set("sz", hundredths)
+            cell_properties = cell._tc.find(qn("a:tcPr"))
+            if cell_properties is None:
+                cell_properties = etree.SubElement(cell._tc, qn("a:tcPr"))
+            for key in ("marL", "marR", "marT", "marB"):
+                cell_properties.set(key, "0")
 
 
 def _find_slide(presentation: Presentation, name: str, *, title_texts: set[str], header_tokens: tuple[str, ...]):
@@ -692,6 +781,22 @@ def _set_cell_text(cell, text: str) -> None:
     _set_cell_lines(cell, ["" if text is None else str(text)], _TABLE_FONT_PT)
 
 
+def _remove_content_placeholders(slide) -> None:
+    """機器リスト表の下に残るコンテンツプレースホルダ(大見出し)を消す。"""
+    for shape in list(slide.shapes):
+        if not getattr(shape, "is_placeholder", False):
+            continue
+        try:
+            if shape.placeholder_format.idx != 1:
+                continue
+        except Exception:
+            continue
+        element = shape._element
+        parent = element.getparent()
+        if parent is not None:
+            parent.remove(element)
+
+
 def _set_cell_lines(cell, lines: list[str], font_pt: float, bold: bool = False) -> None:
     body = cell.text_frame._txBody
     properties = body.find(qn("a:bodyPr"))
@@ -699,25 +804,42 @@ def _set_cell_lines(cell, lines: list[str], font_pt: float, bold: bool = False) 
         properties = etree.Element(qn("a:bodyPr"))
         body.insert(0, properties)
     properties.set("wrap", "square")
+    for key in ("lIns", "tIns", "rIns", "bIns"):
+        properties.set(key, "0")
+    for child in list(properties):
+        # autofit があると行高が暴れる
+        if "autofit" in child.tag.lower() or child.tag.endswith("Autofit"):
+            properties.remove(child)
     prototype = body.find(".//" + qn("a:rPr"))
     prototype = None if prototype is None else deepcopy(prototype)
     if prototype is not None:
         prototype.set("sz", str(int(round(font_pt * 100))))
         if bold:
             prototype.set("b", "1")
+        else:
+            prototype.attrib.pop("b", None)
     for paragraph in list(body.findall(qn("a:p"))):
         body.remove(paragraph)
-    for line in lines or [""]:
+    hundredths = str(int(round(font_pt * 100)))
+    cell_lines = lines or [""]
+    # 空白セルも同じフォントサイズの run を必ず持ち、行高が暴れないようにする
+    for line in cell_lines:
         paragraph = etree.SubElement(body, qn("a:p"))
         paragraph_properties = etree.SubElement(paragraph, qn("a:pPr"))
-        paragraph_properties.set("algn", "ctr")
+        paragraph_properties.set("algn", "l")
+        spc = etree.SubElement(paragraph_properties, qn("a:spcBef"))
+        etree.SubElement(spc, qn("a:spcPts")).set("val", "0")
+        spc = etree.SubElement(paragraph_properties, qn("a:spcAft"))
+        etree.SubElement(spc, qn("a:spcPts")).set("val", "0")
+        ln = etree.SubElement(paragraph_properties, qn("a:lnSpc"))
+        etree.SubElement(ln, qn("a:spcPct")).set("val", "100000")
         run = etree.SubElement(paragraph, qn("a:r"))
         if prototype is not None:
             run.append(deepcopy(prototype))
         else:
             run_properties = etree.SubElement(run, qn("a:rPr"))
             run_properties.set("lang", "ja-JP")
-            run_properties.set("sz", str(int(round(font_pt * 100))))
+            run_properties.set("sz", hundredths)
             run_properties.set("dirty", "0")
             if bold:
                 run_properties.set("b", "1")
@@ -726,9 +848,15 @@ def _set_cell_lines(cell, lines: list[str], font_pt: float, bold: bool = False) 
                 face.set("typeface", "游ゴシック")
         text = etree.SubElement(run, qn("a:t"))
         text.text = line
+        end = etree.SubElement(paragraph, qn("a:endParaRPr"))
+        end.set("lang", "ja-JP")
+        end.set("sz", hundredths)
     cell_properties = cell._tc.find(qn("a:tcPr"))
-    if cell_properties is not None and cell_properties.get("anchor") is None:
-        cell_properties.set("anchor", "ctr")
+    if cell_properties is None:
+        cell_properties = etree.SubElement(cell._tc, qn("a:tcPr"))
+    for key in ("marL", "marR", "marT", "marB"):
+        cell_properties.set(key, "0")
+    cell_properties.set("anchor", "ctr")
 
 
 def _fov_column_key(header: str) -> str | None:

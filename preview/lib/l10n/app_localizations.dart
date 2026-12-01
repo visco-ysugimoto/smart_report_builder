@@ -200,6 +200,84 @@ abstract class AppLocalizations {
   /// **'1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。'**
   String get startSubtitle;
 
+  /// No description provided for @workflowGuideTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'この画面でやること'**
+  String get workflowGuideTitle;
+
+  /// No description provided for @workflowGuideChecklist.
+  ///
+  /// In ja, this message translates to:
+  /// **'手順'**
+  String get workflowGuideChecklist;
+
+  /// No description provided for @workflowGuideFlow.
+  ///
+  /// In ja, this message translates to:
+  /// **'全体の流れ'**
+  String get workflowGuideFlow;
+
+  /// No description provided for @workflowStartSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価案件のフォルダを用意し、レポート用紙と1枚目のレイアウト型を決めます。'**
+  String get workflowStartSummary;
+
+  /// No description provided for @workflowStartTips.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼文をクリップボードから読み取る\n用紙（縦/横）と1枚目の型を選ぶ\n評価フォルダを作成して次へ進む'**
+  String get workflowStartTips;
+
+  /// No description provided for @workflowDocumentsSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙の内容を確認し、機器リストと合わせてレポートへ書き込みます。'**
+  String get workflowDocumentsSummary;
+
+  /// No description provided for @workflowDocumentsTips.
+  ///
+  /// In ja, this message translates to:
+  /// **'表紙の項目を確認・修正する\n必要なら機器リストを開いて整える\n書き込んでカメラ設定へ進む'**
+  String get workflowDocumentsTips;
+
+  /// No description provided for @workflowCameraSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラと照明の配置を確認し、レポートのスライドへ反映します。'**
+  String get workflowCameraSummary;
+
+  /// No description provided for @workflowCameraTips.
+  ///
+  /// In ja, this message translates to:
+  /// **'ステージごとに配置を確認する\nプレビューで位置や角度を調整する\nスライドへ書き込んだら次へ進む'**
+  String get workflowCameraTips;
+
+  /// No description provided for @workflowMasterSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'1枚目を型として仕上げます。画像の割当や見出し・見解を整えてから展開します。'**
+  String get workflowMasterSummary;
+
+  /// No description provided for @workflowMasterTips.
+  ///
+  /// In ja, this message translates to:
+  /// **'左の一覧へ画像ソースを取り込む\n枠へ画像をドラッグして割り当てる\nタイトル・見解・見出しを整える\n型ができたらスライドを展開する'**
+  String get workflowMasterTips;
+
+  /// No description provided for @workflowExpandSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'展開したスライドを確認し、必要なら個別に直してPPTXを書き出します。'**
+  String get workflowExpandSummary;
+
+  /// No description provided for @workflowExpandTips.
+  ///
+  /// In ja, this message translates to:
+  /// **'タイムラインでページを選んで確認する\n画像や見解を必要に応じて調整する\n問題なければPPTXとして保存する'**
+  String get workflowExpandTips;
+
   /// No description provided for @existingProjectTitle.
   ///
   /// In ja, this message translates to:
@@ -503,7 +581,7 @@ abstract class AppLocalizations {
   /// No description provided for @captionPlaceholder.
   ///
   /// In ja, this message translates to:
-  /// **'（説明文・展開時に自動挿入されます）'**
+  /// **'（説明文を入力するとここに表示されます）'**
   String get captionPlaceholder;
 
   /// No description provided for @dragResize.

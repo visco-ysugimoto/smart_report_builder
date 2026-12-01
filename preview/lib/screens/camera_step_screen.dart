@@ -9,6 +9,7 @@ import 'package:smart_report_preview/roi_persist.dart'
 import 'package:smart_report_preview/screens/camera_layout_screen.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// カメラレイアウトのタブ。スライドへ書いたあと、結果レイアウトの編集へ進む。
 class CameraStepScreen extends StatefulWidget {
@@ -134,33 +135,42 @@ class _CameraStepScreenState extends State<CameraStepScreen> {
       return const SizedBox.shrink();
     }
     if (evaluation == null) {
-      return Center(child: Text(l10n.cameraMissing));
+      return WorkflowPage(
+        step: WorkflowStep.camera,
+        child: Center(child: Text(l10n.cameraMissing)),
+      );
     }
     if (svgRoot == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.layoutSvgMissing),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _chooseSvgRoot,
-              child: Text(l10n.settingsBrowse),
-            ),
-          ],
+      return WorkflowPage(
+        step: WorkflowStep.camera,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l10n.layoutSvgMissing),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _chooseSvgRoot,
+                child: Text(l10n.settingsBrowse),
+              ),
+            ],
+          ),
         ),
       );
     }
-    return _CameraLayoutHost(
-      key: ValueKey('${evaluation.reportDirectory}|$svgRoot|$_loadGeneration'),
-      evaluation: evaluation,
-      svgRoot: svgRoot,
-      canContinue: state.canOpen(WorkflowStep.master),
-      continuing: _openingEditor || state.busy,
-      onWritten: () => state.reach(WorkflowStep.master),
-      onContinue: _continueToImaging,
-      onLoaded: () => _loadFailed = false,
-      onLoadFailed: () => _loadFailed = true,
+    return WorkflowPage(
+      step: WorkflowStep.camera,
+      child: _CameraLayoutHost(
+        key: ValueKey('${evaluation.reportDirectory}|$svgRoot|$_loadGeneration'),
+        evaluation: evaluation,
+        svgRoot: svgRoot,
+        canContinue: state.canOpen(WorkflowStep.master),
+        continuing: _openingEditor || state.busy,
+        onWritten: () => state.reach(WorkflowStep.master),
+        onContinue: _continueToImaging,
+        onLoaded: () => _loadFailed = false,
+        onLoadFailed: () => _loadFailed = true,
+      ),
     );
   }
 }

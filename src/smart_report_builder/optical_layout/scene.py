@@ -155,13 +155,25 @@ class Scene:
         return [t for t in self.items if isinstance(t, Text) and t.kind == "label"]
 
 
-def front_bbox(layout: StageLayout, dims) -> tuple[float, float, float, float]:
+def front_parts_bbox(layout: StageLayout, *, skip_roles: set[str] | None = None) -> tuple[float, float, float, float]:
+    """機器本体だけの枠(寸法線・ラベルは含まない)。縦長配置の拡大用。"""
+    skip = skip_roles or set()
     x0 = y0 = 1e30
     x1 = y1 = -1e30
     for k in layout.placed:
+        if k.role in skip:
+            continue
         cx0, cy0, cx1, cy1 = k.part.content_box()
         for sx, sy in (k.to_view(cx0, cy0), k.to_view(cx1, cy0), k.to_view(cx0, cy1), k.to_view(cx1, cy1)):
             x0, x1, y0, y1 = min(x0, sx), max(x1, sx), min(y0, sy), max(y1, sy)
+    ww = layout.work_width
+    if x1 < x0:
+        return -ww / 2, 0.0, ww / 2, 5.0
+    return min(x0, -ww / 2), min(y0, 0.0), max(x1, ww / 2), max(y1, 5.0)
+
+
+def front_bbox(layout: StageLayout, dims) -> tuple[float, float, float, float]:
+    x0, y0, x1, y1 = front_parts_bbox(layout)
     for d in dims.values():
         for ln in d.lines:
             pts = [(ln.x1, ln.y1), (ln.x2, ln.y2)]
@@ -169,8 +181,25 @@ def front_bbox(layout: StageLayout, dims) -> tuple[float, float, float, float]:
                 pts.append((ln.x2 + 14 * (ln.x2 - ln.x1) / ln.length, ln.y2 + 14 * (ln.y2 - ln.y1) / ln.length))
             for sx, sy in pts:
                 x0, x1, y0, y1 = min(x0, sx), max(x1, sx), min(y0, sy), max(y1, sy)
-    ww = layout.work_width
-    return min(x0, -ww / 2), min(y0, 0.0), max(x1, ww / 2), max(y1, 5.0)
+    return x0, y0, x1, y1
+
+
+def _nudge_items(items, dx: float, dy: float) -> None:
+    for it in items:
+        if isinstance(it, Pic):
+            it.cx += dx
+            it.cy += dy
+        elif isinstance(it, Box):
+            it.x += dx
+            it.y += dy
+        elif isinstance(it, Line):
+            it.x1 += dx
+            it.y1 += dy
+            it.x2 += dx
+            it.y2 += dy
+        elif isinstance(it, Text):
+            it.x += dx
+            it.y += dy
 
 
 def _lens_settings_id(camera_id: str) -> str:
@@ -405,6 +434,10 @@ def _fit_front(ctx: _Ctx, region: Region, s_cap: float, align: str, placer_facto
     eh0 = extra_h(0.0) if callable(extra_h) else 0.0
     eh1 = (extra_h(1.0) - eh0) if callable(extra_h) else 0.0
     ml, mr, mt, mb = margins or (0.0, 0.0, 0.0, 0.0)
+    # 対向(上下)級の極端な縦長だけ寸法余白の上限を抑え、高さを図本体へ回す
+    very_tall = ctx.do_front and ctx.fh > 2.0 * max(ctx.fw, 1.0)
+    v_margin_cap = 0.04 if very_tall else 0.4
+    spill = 18.0 if very_tall else 0.5  # 縦長は寸法のはみ出しを許容して本体を大きくする
     best = None
     fitted = None
     for _ in range(8):
@@ -412,13 +445,18 @@ def _fit_front(ctx: _Ctx, region: Region, s_cap: float, align: str, placer_facto
         # ラベルの余白は合わせて範囲の 6 割まで(それ以上は範囲の端に寄せて置く)
         k = min(1.0, region.w * 0.6 / max(ml + mr, 1e-6))
         ml, mr = ml * k, mr * k
-        k = min(1.0, region.h * 0.4 / max(mt + mb, 1e-6))
+        k = min(1.0, region.h * v_margin_cap / max(mt + mb, 1e-6))
         mt, mb = mt * k, mb * k
         if ctx.fixed:
             s = ctx.fixed
         else:
             s = _floor(min(s_cap, (region.w - ml - mr) / fw, (region.h - mt - mb - eh0) / (fh + eh1)))
-        dx0 = region.x1 - mr - s * fw if align == "right" else region.x + ml + ((region.w - ml - mr) - s * fw) / 2
+        if align == "right":
+            dx0 = region.x1 - mr - s * fw
+        elif align == "left":
+            dx0 = region.x + ml
+        else:
+            dx0 = region.x + ml + ((region.w - ml - mr) - s * fw) / 2
         free_h = region.h - mt - mb - s * fh - (extra_h(s) if callable(extra_h) else 0.0)
         dy0 = region.y + mt + max(0.0, free_h) * vfrac
         ox, oy = dx0 - s * fx0, dy0 - s * fy0
@@ -431,8 +469,8 @@ def _fit_front(ctx: _Ctx, region: Region, s_cap: float, align: str, placer_facto
         cur = (s, ox, oy, tmp.items, placer, n)
         best = cur
         below = extra_h(s) if callable(extra_h) else 0.0      # 正面図の下に置くもの(平面図など)の分も残す
-        ok = cb[0] >= region.x - 0.5 and cb[2] <= region.x1 + 0.5 and cb[1] >= region.y - 0.5 and \
-            cb[3] <= region.y1 - below + 0.5
+        ok = cb[0] >= region.x - spill and cb[2] <= region.x1 + spill and cb[1] >= region.y - spill and \
+            cb[3] <= region.y1 - below + spill
         if ok and (fitted is None or s > fitted[0]):
             fitted = cur
         if ctx.fixed or all(abs(a - b) < 0.5 for a, b in zip(n, want)):
@@ -501,6 +539,86 @@ def _stack(ctx: _Ctx) -> Scene:
     return sc
 
 
+def _left_info_right_edge(obstacles, L: float, W: float, T: float, B: float) -> float:
+    """左上の視野情報など、左ペインに残す文字の右端。"""
+    right = L + MIN_LEFT_W
+    for ox0, oy0, ox1, oy1 in obstacles:
+        if ox0 < L + W * 0.55 and oy1 > T and oy0 < B:
+            right = max(right, ox1)
+    return right
+
+
+def _columns_tall_right(ctx: _Ctx) -> Scene:
+    """縦長正面図専用: 左に視野・設定、右半分に正面図をヘッダ〜フッタいっぱいに置く。
+
+    左の視野テキストで右列の上端を下げない。ケーブルは縮尺計算から外し、カメラ本体を大きくする。
+    """
+    L, T, W, H = ctx.area
+    B = T + H
+    # 右ペインは題名直下〜フッタ手前(Confidential 帯の上)まで必ず使う
+    T_right = T
+    B_right = max(B, ctx.slide_h - 48.0)
+    gap = COLUMN_GAP
+    info_right = _left_info_right_edge(ctx.obstacles, L, W, T, B)
+    x0 = min(max(info_right + gap, L + W * 0.36), L + W - 220.0)
+    right = Region(x0, T_right, L + W - x0, B_right - T_right)
+    # 左の設定は注釈より上に収める
+    notes_bottom = B
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if oy0 > ctx.slide_h * 0.4 and ox0 < L + W * 0.55:
+            notes_bottom = min(notes_bottom, oy0)
+    left = Region(L, T, max(x0 - gap - L, 40.0), max(notes_bottom - T, 40.0))
+    body = front_parts_bbox(ctx.layout)
+    bw = max(body[2] - body[0], 1.0)
+    bh = max(body[3] - body[1], 1.0)
+    # ヘッダ〜フッタの高さに本体(+ケーブル)を収める最大縮尺
+    s_body = _floor(min(1.0, right.w * 0.98 / bw, right.h * 0.995 / bh))
+    _, plan = _columns_plan(ctx, right, left, (0.0, 0.0, 0.0, 0.0))
+    right, left, _s_cap, sl, ssize, hs = plan
+    blocks = [(o[0], o[1], o[2] - o[0], o[3] - o[1]) for o in ctx.obstacles
+              if o[0] >= right.x - 2]
+
+    def factory():
+        p = TagPlacer(right.x, right.x1, T_right, B_right)
+        for b in blocks:
+            p.block(*b)
+        return p
+
+    full_fbox = ctx.fbox
+    ctx.fbox = (min(full_fbox[0], body[0]), body[1], max(full_fbox[2], body[2]), body[3])
+    try:
+        s, ox, oy, items, placer, _ = _fit_front(
+            ctx, right, s_body, "center", factory, 0.0, margins=(0.0, 0.0, 0.0, 0.0),
+        )
+    finally:
+        ctx.fbox = full_fbox
+
+    # 図全体の上端を題名直下へ(ヘッダ〜フッタを使い切る)
+    tops = [_item_box(it)[1] for it in items if _item_box(it)]
+    if tops:
+        shift = min(tops) - (right.y + 1.0)
+        if abs(shift) > 0.5:
+            _nudge_items(items, 0.0, -shift)
+            oy -= shift
+            for tag in placer.tags:
+                tag.y -= shift
+
+    sc = ctx.new_scene(s, "columns")
+    sc.area = (L, T_right, W, B_right - T_right)
+    sc.regions = {"front": (right.x, right.y, right.w, right.h), "left": (left.x, left.y, left.w, left.h)}
+    sc.items.extend(items)
+    sc.front_origin = (ox, oy)
+    if sl:
+        ly = _free_top(ctx.obstacles, left.x, left.x1, T, left.y1)
+        avail = max(left.y1 - ly - 4, 20.0)
+        if hs > avail:
+            sl, ssize, hs = fit_settings(ctx.settings, left.w, avail)
+        sy = min(max(ly + 4, left.y1 - hs), left.y1 - min(hs, avail))
+        sc.items.append(Text(ctx.P + "settings", "\n".join(sl), left.x, sy, left.w, min(hs, left.y1 - sy),
+                             ssize, _note(), wrap=True, kind="settings"))
+    return sc
+
+
 def _columns(ctx: _Ctx) -> Scene:
     """横長の範囲: 右の列 = 正面図(右寄せ)、左の列 = 平面図(上)と設定一覧(下)。
     左右の境目は、テンプレートの文字を避けたうえで縮尺が最大になる位置を探す。"""
@@ -509,9 +627,13 @@ def _columns(ctx: _Ctx) -> Scene:
     obst = ctx.obstacles
     sl0 = ctx.settings
     gap = COLUMN_GAP
+    tall = ctx.do_front and ctx.fh > 1.25 * max(ctx.fw, 1.0)
+    # 縦長(1 カメラ含む)は視野テキスト下に落とさず、右ペイン全面を使う
+    if tall and not ctx.do_top:
+        return _columns_tall_right(ctx)
     # 左の列に何も置かないなら、境目は文字の右端(または範囲の左端)
     left_needed = bool(sl0) or ctx.do_top or not ctx.do_front
-    cands = []
+    cands: list[float] = []
     lo = L + (MIN_LEFT_W if left_needed else 0.0)
     for k in range(0, 41):
         x0 = lo + (W * 0.75 - (lo - L)) * k / 40
@@ -520,12 +642,30 @@ def _columns(ctx: _Ctx) -> Scene:
         cands.append(x0)
     if not left_needed:
         cands = [L] + cands
+    # 左上の視野情報などの右端の直後も候補に入れ、対向(上下)など縦長配置の高さを稼ぐ
+    for ox0, oy0, ox1, oy1 in obst:
+        if oy1 <= T + 20 or ox0 > L + W * 0.55:
+            continue
+        x0 = ox1 + gap
+        if lo <= x0 <= L + W * 0.8:
+            cands.append(x0)
+    cands = sorted(set(round(x, 2) for x in cands))
+    # 縦長配置では右上の短い注記(「単位」など)を避けず、高さ優先で描画域を取る
+    obst_right = obst
+    if tall:
+        obst_right = [
+            o for o in obst
+            if not (o[1] < T + 90 and (o[3] - o[1]) < 32 and o[0] > L + W * 0.5)
+        ]
     margins = (0.0, 0.0, 0.0, 0.0)
     if ctx.do_front:      # ラベル・寸法の文字のはみ出しの見込み(範囲全体に置いてみて測る)
-        margins = _fit_front(ctx, Region(L, T, W, H), 1.0, "right", lambda: TagPlacer(L, L + W, T, B), 0.5)[5]
+        margins = _fit_front(
+            ctx, Region(L, T, W, H), 1.0, "right",
+            lambda: TagPlacer(L, L + W, T, B), 0.5,
+        )[5]
     best = None
     for x0 in cands:
-        ry = _free_top(obst, x0, L + W, T, B)
+        ry = _free_top(obst_right, x0, L + W, T, B)
         right = Region(x0, ry, L + W - x0, B - ry)
         if left_needed:
             lx1 = x0 - gap
@@ -536,6 +676,9 @@ def _columns(ctx: _Ctx) -> Scene:
         if right.h < 40 or right.w < 60 or (left_needed and (left.w < 60 or left.h < 40)):
             continue
         score, plan = _columns_plan(ctx, right, left, margins)
+        # 縦長配置は高さを特に重視
+        if tall:
+            score += 0.001 * right.h
         if best is None or score > best[0] + 1e-9:
             best = (score, plan)
     if best is None:            # 範囲が狭すぎる: 縦に並べる
@@ -546,7 +689,6 @@ def _columns(ctx: _Ctx) -> Scene:
     cap = CAPTION_H if two else 0.0
     blocks = [(o[0], o[1], o[2] - o[0], o[3] - o[1]) for o in obst]
     top_h = 0.0
-
     def factory():
         p = TagPlacer(right.x, right.x1, T, B)
         for b in blocks:
@@ -555,7 +697,9 @@ def _columns(ctx: _Ctx) -> Scene:
 
     if ctx.do_front:
         fregion = Region(right.x, right.y + cap, right.w, right.h - cap)
-        s, ox, oy, items, placer, _ = _fit_front(ctx, fregion, s_cap, "right", factory, 0.5, margins=margins)
+        s, ox, oy, items, placer, _ = _fit_front(
+            ctx, fregion, s_cap, "right", factory, 0.5, margins=margins,
+        )
     else:
         s = ctx.fixed or s_cap
         items, placer, ox, oy = [], factory(), 0.0, 0.0
@@ -601,6 +745,12 @@ def _columns_plan(ctx: _Ctx, right: Region, left: Region, margins=(0.0, 0.0, 0.0
     s = 1.0
     if ctx.do_front:
         ml, mr, mt, mb = margins       # ラベルのはみ出しの見込み(本当の値は _fit_front で合わせる)
+        very_tall = ctx.fh > 2.0 * max(ctx.fw, 1.0)
+        # 列が狭いときに全幅見込みの余白をそのまま使うと縮尺が不当に小さくなる
+        k = min(1.0, right.w * 0.6 / max(ml + mr, 1e-6))
+        ml, mr = ml * k, mr * k
+        k = min(1.0, right.h * (0.12 if very_tall else 0.4) / max(mt + mb, 1e-6))
+        mt, mb = mt * k, mb * k
         s = min(s, max(right.w - ml - mr, 5) / max(ctx.fw, 1e-6), max(right.h - cap - mt - mb, 5) / max(ctx.fh, 1e-6))
     sl, ssize, hs = ctx.settings, SETTINGS_SIZE, 0.0
     truncated = False

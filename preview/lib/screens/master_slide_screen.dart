@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/finding_editor.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
 import 'package:smart_report_preview/widgets/notice_bar.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/source_tray.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// Step 2: 1 枚目を型として編集する画面。
 ///
@@ -28,8 +30,8 @@ class MasterSlideScreen extends StatelessWidget {
             busy: state.busy,
           ),
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(AppDims.gutter),
+          child: WorkflowPage(
+            step: WorkflowStep.master,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

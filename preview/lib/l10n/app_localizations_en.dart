@@ -61,6 +61,55 @@ class AppLocalizationsEn extends AppLocalizations {
       'Finish the first slide as a template, and later slides are created from the image list.';
 
   @override
+  String get workflowGuideTitle => 'What to do here';
+
+  @override
+  String get workflowGuideChecklist => 'Steps';
+
+  @override
+  String get workflowGuideFlow => 'Overall flow';
+
+  @override
+  String get workflowStartSummary =>
+      'Prepare the evaluation folder and choose the paper size and first-slide layout.';
+
+  @override
+  String get workflowStartTips =>
+      'Read the request from the clipboard\nChoose paper orientation and the first-slide layout\nCreate the evaluation folder and continue';
+
+  @override
+  String get workflowDocumentsSummary =>
+      'Check the cover fields and write them into the report with the equipment list.';
+
+  @override
+  String get workflowDocumentsTips =>
+      'Review and edit the cover fields\nOpen the equipment list if needed\nWrite them into the report and continue';
+
+  @override
+  String get workflowCameraSummary =>
+      'Review camera and lighting placement, then write them onto the slides.';
+
+  @override
+  String get workflowCameraTips =>
+      'Check each stage layout\nAdjust position and angles in the preview\nWrite to the slides, then continue';
+
+  @override
+  String get workflowMasterSummary =>
+      'Finish the first slide as the template. Assign images and set titles or captions before expanding.';
+
+  @override
+  String get workflowMasterTips =>
+      'Import image sources into the left tray\nDrag images onto frames\nSet title, caption, and headings\nExpand slides when the template is ready';
+
+  @override
+  String get workflowExpandSummary =>
+      'Review the expanded slides, adjust individual pages if needed, then export the PPTX.';
+
+  @override
+  String get workflowExpandTips =>
+      'Pick pages in the timeline to review\nAdjust images or captions as needed\nSave as PPTX when ready';
+
+  @override
   String get existingProjectTitle => 'This folder already has a project';
 
   @override
@@ -230,7 +279,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectZoomSource => 'Choose the source';
 
   @override
-  String get captionPlaceholder => '(Caption inserted when the slides expand)';
+  String get captionPlaceholder => '(Enter a caption to show it here)';
 
   @override
   String get dragResize => 'Drag to move, corners to resize';

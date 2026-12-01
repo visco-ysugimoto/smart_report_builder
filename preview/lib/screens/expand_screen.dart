@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
 import 'package:smart_report_preview/widgets/notice_bar.dart';
@@ -10,6 +11,7 @@ import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_inspector.dart';
 import 'package:smart_report_preview/widgets/source_tray.dart';
 import 'package:smart_report_preview/widgets/thumbnail_strip.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// PPTX 出力の初期パス。表紙を書いた評価レポートがあれば、そのファイルへ書く。
 String defaultExportPath({
@@ -77,8 +79,8 @@ class ExpandScreen extends StatelessWidget {
             busy: state.busy,
           ),
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(AppDims.gutter),
+          child: WorkflowPage(
+            step: WorkflowStep.expand,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -101,14 +101,18 @@ class FilledSlide:
 
 def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | Path | None = None,
                        slide_names: dict[str, str] | list[str] | None = None,
-                       svg_root: str | Path | None = None) -> list[FilledSlide]:
+                       svg_root: str | Path | None = None,
+                       xlsm_path: str | Path | None = None) -> list[FilledSlide]:
     """評価レポートのカメラレイアウトのスライドに、ステージごとに 1 枚ずつ描く。
 
     描く先: slide_names[ステージ] → Stage.slide_name → 「Slide_CAM_Layout…」のスライドを順に。
     足りなければ最後のレイアウトのスライドを複製して足す(題名の「(ステージN)」も合わせる)。
     out_path を省くと pptx_path に上書きする。前に描いた OL_ の図形は消してから描き直す。
+    xlsm_path があれば、左上の視野情報(検査視野・分解能)を Slide_FOV と同じ表から埋める。
     """
     from pptx import Presentation
+
+    from .camera_info import fill_layout_info_text, format_camera_info_text, load_fov_by_cam
 
     src = Path(pptx_path)
     if not src.is_file():
@@ -117,6 +121,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
     if not layouts:
         raise SpecError("カメラのあるステージがありません")
     lib = library(spec, svg_root)
+    fov_by_cam = load_fov_by_cam(xlsm_path)
     prs = Presentation(str(src))
     sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
     names = slide_names or {}
@@ -152,7 +157,11 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
                 set_slide_c_name(slide, unique_layout_name(prs, idx))
             set_stage_title(slide, idx)
         used.add(slide.slide_id)
-        area, obst, arr = _region(slide, sw, sh, stage.area_pt)
+        info = format_camera_info_text(spec.cameras_of(st_name), fov_by_cam)
+        if info:
+            fill_layout_info_text(slide, info)
+        # 実スライドの範囲を使う(area_pt が残っていても視野テキスト下に固定しない)
+        area, obst, arr = _region(slide, sw, sh, None)
         scene = build_scene(lib, lay, area, sw, sh, stage.views, spec.scale, spec.show_settings, obstacles=obst,
                             arrangement=arr, show_lwd=spec.show_lwd, show_wd=spec.show_wd,
                             theme=LayoutTheme.from_dict(spec.appearance))
@@ -176,8 +185,14 @@ def _drawn_for_other(slide, stage: str, layouts) -> bool:
 
 
 def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None = None,
-                svg_root: str | Path | None = None, slide_name: str | None = None) -> Scene:
-    """1 ステージのシーン(PPTX と同じ確定配置)。テンプレートがあれば、その描画範囲で作る。"""
+                svg_root: str | Path | None = None, slide_name: str | None = None,
+                info_text: str | None = None) -> Scene:
+    """1 ステージのシーン(PPTX と同じ確定配置)。テンプレートがあれば、その描画範囲で作る。
+
+    info_text があれば、避ける文字の見積もり前に本文プレースホルダへ書いておく。
+    """
+    from .camera_info import fill_layout_info_text
+
     lib = library(spec, svg_root)
     lay = build_stage(lib, spec, stage)
     st = spec.stage(stage)
@@ -191,8 +206,11 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
         target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
         target = target or (slides[0] if slides else None)
         if target is not None:
+            if info_text:
+                fill_layout_info_text(target, info_text)
             area, obst, arr = _region(target, sw, sh, None)
-    if st.area_pt:
+    # area_pt はテンプレ無しのテスト用。テンプレがあるときはスライド実測を優先
+    if st.area_pt and not template_pptx:
         area, obst, arr = _region(None, sw, sh, st.area_pt)
     theme = LayoutTheme.from_dict(spec.appearance)
     return build_scene(lib, lay, area, sw, sh, st.views, spec.scale, spec.show_settings, obstacles=obst,
@@ -229,18 +247,23 @@ def _preview_spec_one_stage(spec: LayoutSpec, stage: str) -> LayoutSpec:
 
 def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = None,
                    template_pptx: str | Path | None = None, svg_root: str | Path | None = None,
-                   px_per_pt: float = 2.0, *, fast: bool = True) -> dict:
+                   px_per_pt: float = 2.0, *, fast: bool = True,
+                   xlsm_path: str | Path | None = None) -> dict:
     """プレビュー: 確定配置の dict を返し、out_png があれば PNG も書く。
 
     fast=True(既定): キャッシュしたスライド chrome にシーンを重ねる(LWD/ST 切替向け)。
     fast=False: 一時 PPTX を PowerPoint で書き出す(実見た目確認用。数秒かかる)。
+    xlsm_path があれば、プレビュー背景の視野情報も埋める。
     """
     import tempfile
 
+    from .camera_info import format_camera_info_text, load_fov_by_cam
     from .preview import render_scene_png
     from .slide_chrome import render_filled_slide_preview, template_background
 
-    scene = stage_scene(spec, stage, template_pptx, svg_root)
+    fov_by_cam = load_fov_by_cam(xlsm_path)
+    info_text = format_camera_info_text(spec.cameras_of(stage), fov_by_cam) or None
+    scene = stage_scene(spec, stage, template_pptx, svg_root, info_text=info_text)
     lay = build_layout(spec, svg_root)
     data = layout_to_dict({stage: lay[stage]})["stages"][0]
     data["scale_pt_per_mm"] = scene.scale
@@ -250,6 +273,8 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
     data["regions_pt"] = {k: list(v) for k, v in scene.regions.items()}
     data["labels"] = [{"name": t.name, "text": t.text, "x": round(t.x, 2), "y": round(t.y, 2), "w": round(t.w, 2),
                        "h": round(t.h, 2)} for t in scene.labels()]
+    if info_text:
+        data["camera_info"] = info_text
     if out_png:
         out_png = Path(out_png)
         out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -261,7 +286,9 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
                 with tempfile.TemporaryDirectory() as tmp:
                     filled = Path(tmp) / "preview.pptx"
                     one = _preview_spec_one_stage(spec, stage)
-                    results = fill_layout_slides(template_pptx, one, filled, svg_root=svg_root)
+                    results = fill_layout_slides(
+                        template_pptx, one, filled, svg_root=svg_root, xlsm_path=xlsm_path,
+                    )
                     if results:
                         exported = render_filled_slide_preview(
                             filled, results[0].slide_index, out_png, W, H
@@ -278,7 +305,7 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
             st = spec.stage(stage)
             background = template_background(
                 template_pptx, st.slide_name, scene.slide_w, scene.slide_h, px_per_pt,
-                allow_powerpoint=False,
+                allow_powerpoint=False, info_text=info_text,
             )
         render_scene_png(scene, out_png, px_per_pt, background=background)
         data["png"] = str(out_png)

@@ -276,12 +276,16 @@ _CHROME_CACHE: dict[tuple, Image.Image] = {}
 
 def template_background(template_pptx: str | Path, stage_slide_name: str | None,
                         slide_w: float, slide_h: float, px_per_pt: float = 2.0,
-                        *, allow_powerpoint: bool = True) -> Image.Image | None:
+                        *, allow_powerpoint: bool = True,
+                        info_text: str | None = None) -> Image.Image | None:
     """評価レポートの対象スライドを背景にする(配置図を載せる前の見た目)。
 
     同じテンプレートはキャッシュする(対話プレビューのたびに PPTX を開き直さない)。
+    info_text があれば、背景描画前に視野情報の本文を埋める(キャッシュキーにも含める)。
     """
     from pptx import Presentation
+
+    from .camera_info import fill_layout_info_text
 
     path = Path(template_pptx)
     if not path.is_file():
@@ -298,6 +302,7 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
         round(px_per_pt, 4),
         allow_powerpoint,
         mtime,
+        info_text or "",
     )
     cached = _CHROME_CACHE.get(cache_key)
     if cached is not None:
@@ -309,6 +314,8 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
     target = target or (slides[0] if slides else None)
     if target is None:
         return None
+    if info_text:
+        fill_layout_info_text(target, info_text)
     index = None
     for i, s in enumerate(prs.slides, 1):
         if s == target:
@@ -316,7 +323,7 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
             break
     W, H = round(slide_w * px_per_pt), round(slide_h * px_per_pt)
     background: Image.Image | None = None
-    if allow_powerpoint and index is not None:
+    if allow_powerpoint and index is not None and not info_text:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "slide.png"
             if export_slide_via_powerpoint(path, index, out, W, H):

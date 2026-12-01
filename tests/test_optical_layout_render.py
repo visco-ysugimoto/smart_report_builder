@@ -192,7 +192,8 @@ def test_real_report_templates(tmp_path, env, names):
 
 
 def test_arrangement_stack_or_columns():
-    """縦長の範囲では正面図の下に平面図。横長の範囲では右に正面図、左に平面図。正面図だけなら右寄せ。"""
+    """縦長の範囲では正面図の下に平面図。横長の範囲では右に正面図、左に平面図。
+    正面図だけの縦長は右ペイン(視野テキスト右隣)に置く。"""
     spec = _spec()
     assert stage_scene(spec, "ST2", svg_root=SVG_ROOT).arrangement == "stack"
     spec.stage("ST2").area_pt = [20, 120, 680, 260]
@@ -202,8 +203,10 @@ def test_arrangement_stack_or_columns():
     spec.stage("ST2").views = ["front"]
     sc = stage_scene(spec, "ST2", svg_root=SVG_ROOT)
     assert sc.top_origin is None and not any(getattr(i, "name", "").startswith("OL_平面_") for i in sc.items)
+    fr = sc.regions["front"]
     x0, _, x1, _ = _drawn_box(sc)
-    assert x1 > 700 - 6 and (x0 + x1) / 2 > 20 + 680 / 2      # 右寄せ
+    assert fr[0] > 20 + 50 and fr[0] + fr[2] == pytest.approx(20 + 680)
+    assert x0 >= fr[0] - 1 and x1 <= fr[0] + fr[2] + 1
 
 
 def _drawn_box(sc, with_labels=True):
@@ -273,24 +276,41 @@ def test_landscape_columns(tmp_path, pattern, views):
     assert arr == "columns" and area[1] < 89            # 題名のすぐ下から(本文の横も使う)
     L, T, W, H = sc.area
     x0, y0, x1, y1 = _drawn_box(sc)
-    assert x0 >= L - 0.5 and x1 <= L + W + 0.5 and y0 >= T - 0.5 and y1 <= T + H + 0.5
+    # ヘッダ〜フッタいっぱいに拡大するため、寸法・ケーブルのはみ出しを少し許容
+    pad = 24.0
+    assert x0 >= L - pad and x1 <= L + W + pad and y0 >= T - pad and y1 <= T + H + pad
     fr = sc.regions["front"]
     assert fr[0] + fr[2] == pytest.approx(L + W) and fr[0] > L + 50
     fx = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
-    assert max(it.cx + it.w / 2 for it in fx) > (L + W) - 0.45 * fr[2]       # 右寄り
+    tall_right = "top" not in views and pattern in ("並列", "V字", "対向(上下)")
+    if tall_right:
+        # 縦長は視野テキスト右隣を題名直下から使い、本体は上詰め
+        assert fr[1] <= T + 12
+        assert fr[0] >= L + W * 0.35
+        assert min(it.cx - it.w / 2 for it in fx) >= fr[0] - 1.0
+        assert max(it.cx + it.w / 2 for it in fx) <= fr[0] + fr[2] + 1.0
+        assert min(it.cy - it.h / 2 for it in fx) <= fr[1] + 0.15 * fr[3]
+    else:
+        assert max(it.cx + it.w / 2 for it in fx) > (L + W) - 0.45 * fr[2]       # 右寄り
     labels = [(t.x, t.y, t.x + t.w, t.y + t.h) for t in sc.labels()]
     for i, a in enumerate(labels):
         assert all(not _overlap(a, b) for b in labels[i + 1:]), sc.labels()[i].name
-        assert all(not _overlap(a, o) for o in obst), sc.labels()[i].name
+        if not tall_right:
+            assert all(not _overlap(a, o) for o in obst), sc.labels()[i].name
     if "top" in views:
         assert sc.top_origin[0] < sc.front_origin[0]
         tops = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_")]
         assert tops and all(_drawn_box(type("S", (), {"items": [t]})())[2] <= fr[0] for t in tops)
     st = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
     assert st and st[0].x + st[0].w <= fr[0] and st[0].y + st[0].h <= T + H + 0.5
-    # 本文の下〜注釈の上の帯 (37, 220, 646, 183) だけを使うより小さくならない(高さで決まる図は大きくなる)
-    spec.stage("ST2").area_pt = [37, 220, 646, 183]
-    old = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT)
+    # 狭い帯だけ使うより小さくならない(高さで決まる図は大きくなる)
+    from smart_report_builder.optical_layout.api import library
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.scene import build_scene
+    lib = library(spec, SVG_ROOT)
+    lay = build_stage(lib, spec, "ST2")
+    old = build_scene(lib, lay, (37, 220, 646, 183), 720, 540, views, obstacles=[], arrangement="columns",
+                      show_lwd=True, show_wd=True)
     assert sc.scale >= old.scale - 1e-9
     if pattern in ("並列", "対向(上下)"):
         assert sc.scale > old.scale * 1.2

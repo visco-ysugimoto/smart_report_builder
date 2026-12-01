@@ -60,6 +60,50 @@ class AppLocalizationsJa extends AppLocalizations {
   String get startSubtitle => '1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。';
 
   @override
+  String get workflowGuideTitle => 'この画面でやること';
+
+  @override
+  String get workflowGuideChecklist => '手順';
+
+  @override
+  String get workflowGuideFlow => '全体の流れ';
+
+  @override
+  String get workflowStartSummary => '評価案件のフォルダを用意し、レポート用紙と1枚目のレイアウト型を決めます。';
+
+  @override
+  String get workflowStartTips =>
+      '依頼文をクリップボードから読み取る\n用紙（縦/横）と1枚目の型を選ぶ\n評価フォルダを作成して次へ進む';
+
+  @override
+  String get workflowDocumentsSummary => '表紙の内容を確認し、機器リストと合わせてレポートへ書き込みます。';
+
+  @override
+  String get workflowDocumentsTips =>
+      '表紙の項目を確認・修正する\n必要なら機器リストを開いて整える\n書き込んでカメラ設定へ進む';
+
+  @override
+  String get workflowCameraSummary => 'カメラと照明の配置を確認し、レポートのスライドへ反映します。';
+
+  @override
+  String get workflowCameraTips =>
+      'ステージごとに配置を確認する\nプレビューで位置や角度を調整する\nスライドへ書き込んだら次へ進む';
+
+  @override
+  String get workflowMasterSummary => '1枚目を型として仕上げます。画像の割当や見出し・見解を整えてから展開します。';
+
+  @override
+  String get workflowMasterTips =>
+      '左の一覧へ画像ソースを取り込む\n枠へ画像をドラッグして割り当てる\nタイトル・見解・見出しを整える\n型ができたらスライドを展開する';
+
+  @override
+  String get workflowExpandSummary => '展開したスライドを確認し、必要なら個別に直してPPTXを書き出します。';
+
+  @override
+  String get workflowExpandTips =>
+      'タイムラインでページを選んで確認する\n画像や見解を必要に応じて調整する\n問題なければPPTXとして保存する';
+
+  @override
   String get existingProjectTitle => 'このフォルダにはプロジェクトがあります';
 
   @override
@@ -228,7 +272,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get selectZoomSource => '拡大元を選択';
 
   @override
-  String get captionPlaceholder => '（説明文・展開時に自動挿入されます）';
+  String get captionPlaceholder => '（説明文を入力するとここに表示されます）';
 
   @override
   String get dragResize => 'ドラッグで移動、角で拡大・縮小';
