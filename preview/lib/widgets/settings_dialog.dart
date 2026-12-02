@@ -79,10 +79,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final online = _svgSource == svgSourceOnline;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // 長いパスでも途中が潰れないよう、画面の大半を使う。
+    final dialogWidth = (screenWidth * 0.92).clamp(560.0, 960.0);
     return AlertDialog(
       title: Text(l10n.settingsTitle),
       content: SizedBox(
-        width: 600,
+        width: dialogWidth,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,28 +393,34 @@ class _PathField extends StatelessWidget {
           const SizedBox(height: 4),
           Text(hint, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: const OutlineInputBorder(),
-                    hintText: l10n.settingsUseDefault,
-                  ),
+          TextField(
+            controller: controller,
+            minLines: 1,
+            maxLines: 3,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontFamilyFallback: const ['Consolas', 'Courier New', 'monospace'],
                 ),
-              ),
-              const SizedBox(width: 8),
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              hintText: l10n.settingsUseDefault,
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.end,
+            children: [
+              TextButton(onPressed: onReset, child: Text(l10n.settingsUseDefault)),
               OutlinedButton(
                 onPressed: onBrowse,
                 child: Text(l10n.settingsBrowse),
               ),
             ],
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(onPressed: onReset, child: Text(l10n.settingsUseDefault)),
           ),
         ],
       ),
@@ -441,6 +450,10 @@ class _TextField extends StatelessWidget {
           const SizedBox(height: 6),
           TextField(
             controller: controller,
+            minLines: 1,
+            maxLines: 2,
+            autocorrect: false,
+            enableSuggestions: false,
             decoration: InputDecoration(
               isDense: true,
               border: const OutlineInputBorder(),
