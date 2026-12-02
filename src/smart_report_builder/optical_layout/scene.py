@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 
 from .dimensions import LightDims, WdDims, stage_dims, stage_light_dims, stage_wd_dims
 from .geometry import StageLayout, ang, norm_deg
-from .labels import (TagPlacer, camera_label_point, drawing_top, camera_label_text, fmt_signed, light_label_text, text_box_size)
+from .labels import (TagPlacer, camera_label_point, drawing_top, camera_label_text, fmt_signed, light_label_text, text_box_size,
+                     text_width)
 from .library import Part, PartLibrary
 from .theme import DEFAULT_THEME, LayoutTheme
 from .topview import top_bbox, top_items
@@ -304,10 +305,11 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
     """1 ステージのシーンを作る。
 
     arrangement:
-      "stack"   縦長の範囲(縦向きのスライド): 正面図、その下に平面図(選んだとき)、いちばん下に設定一覧。
-      "columns" 横長の範囲(横向きのスライド): 正面図を右の列(右寄せ)、平面図と設定一覧を左の列。
-                obstacles(テンプレートの文字の範囲)を避けて、左右の列の境目を縮尺が最大になる位置に決める。
-      None      範囲の形で決める(横長 = columns)。
+      "stack"    縦長の範囲: 正面図、その下に平面図(選んだとき)、いちばん下に設定一覧。
+      "portrait" 縦向きスライド: 視野情報の下の全幅(_stack)と、題名下〜注釈上の全体(障害物を避けて右寄せ)を比べて大きい方。
+      "columns"  横長の範囲(横向きのスライド): 正面図を右の列(右寄せ)、平面図と設定一覧を左の列。
+                 obstacles(テンプレートの文字の範囲)を避けて、左右の列の境目を縮尺が最大になる位置に決める。
+      None       範囲の形で決める(横長 = columns)。
     ラベルは 1 行で、はみ出す分も含めて範囲に収まるように縮尺を決める(ラベルが図に押し付けられないように)。
     """
     global _ACTIVE_THEME
@@ -322,6 +324,8 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         L, T, W, H = area
         if arrangement is None:
             arrangement = "columns" if (slide_w > slide_h or W > 1.3 * H) else "stack"
+        if arrangement == "portrait" and not obstacles:
+            arrangement = "stack"
         notes: list[str] = []
         ctx = _Ctx(lib, layout, area, slide_w, slide_h, do_front, do_top, scale if scale and scale > 0 else None,
                    prefix, obstacles or [])
@@ -345,7 +349,10 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         for _ in range(4):
             ctx.dims = make_dims(s_hint)
             ctx.fbox = front_bbox(layout, ctx.dims) if do_front else (0.0, 0.0, 0.0, 0.0)
-            scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
+            if arrangement == "portrait":
+                scene = _portrait(ctx)
+            else:
+                scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
             if ctx.fixed or not do_front:
                 break
             if s_hint and abs(scene.scale - s_hint) <= 0.02 * s_hint:
@@ -531,8 +538,35 @@ def _stack(ctx: _Ctx) -> Scene:
             p.block(*b)
         return p
 
+    settings_box = (L, T + H - hs, W, hs)
     if ctx.do_front:
         s, ox, oy, items, placer, _ = _fit_front(ctx, region, s_cap, "center", factory, 0.25, top_extra or 0.0)
+        # 設定一覧が左下の一部(文字の幅)で済むなら、図は範囲の下端まで使う(設定一覧の横に図がはみ出してよい)。
+        # 図・ラベルが設定一覧に重ならない最大の縮尺を探し、2% 以上大きくなるときだけ採用(平面図ありは対象外)
+        ws = (max(text_width(t, ssize) for t in sl) + 8) if sl else 0.0
+        if sl and not ctx.do_top and not ctx.fixed and ws <= W * 0.45:
+            sbox = (L, T + H - hs, ws, hs)
+            full = Region(L, T, W, H)
+            def factory2():
+                p = TagPlacer(L, L + W, T, T + H)
+                p.block(sbox[0], sbox[1], sbox[2], sbox[3])
+                return p
+            best = None
+            for align in ("center", "right"):
+                s_try = 1.0
+                while s_try > s * 1.02:
+                    cand = _fit_front(ctx, full, s_try, align, factory2, 0.25)
+                    boxes = [b for b in (_item_box(it) for it in cand[3]) if b]
+                    boxes += [(t.x, t.y, t.x + t.w, t.y + t.h) for t in cand[4].tags if t.text]
+                    sb = (sbox[0], sbox[1], sbox[0] + sbox[2], sbox[1] + sbox[3])
+                    if not any(_boxes_hit(b, sb, 3.0) > 0 for b in boxes):
+                        if cand[0] > s * 1.02 and (best is None or cand[0] > best[0]):
+                            best = cand
+                        break
+                    s_try = min(s_try, cand[0]) * 0.95
+            if best is not None:
+                s, ox, oy, items, placer, _ = best
+                settings_box = (L, T + H - hs, ws, hs)
     else:
         s = ctx.fixed or _floor(min(1.0, W / max(ctx.tw, 1e-6), (H - hs - ctx.top_label_h) / max(ctx.th, 1e-6)))
         items, placer, ox, oy = [], factory(), 0.0, region.y
@@ -564,8 +598,78 @@ def _stack(ctx: _Ctx) -> Scene:
         sc.top_origin = (tox, toy)
         _top(sc, ctx.layout, ctx.tops, s, tox, toy, placer, P)
     if sl:
-        sc.items.append(Text(P + "settings", "\n".join(sl), L, T + H - hs, W, hs, ssize, _note(), wrap=True,
-                             kind="settings"))
+        sc.items.append(Text(P + "settings", "\n".join(sl), settings_box[0], settings_box[1], settings_box[2],
+                             settings_box[3], ssize, _note(), wrap=True, kind="settings"))
+    return sc
+
+
+def _fit_avoiding(ctx: _Ctx, region: Region, blocks, s_hi: float, s_lo: float, aligns=("right", "center")):
+    """region に正面図を置き、図・ラベルが blocks(x0, y0, x1, y1)に重ならない最大の縮尺を探す。
+    s_lo より 2% 以上大きくならなければ None。"""
+    def factory():
+        p = TagPlacer(region.x, region.x1, region.y, region.y1)
+        for b in blocks:
+            p.block(b[0], b[1], b[2] - b[0], b[3] - b[1])
+        return p
+
+    best = None
+    for align in aligns:
+        s_try = s_hi
+        while s_try > s_lo * 1.02:
+            cand = _fit_front(ctx, region, s_try, align, factory, 0.0)
+            boxes = [b for b in (_item_box(it) for it in cand[3]) if b]
+            boxes += [(t.x, t.y, t.x + t.w, t.y + t.h) for t in cand[4].tags if t.text]
+            if not any(_boxes_hit(b, o, 3.0) > 0 for b in boxes for o in blocks):
+                if cand[0] > s_lo * 1.02 and (best is None or cand[0] > best[0]):
+                    best = cand
+                break
+            s_try = min(s_try, cand[0]) * 0.95
+    return best
+
+
+def _portrait(ctx: _Ctx) -> Scene:
+    """縦向きのスライド。次の 2 通りを作って縮尺の大きい方を使う(どちらも上下の並び = "stack")。
+    (a) 視野情報などの文字の下の全幅に、正面図 → 平面図 → 設定一覧(_stack。設定一覧は左下の文字幅だけ)。
+    (b) 題名の下〜注釈の上の全体に正面図を置き、視野情報・「側面図」などの文字と左下の設定一覧には重ねない
+        (縦長の図は視野情報の右横から下へ伸ばせる)。平面図ありは (a) のみ。"""
+    L, T, W, H = ctx.area
+    B = T + H
+    full_area, full_obst = ctx.area, ctx.obstacles
+    ty = _free_top(full_obst, L, L + W, T, B)
+    try:
+        ctx.area = (L, ty, W, B - ty)
+        ctx.obstacles = []
+        a = _stack(ctx)
+    finally:
+        ctx.area, ctx.obstacles = full_area, full_obst
+    a.area = full_area
+    if ctx.fixed or ctx.do_top or not ctx.do_front or ty <= T + 1:
+        return a
+    sl, ssize, hs = ctx.settings, SETTINGS_SIZE, 0.0
+    if sl:
+        sl, ssize, hs = fit_settings(sl, W, H * 0.35)
+    ws = (max(text_width(t, ssize) for t in sl) + 8) if sl else 0.0
+    blocks = [tuple(o) for o in full_obst]
+    region = Region(L, T, W, H)
+    if sl and ws <= W * 0.45:
+        sbox = (L, B - hs, L + ws, B)
+        blocks.append(sbox)
+    elif sl:
+        sbox = (L, B - hs, L + W, B)
+        region = Region(L, T, W, H - hs)
+    else:
+        sbox = None
+    c = _fit_avoiding(ctx, region, blocks, 1.0, a.scale)
+    if c is None or c[0] <= a.scale * 1.03:
+        return a
+    s, ox, oy, items, placer, _ = c
+    sc = ctx.new_scene(s, "stack")
+    sc.area = full_area
+    sc.items.extend(items)
+    sc.front_origin = (ox, oy)
+    if sbox:
+        sc.items.append(Text(ctx.P + "settings", "\n".join(sl), sbox[0], sbox[1], sbox[2] - sbox[0], sbox[3] - sbox[1],
+                             ssize, _note(), wrap=True, kind="settings"))
     return sc
 
 
@@ -593,7 +697,10 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
             T_right = max(T_right, oy1 + 4.0)
     gap = COLUMN_GAP
     info_right = _left_info_right_edge(ctx.obstacles, L, W, T, B)
-    x0 = min(max(info_right + gap, L + W * 0.36), L + W - 220.0)
+    x0 = max(info_right + gap, L + W * 0.36)
+    if x0 > L + W - 120.0:                 # 右列が細すぎるときは幅 220pt を確保(文字の下から始まる)
+        x0 = min(x0, L + W - 220.0)
+    T_right = max(T_right, _free_top(ctx.obstacles, x0, L + W, T_right, B))
     # 下端は列ごと: 右列に横で重なる注釈などの上(注釈を左の列の幅に縮めれば、右列はフッタ手前まで伸びる)
     B_right = _free_bottom(ctx.obstacles, x0, L + W, T_right, B, ctx.slide_h)
     right = Region(x0, T_right, L + W - x0, B_right - T_right)

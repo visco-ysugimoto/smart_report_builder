@@ -249,10 +249,26 @@ def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[floa
 
 def layout_region(slide, slide_w: float, slide_h: float):
     """(範囲, 避ける文字, 並べ方)。
-    縦向きのスライド: detect_area(題名・本文の下、<注釈> の上)で上下に並べる("stack")。
+    縦向きのスライド: 左右・下端(<注釈> の上)は detect_area。上端は題名の帯の下にし、
+    視野情報などの文字は障害物で渡す("portrait")。障害物が無いときは従来どおり "stack"。
     横向きのスライド: 題名の下から <注釈> の上までの広い範囲を使い、本文などの文字は避けて左右の列に並べる("columns")。"""
     if slide_w <= slide_h:
-        return detect_area(slide, slide_w, slide_h), [], "stack"
+        # 縦向き: 左右・下端(<注釈> の上)は detect_area。上端は題名の帯の下にして、視野情報などの文字は障害物で渡す。
+        # scene 側("portrait")で「文字の下の全幅に上下に並べる」と「文字の横の右列に置く」を比べて大きい方を使う。
+        L, _, W, H0 = detect_area(slide, slide_w, slide_h)
+        _, T0, _, _ = detect_area(slide, slide_w, slide_h)
+        bottom = T0 + H0
+        obst = template_obstacles(slide, slide_w, slide_h)
+        band = slide_h * 0.12
+        top = 40.0
+        for (x0, y0, x1, y1) in obst:
+            if y0 < band and (y1 - y0) <= band:
+                top = max(top, y1)
+        top += 4
+        if bottom - top < 80:
+            return detect_area(slide, slide_w, slide_h), [], "stack"
+        # 題名の帯の文字(「単位」など)も渡す: 図の上端のはみ出し(ケーブルなど)を重ねないため
+        return (L, top, W, bottom - top), [o for o in obst if o[1] < bottom and o[3] > 0], "portrait"
     L, _, W, _ = detect_area(slide, slide_w, slide_h)
     obst = template_obstacles(slide, slide_w, slide_h)
     # 題名の帯 = 上端 12% から始まる「背の低い」文字(題名・単位など)だけ。
