@@ -6,11 +6,12 @@ import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
 class SlideSummary {
-  SlideSummary({required this.id, required this.name, required this.title});
+  SlideSummary({required this.id, required this.name, required this.title, this.sourceNames = ''});
 
   final String id;
   final String name;
   final String title;
+  final String sourceNames;
 }
 
 /// 左側のサムネイルタイムライン。スライド順と選択を扱う。
@@ -68,7 +69,6 @@ class ThumbnailStrip extends StatelessWidget {
                           slide: slide,
                           selected: selected,
                           onTap: () {
-                            state.selectSlide(slide.id);
                             if (slides.length > 1) {
                               AppScope.serviceOf(
                                 context,
@@ -90,6 +90,19 @@ class ThumbnailStrip extends StatelessWidget {
     try {
       final decoded = jsonDecode(json);
       if (decoded is! Map) return const [];
+      final assets = decoded['assets'];
+      final names = <String, String>{
+        if (assets is List)
+          for (final asset in assets.whereType<Map>())
+            if (asset['path'] is String)
+              '${asset['id']}': (asset['path'] as String).replaceAll('\\', '/').split('/').last,
+      };
+      String sourceNames(Object? slide) {
+        if (slide is! Map || slide['bindings'] is! List) return '';
+        return (slide['bindings'] as List).whereType<Map>()
+            .map((binding) => names[binding['assetId']])
+            .whereType<String>().toSet().join(', ');
+      }
       final slides = decoded['slides'];
       if (slides is List && slides.isNotEmpty) {
         return [
@@ -97,6 +110,7 @@ class ThumbnailStrip extends StatelessWidget {
             if (raw is Map)
               SlideSummary(
                 id: '${raw['id']}',
+                sourceNames: sourceNames(raw['slide']),
                 name: '${raw['name']}',
                 title: '${(raw['slide'] as Map?)?['title'] ?? ''}',
               ),
@@ -107,6 +121,7 @@ class ThumbnailStrip extends StatelessWidget {
         return [
           SlideSummary(
             id: '${single['id']}',
+            sourceNames: sourceNames(single),
             name: 'スライド1',
             title: '${single['title'] ?? ''}',
           ),
@@ -187,7 +202,9 @@ class _SlideTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      slide.id,
+                      slide.sourceNames.isEmpty ? slide.id : slide.sourceNames,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         color: scheme.onSurfaceVariant,

@@ -5,6 +5,7 @@ import 'package:smart_report_preview/state/app_scope.dart';
 /// 中央上のプリセットチップ。選んだ瞬間に Python へ pick-layout を送る。
 ///
 /// [forSlide] のときは、表示中のスライドだけ並びを変える。
+/// 候補は Wrap で折り返し、狭い幅でも途中で見切れないようにする。
 class LayoutPresetBar extends StatelessWidget {
   const LayoutPresetBar({super.key, this.forSlide = false});
 
@@ -32,14 +33,15 @@ class LayoutPresetBar extends StatelessWidget {
       ('overall-zoom', l10n.presetZoom, Icons.aspect_ratio_outlined),
     ];
     return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             forSlide ? l10n.thisSlideLayout : l10n.frameLayout,
@@ -47,36 +49,32 @@ class LayoutPresetBar extends StatelessWidget {
               context,
             ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final preset in presets)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      key: Key('preset:${preset.$1}'),
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(preset.$3, size: 14),
-                          const SizedBox(width: 4),
-                          Text(preset.$2),
-                        ],
-                      ),
-                      selected: selectedPreset == preset.$1,
-                      onSelected: state.busy
-                          ? null
-                          : (_) => service.pickLayout(
-                              preset: preset.$1,
-                              slideId: forSlide ? state.selectedSlideId : null,
-                              perSlide: forSlide,
-                            ),
-                    ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final preset in presets)
+                ChoiceChip(
+                  key: Key('preset:${preset.$1}'),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(preset.$3, size: 14),
+                      const SizedBox(width: 4),
+                      Text(preset.$2),
+                    ],
                   ),
-              ],
-            ),
+                  selected: selectedPreset == preset.$1,
+                  onSelected: state.busy
+                      ? null
+                      : (_) => service.pickLayout(
+                          preset: preset.$1,
+                          slideId: forSlide ? state.selectedSlideId : null,
+                          perSlide: forSlide,
+                        ),
+                ),
+            ],
           ),
         ],
       ),

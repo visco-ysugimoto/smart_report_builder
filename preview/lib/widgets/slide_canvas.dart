@@ -479,43 +479,71 @@ class _SlideBoardState extends State<_SlideBoard> {
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
     );
-    return _positioned(
-      _pictureBox(element),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              onTap: () => onSelectFrame(element.elementId),
-              onPanStart: element.groupFrame == null
-                  ? null
-                  : (_) => _beginPicture(element),
-              onPanUpdate: (details) => _movePicture(details.delta),
-              onPanEnd: (_) => _commitPicture(),
-              onPanCancel: _commitPicture,
-              child: MouseRegion(
-                cursor: element.groupFrame == null
-                    ? SystemMouseCursors.basic
-                    : SystemMouseCursors.move,
-                child: box,
-              ),
+    // 画像の上に載せた GestureDetector が枠の DragTarget を遮るため、
+    // 差し替え用の受け口を画像側にも置く。
+    final picture = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => onSelectFrame(element.elementId),
+            onPanStart: element.groupFrame == null
+                ? null
+                : (_) => _beginPicture(element),
+            onPanUpdate: (details) => _movePicture(details.delta),
+            onPanEnd: (_) => _commitPicture(),
+            onPanCancel: _commitPicture,
+            child: MouseRegion(
+              cursor: element.groupFrame == null
+                  ? SystemMouseCursors.basic
+                  : SystemMouseCursors.move,
+              child: box,
             ),
           ),
-          if (selected && element.groupFrame != null)
-            for (final handle in const [
-              (horizontal: -1, vertical: 0),
-              (horizontal: 1, vertical: 0),
-              (horizontal: 0, vertical: -1),
-              (horizontal: 0, vertical: 1),
-              (horizontal: -1, vertical: -1),
-              (horizontal: 1, vertical: -1),
-              (horizontal: 1, vertical: 1),
-              (horizontal: -1, vertical: 1),
-            ])
-              _pictureHandle(element, handle.horizontal, handle.vertical),
-        ],
-      ),
+        ),
+        if (selected && element.groupFrame != null)
+          for (final handle in const [
+            (horizontal: -1, vertical: 0),
+            (horizontal: 1, vertical: 0),
+            (horizontal: 0, vertical: -1),
+            (horizontal: 0, vertical: 1),
+            (horizontal: -1, vertical: -1),
+            (horizontal: 1, vertical: -1),
+            (horizontal: 1, vertical: 1),
+            (horizontal: -1, vertical: 1),
+          ])
+            _pictureHandle(element, handle.horizontal, handle.vertical),
+      ],
     );
+    final canReplace =
+        element.fitMode == 'contain' && onDropLibraryImage != null;
+    final child = canReplace
+        ? DragTarget<LibraryImage>(
+            onWillAcceptWithDetails: (_) => true,
+            onAcceptWithDetails: (details) async {
+              await onDropLibraryImage!(element.elementId, details.data);
+            },
+            builder: (context, candidate, rejected) {
+              final isHovering = candidate.isNotEmpty;
+              if (!isHovering) return picture;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  picture,
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer.withValues(alpha: 0.3),
+                        border: Border.all(color: scheme.primary, width: 2),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          )
+        : picture;
+    return _positioned(_pictureBox(element), child: child);
   }
 
   SlideRect _pictureBox(PlacedElement element) {

@@ -20,6 +20,9 @@ class _SlideInspectorState extends State<SlideInspector> {
   final TextEditingController _finding = TextEditingController();
   Timer? _debounce;
   String? _appliedSlideId;
+  String? _appliedProject;
+  String? _modelTitle;
+  String? _modelFinding;
 
   @override
   void didChangeDependencies() {
@@ -38,11 +41,26 @@ class _SlideInspectorState extends State<SlideInspector> {
   void _syncFromState() {
     final state = AppScope.stateOf(context);
     final slideId = state.selectedSlideId ?? _firstSlideId(state.projectJson);
-    if (slideId == _appliedSlideId) return;
+    final switched =
+        slideId != _appliedSlideId || state.projectPath != _appliedProject;
     _appliedSlideId = slideId;
+    _appliedProject = state.projectPath;
     final info = _findSlide(state.projectJson, slideId);
-    _title.text = info?.title ?? '';
-    _finding.text = info?.caption ?? '';
+    final title = info?.title ?? '';
+    final finding = info?.caption ?? '';
+    final titleComposing = _isComposing(_title);
+    final findingComposing = _isComposing(_finding);
+    if (!titleComposing &&
+        (switched || (_title.text == _modelTitle && title != _modelTitle))) {
+      _title.text = title;
+    }
+    if (!findingComposing &&
+        (switched ||
+            (_finding.text == _modelFinding && finding != _modelFinding))) {
+      _finding.text = finding;
+    }
+    _modelTitle = title;
+    _modelFinding = finding;
   }
 
   @override
@@ -140,19 +158,47 @@ class _SlideInspectorState extends State<SlideInspector> {
     );
   }
 
-  void _schedule(String slideId) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(seconds: 1), () => _commit(slideId));
+  static bool _isComposing(TextEditingController controller) {
+    final range = controller.value.composing;
+    return range.isValid && !range.isCollapsed;
   }
 
-  Future<void> _commit(String slideId) async {
-    if (!mounted) return;
+  void _schedule(String slideId) {
+    _debounce?.cancel();
+    final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
-    await service.editSlide(
-      slideId: slideId,
-      title: _title.text,
-      caption: _finding.text,
-    );
+    final project = state.projectPath;
+    final title = _title.text;
+    final caption = _finding.text;
+    late final Future<void> Function() commit;
+    commit = () async {
+      if (!identical(state.pendingSlideEdit, commit) ||
+          state.projectPath != project)
+        return;
+      _debounce?.cancel();
+      state.pendingSlideEdit = null;
+      try {
+        await service.editSlide(
+          slideId: slideId,
+          title: title,
+          caption: caption,
+          propagateError: true,
+        );
+      } catch (_) {
+        if (state.projectPath == project) state.pendingSlideEdit ??= commit;
+        rethrow;
+      }
+    };
+    state.pendingSlideEdit = commit;
+    _debounce = Timer(const Duration(seconds: 1), () async {
+      try {
+        if (identical(state.pendingSlideEdit, commit)) {
+          await state.flushSlideEdit();
+        }
+      } catch (_) {
+        // editSlide posts the error to AppState. The draft remains available.
+      }
+    });
   }
 
   PlacedElement? _selectedNote(AppState state) {

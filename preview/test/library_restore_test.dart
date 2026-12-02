@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -10,6 +13,26 @@ import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/state/report_service.dart';
 
 void main() {
+  test('reimporting an archive entry reuses its managed file', () async {
+    final root = await Directory.systemTemp.createTemp('zip-import-');
+    addTearDown(() => root.delete(recursive: true));
+    final file = File('${root.path}/task.zip');
+    final assets = Directory('${root.path}/managed');
+    const entry = 'task/image.bmp';
+    Future<String> importEntry(List<int> bytes) async {
+      final archive = Archive()..addFile(ArchiveFile(entry, bytes.length, bytes));
+      await file.writeAsBytes(ZipEncoder().encode(archive));
+      return materializeZipImage(assets, readZipCatalog(file.path), entry);
+    }
+    final original = await importEntry([1, 2, 3]);
+    expect(await importEntry([1, 2, 3]), original);
+    final revision = await importEntry([1, 2, 4]);
+    expect(revision, isNot(original));
+    await file.delete();
+    expect(await File(original).readAsBytes(), [1, 2, 3]);
+    expect(await File(revision).readAsBytes(), [1, 2, 4]);
+  });
+
   test('registered assets become the image list', () {
     final source = librarySourceFromProject(
       projectJson: '''

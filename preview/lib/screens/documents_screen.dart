@@ -26,34 +26,37 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   String? _notice;
   bool _noticeIsError = false;
   CoverFormValues? _coverValues;
-  String? _formError;
+  Future<Map<String, String>>? _initialCover;
+  String? _originalCover;
+  String? _formCase;
+  var _formKey = GlobalKey<CoverFormPanelState>();
 
   Future<void> _writeAndContinue() async {
     final state = AppScope.stateOf(context);
     final evaluation = state.evaluationCase;
     final values = _coverValues;
     if (evaluation == null || values == null || _writing) return;
-    if (values.account.isEmpty ||
-        values.contact.isEmpty ||
-        values.project.isEmpty) {
-      setState(() => _formError = AppLocalizations.of(context).coverRequired);
-      return;
-    }
-    setState(() => _formError = null);
+    if (_formKey.currentState?.validate() != true) return;
     final l10n = AppLocalizations.of(context);
-    final reportName = await _rename(evaluation, state.paper);
-    if (reportName == null || !mounted) return;
     setState(() {
       _writing = true;
       _notice = l10n.coverWriting;
       _noticeIsError = false;
     });
     try {
-      await _writeCover(evaluation, reportName, values);
+      final prepared = await _prepareCoverWrite(evaluation, state.paper);
+      if (prepared == null || !mounted) return;
+      final reportName = await _rename(evaluation, state.paper);
+      if (reportName == null || !mounted) return;
+      await _writeCover(
+        evaluation,
+        reportName,
+        values,
+        python: prepared.python,
+        xlsm: prepared.xlsm,
+      );
       if (!mounted) return;
-      setState(() => _notice = l10n.equipmentWriting);
-      await _writeEquipment(evaluation, reportName);
-      if (!mounted) return;
+      _originalCover = jsonEncode(values.toJson());
       state.setEvaluationCase(
         EvaluationCase(
           request: evaluation.request,
@@ -81,6 +84,33 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     } finally {
       if (mounted) setState(() => _writing = false);
     }
+  }
+
+  Future<({String python, String xlsm})?> _prepareCoverWrite(
+    EvaluationCase evaluation,
+    String paper,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    if (paper != 'portrait' && paper != 'landscape') {
+      setState(() {
+        _notice = l10n.evalChooseOrientation;
+        _noticeIsError = true;
+      });
+      return null;
+    }
+    final reportName =
+        evaluation.reportName ??
+        evaluation.request.reportNameFor(DateTime.now());
+    final xlsm = await findEquipmentXlsm(
+      reportDirectory: evaluation.reportDirectory,
+      reportName: reportName,
+    );
+    if (xlsm == null) throw FormatException(l10n.equipmentXlsmMissing);
+    final python = pythonExecutableNearLayout(
+      '${evaluation.reportDirectory}${Platform.pathSeparator}layout.json',
+    );
+    if (python == null) throw FormatException(l10n.missingVenv);
+    return (python: python, xlsm: xlsm);
   }
 
   Future<String?> _rename(EvaluationCase evaluation, String paper) async {
@@ -112,16 +142,27 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
+  Future<Map<String, String>> _readCover(
+    EvaluationCase evaluation, String reportName, AppLocalizations l10n,
+  ) async {
+    final directory = evaluation.reportDirectory;
+    final pptx = File('$directory${Platform.pathSeparator}$reportName.pptx');
+    if (!await pptx.exists()) return {};
+    final python = pythonExecutableNearLayout('$directory${Platform.pathSeparator}layout.json');
+    if (python == null) throw FormatException(l10n.missingVenv);
+    final result = await reportSession.run(python, ['fill-cover', pptx.path, '--read']);
+    if (result.exitCode != 0) throw FormatException(result.stderr.toString());
+    return Map<String, String>.from(jsonDecode(result.stdout.toString()) as Map);
+  }
+
   Future<void> _writeCover(
     EvaluationCase evaluation,
     String reportName,
-    CoverFormValues values,
-  ) async {
+    CoverFormValues values, {
+    required String python,
+    required String xlsm,
+  }) async {
     final l10n = AppLocalizations.of(context);
-    final python = pythonExecutableNearLayout(
-      '${evaluation.reportDirectory}${Platform.pathSeparator}layout.json',
-    );
-    if (python == null) throw FormatException(l10n.missingVenv);
     final fieldsFile = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}cover-${DateTime.now().microsecondsSinceEpoch}.json',
     );
@@ -134,6 +175,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         pptx,
         '--fields',
         fieldsFile.path,
+        if (_originalCover == jsonEncode(values.toJson())) '--keep-cover',
+        '--xlsm',
+        xlsm,
       ]);
       if (result.exitCode != 0) {
         final detail = '${result.stderr}'.trim();
@@ -141,34 +185,6 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       }
     } finally {
       if (await fieldsFile.exists()) await fieldsFile.delete();
-    }
-  }
-
-  Future<void> _writeEquipment(
-    EvaluationCase evaluation,
-    String reportName,
-  ) async {
-    final l10n = AppLocalizations.of(context);
-    final xlsm = await findEquipmentXlsm(
-      reportDirectory: evaluation.reportDirectory,
-      reportName: reportName,
-    );
-    if (xlsm == null) throw FormatException(l10n.equipmentXlsmMissing);
-    final python = pythonExecutableNearLayout(
-      '${evaluation.reportDirectory}${Platform.pathSeparator}layout.json',
-    );
-    if (python == null) throw FormatException(l10n.missingVenv);
-    final pptx =
-        '${evaluation.reportDirectory}${Platform.pathSeparator}$reportName.pptx';
-    final result = await reportSession.run(python, [
-      'fill-equipment',
-      pptx,
-      '--xlsm',
-      xlsm,
-    ]);
-    if (result.exitCode != 0) {
-      final detail = '${result.stderr}'.trim();
-      throw FormatException(detail.isEmpty ? l10n.equipmentWriteFailed : detail);
     }
   }
 
@@ -248,6 +264,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final caseKey = evaluation == null
         ? null
         : '${evaluation.reportDirectory}|$reportName';
+    if (_formCase != caseKey) {
+      _formCase = caseKey;
+      _formKey = GlobalKey<CoverFormPanelState>();
+      _coverValues = null;
+      _originalCover = null;
+      _initialCover = evaluation == null || reportName == null ? null : _readCover(evaluation, reportName, l10n);
+    }
     return WorkflowPage(
       step: WorkflowStep.documents,
       child: Column(
@@ -265,20 +288,27 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: CoverFormPanel(
-                key: ValueKey(caseKey),
-                request: evaluation.request,
-                reportName: reportName,
-                onChanged: (values) => _coverValues = values,
+              key: ValueKey(caseKey),
+              child: FutureBuilder<Map<String, String>>(
+                future: _initialCover,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
+                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  return CoverFormPanel(
+                    key: _formKey,
+                    request: evaluation.request,
+                    reportName: reportName,
+                    initial: snapshot.requireData,
+                    onChanged: (values) {
+                      if (snapshot.requireData.isNotEmpty) {
+                        _originalCover ??= jsonEncode(values.toJson());
+                      }
+                      _coverValues = values;
+                    },
+                  );
+                },
               ),
             ),
-            if (_formError != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _formError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,

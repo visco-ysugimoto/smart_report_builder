@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -32,7 +33,6 @@ class _SourceTrayState extends State<SourceTray> {
   final TextEditingController _search = TextEditingController();
   final TextEditingController _vtvGroup = TextEditingController(text: '1');
   final TextEditingController _vtvTask = TextEditingController(text: '1');
-  int _serial = 0;
   int _ordinal = 1;
   bool _loading = false;
 
@@ -48,6 +48,14 @@ class _SourceTrayState extends State<SourceTray> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final scheme = Theme.of(context).colorScheme;
+    final filter = _search.text.trim().toLowerCase();
+    final visibleIds = filter.isEmpty
+        ? null
+        : libraryImageIdsMatchingNameFilter(state.librarySources, filter);
+    final image = state.selectedLibraryImage;
+    final frame = state.selectedFrameId;
+    final canAssign = state.result?.elements.any((element) =>
+        element.elementId == frame && element.kind == 'image_frame' && element.fitMode == 'contain') ?? false;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -94,21 +102,36 @@ class _SourceTrayState extends State<SourceTray> {
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search, size: 18),
                     hintText: _l.filterByName,
+                    suffixIcon: filter.isEmpty ? null : IconButton(
+                      icon: const Icon(Icons.clear),
+                      tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                      onPressed: () => setState(_search.clear),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 if (state.totalLibraryImages > 0)
                   _InclusionBar(
                     scope: widget.scope,
+                    filteredCount: visibleIds?.length,
+                    total: state.totalLibraryImages,
                     maxOrdinal: _maxOrdinal(state),
                     ordinal: _ordinal,
                     onOrdinal: (value) => setState(() => _ordinal = value),
                     onAll: () => state.setLibraryImageIdsIncluded(
-                      _allIds(state),
+                      visibleIds ??
+                          libraryImageIdsMatchingNameFilter(
+                            state.librarySources,
+                            filter,
+                          ),
                       included: true,
                     ),
                     onNone: () => state.setLibraryImageIdsIncluded(
-                      _allIds(state),
+                      visibleIds ??
+                          libraryImageIdsMatchingNameFilter(
+                            state.librarySources,
+                            filter,
+                          ),
                       included: false,
                     ),
                     onOnlyOrdinal: () {
@@ -128,6 +151,18 @@ class _SourceTrayState extends State<SourceTray> {
                     },
                   ),
                 Expanded(child: _buildList(state)),
+                if (image != null)
+                  OutlinedButton.icon(
+                    key: Key('${widget.scope}-assign-selected'),
+                    icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                    label: Text(Localizations.localeOf(context).languageCode == 'ja'
+                        ? '選択した枠に配置' : 'Place in selected frame'),
+                    onPressed: state.busy || _loading || !canAssign || frame == null
+                        ? null
+                        : () => AppScope.serviceOf(context).assignLibraryImage(
+                              frameId: frame, image: image, slideId: state.selectedSlideId,
+                            ),
+                  ),
                 if (state.librarySources.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   TextButton.icon(
@@ -250,10 +285,10 @@ class _SourceTrayState extends State<SourceTray> {
                   child: _GroupHeader(
                     scope: widget.scope,
                     sourceId: source.id,
-                    group: group,
+                    group: visible,
                     onIncluded: (included) =>
                         state.setLibraryImageIdsIncluded({
-                          for (final image in group.images) image.id,
+                          for (final image in visible.images) image.id,
                         }, included: included),
                     onAddFiles: sourceGroupsByComment(source)
                         ? () => _addFilesToGroup(source, group)
@@ -806,8 +841,10 @@ class _SourceTrayState extends State<SourceTray> {
   }
 
   Future<Directory> _clipDirectory() async {
+    final workspace = AppScope.stateOf(context).projectDirectory;
+    if (workspace == null) throw FormatException(_l.errProjectNotReady);
     final directory = Directory(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}smart-report-clipboard',
+      '$workspace${Platform.pathSeparator}clipboard-images',
     );
     await directory.create(recursive: true);
     return directory;
@@ -830,14 +867,6 @@ class _SourceTrayState extends State<SourceTray> {
     return _ordinal < 1 ? 1 : _ordinal;
   }
 
-  Set<String> _allIds(AppState state) {
-    return {
-      for (final source in state.librarySources)
-        for (final group in source.groups)
-          for (final image in group.images) image.id,
-    };
-  }
-
   /// 各コメント（グループ）の、表示順で n 番目の画像。
   Set<String> _idsAtOrdinal(AppState state, int ordinal) {
     return {
@@ -849,8 +878,7 @@ class _SourceTrayState extends State<SourceTray> {
   }
 
   String _nextSourceId() {
-    _serial += 1;
-    return 'src-$_serial';
+    return AppScope.stateOf(context).nextSourceId();
   }
 
   Future<void> _withLoading(Future<void> Function() body) async {
@@ -964,6 +992,8 @@ class _IconAction extends StatelessWidget {
 class _InclusionBar extends StatelessWidget {
   const _InclusionBar({
     required this.scope,
+    required this.filteredCount,
+    required this.total,
     required this.maxOrdinal,
     required this.ordinal,
     required this.onOrdinal,
@@ -974,6 +1004,8 @@ class _InclusionBar extends StatelessWidget {
   });
 
   final String scope;
+  final int? filteredCount;
+  final int total;
   final int maxOrdinal;
   final int ordinal;
   final ValueChanged<int> onOrdinal;
@@ -988,6 +1020,7 @@ class _InclusionBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (filteredCount != null) Text('$filteredCount / $total'),
         Row(
           children: [
             _CompactButton(
@@ -1002,7 +1035,7 @@ class _InclusionBar extends StatelessWidget {
             ),
           ],
         ),
-        if (maxOrdinal >= 2) ...[
+        if (filteredCount == null && maxOrdinal >= 2) ...[
           const SizedBox(height: 4),
           Text(_l.sameIndex, style: Theme.of(context).textTheme.labelSmall),
           const SizedBox(height: 2),
@@ -1494,17 +1527,39 @@ class _Thumbnail extends StatelessWidget {
 }
 
 /// ZIP エントリのプレビュー読み込みを再利用し、再ビルドごとの再読込を防ぐ。
-final Map<String, Future<Uint8List>> _zipPreviewFutures = {};
+final _zipPreviewFutures = <(ZipCatalog, String, int), Future<Uint8List>>{};
+Future<void> _zipPreviewQueue = Future.value();
 
-Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry) {
-  final key = '${catalog.filePath}::$entry';
+Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry, int size) {
+  final key = (catalog, entry, size);
   final existing = _zipPreviewFutures[key];
   if (existing != null) return existing;
   if (_zipPreviewFutures.length >= 48) {
     _zipPreviewFutures.remove(_zipPreviewFutures.keys.first);
   }
-  final future = Future(() => readZipEntryBytes(catalog, entry));
+  final future = _zipPreviewQueue.then((_) async {
+    if (!_zipPreviewFutures.containsKey(key)) throw StateError('Preview evicted');
+    final bytes = await extractZipImage(catalog, entry);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(buffer, getTargetSize: (width, height) {
+      if (width <= size && height <= size) return const ui.TargetImageSize();
+      return width >= height ? ui.TargetImageSize(width: size) : ui.TargetImageSize(height: size);
+    });
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) throw const FormatException('Invalid image');
+        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  });
   _zipPreviewFutures[key] = future;
+  _zipPreviewQueue = future.then<void>((_) {}, onError: (Object _, StackTrace stack) {});
   return future;
 }
 
@@ -1534,7 +1589,7 @@ class _Preview extends StatelessWidget {
     final catalog = source.zipCatalog;
     if (entry != null && catalog != null) {
       return FutureBuilder<Uint8List>(
-        future: _zipPreviewBytes(catalog, entry),
+        future: _zipPreviewBytes(catalog, entry, cachePx),
         builder: (context, snapshot) {
           if (snapshot.hasError || !snapshot.hasData) return const _Fallback();
           return Image.memory(

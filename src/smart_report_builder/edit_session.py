@@ -1,28 +1,44 @@
-"""編集をメモリに溜め、保存のときだけ JSON と PPTX を書く。
+"""プレビュー用の編集セッション（メモリ上で編集し、明示的 save までディスクへ書かない）。
 
-プレビューの各操作は、このプロセスが持っている Project を更新して配置結果を返す。
-project.json、layout.json、report.pptx は save まで書き換えない。
+**CLI とセッションの境界**
+
+- コマンドラインから ``python -m smart_report_builder.roi_edit ...`` を直接叩くと、
+  ``load_project`` / ``_save_outputs`` は本来の実装のまま動き、``project.json`` や
+  ``layout.pptx`` などはコマンド成功のたびに更新される。
+- Flutter プレビューは ``edit-session`` サブプロセスを立て、JSON 行プロトコルで
+  ``open`` / ``run`` / ``save`` を送る。``run`` 中だけ ``_install()`` が
+  ``roi_edit.load_project`` と ``roi_edit._save_outputs`` をフックし、既に開いている
+  プロジェクトパスならディスクを読まず・書かず、メモリ上の ``Project`` を返す /
+  ``note_save`` で更新する。
+- 実ファイルへの反映（project / layout / pptx / undo 履歴）は ``save`` だけ。
+  ``run`` の応答に含まれる ``project`` / ``layout`` は UI 用のスナップショットである。
+
+**履歴（undo/redo）**
+
+編集前スナップショットは ``project_to_dict`` → JSON バイト列（``_token``）で保持する。
+deepcopy は使わない。失敗時・undo/redo はそのバイト列の JSON 往復で復元する。
 """
 
 from __future__ import annotations
 
-import copy
 import io
 import json
+import os
+import shutil
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import smart_report_builder.roi_edit as roi_edit
 from smart_report_builder.layout import layout_slide
-from smart_report_builder.models import layout_result_to_dict, project_from_dict, project_to_dict
+from smart_report_builder.models import layout_result_to_dict, project_to_dict
 from smart_report_builder.project_store import (
-    _from_stored_path,
+    project_from_stored_dict,
     _to_stored_path,
     load_project,
     save_layout_result,
-    save_project,
 )
 from smart_report_builder.pptx_writer import write_pptx_slides
 
@@ -98,7 +114,6 @@ class EditSession:
             return self._history(argv[0])
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
-        before = copy.deepcopy(self.project)
         before_bytes = self._token()
         previous_result = self.result
         self._saved_this_run = False
@@ -106,16 +121,43 @@ class EditSession:
         stdout, stderr = io.StringIO(), io.StringIO()
         try:
             with redirect_stdout(stdout), redirect_stderr(stderr):
-                code = roi_edit.main(list(argv))
+                if argv[0] == "edit-slide":
+                    from smart_report_builder.cli import update_slide
+
+                    args = update_slide.parse_args(argv[1:])
+                    if not self.accepts(args.project):
+                        raise ValueError("Project path differs from the open session")
+                    slide_id = update_slide.apply_edit(self.project, args)
+                    self.note_save(self.project, record_undo=True)
+                    print(f"updated {slide_id}")
+                    code = 0
+                elif argv[0] == "expand-slides":
+                    from smart_report_builder.cli import expand
+
+                    args = expand.parse_args(argv[1:])
+                    if not self.accepts(args.project):
+                        raise ValueError("Project path differs from the open session")
+                    if args.preview:
+                        print(json.dumps(expand.preview_expand(self.project, args)))
+                        self._saved_this_run = False
+                        self._record_undo = False
+                    else:
+                        applied = expand.apply_expand(self.project, args)
+                        self.note_save(self.project, record_undo=True)
+                        slides = len(self.project.report_slides) or 1
+                        print(f"expanded slides {slides} applied {applied}")
+                    code = 0
+                else:
+                    code = roi_edit.main(list(argv))
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1
         except Exception as exc:
-            self.project = before
+            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
             self.result = previous_result
             self._saved_this_run = False
             return self._error(str(exc))
         if code != 0:
-            self.project = before
+            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
             self.result = previous_result
             self._saved_this_run = False
         elif self._saved_this_run and self._record_undo:
@@ -124,39 +166,66 @@ class EditSession:
             self.redo.clear()
         return self.reply(code, stdout.getvalue(), stderr.getvalue())
 
-    def save(self) -> dict[str, Any]:
+    def save(self, export_path: str | None = None, base_path: str | None = None) -> dict[str, Any]:
         self._bind()
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
         try:
-            result = layout_slide(self.project)
-            self.result = result
-            save_project(self.project, self.project_path)
-            if self.layout_path is not None:
-                save_layout_result(result, self.layout_path)
-            if self.pptx_path is not None:
-                prior = self.pptx_path if self.pptx_path.is_file() else None
-                write_pptx_slides(
-                    roi_edit.layouts_for_pptx(self.project, result),
-                    self.pptx_path,
-                    prior_path=prior,
-                )
-            self._persist_history()
-            self.saved_token = self._token()
+            result = self.result if self.result is not None else layout_slide(self.project)
+            layouts = roi_edit.layouts_for_pptx(self.project, result)
+            export = Path(export_path).resolve() if export_path else None
+            if export and export.suffix.lower() != ".pptx":
+                raise ValueError("Export requires a .pptx destination")
+            token = self._token()
+            with ExitStack() as cleanup:
+                files: dict[Path, Path] = {}
+
+                def stage(destination: Path) -> Path:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    folder = cleanup.enter_context(TemporaryDirectory(dir=destination.parent, prefix=".srb-save-"))
+                    staged = Path(folder) / destination.name
+                    files[destination] = staged
+                    return staged
+
+                if self.pptx_path is not None and self.pptx_path != export:
+                    prior = self.pptx_path if self.pptx_path.is_file() else None
+                    write_pptx_slides(layouts, stage(self.pptx_path), prior_path=prior)
+                if export is not None:
+                    from smart_report_builder.cli.export_pptx import write_export
+
+                    base = Path(base_path).resolve() if base_path else None
+                    write_export(layouts, stage(export), base, prior_path=export)
+                if self.layout_path is not None:
+                    save_layout_result(result, stage(self.layout_path))
+                history = {"undo": [roi_edit._encode(v) for v in self.undo],
+                           "redo": [roi_edit._encode(v) for v in self.redo]}
+                stage(roi_edit._history_path(self.project_path)).write_text(json.dumps(history), encoding="utf-8")
+                for versions, target in ((self.undo, roi_edit.undo_snapshot_path(self.project_path)),
+                                         (self.redo, roi_edit.redo_snapshot_path(self.project_path))):
+                    if versions or target.exists():
+                        snapshot = stage(target)
+                        if versions:
+                            snapshot.write_bytes(versions[-1])
+                stage(self.project_path).write_bytes(token)
+                _commit_files(files)
+            self.saved_token = token
         except Exception as exc:
             return self._error(str(exc))
         return self.reply(0, "saved\n", "")
 
     def reply(self, code: int, stdout: str, stderr: str) -> dict[str, Any]:
+        payload = self._project_payload()
+        token = None if payload is None else _encode_payload(payload)
+        dirty = self.active and token is not None and token != self.saved_token
         return {
             "ok": code == 0,
             "code": code,
             "stdout": stdout,
             "stderr": stderr,
-            "dirty": self.dirty(),
+            "dirty": dirty,
             "canUndo": bool(self.undo),
             "canRedo": bool(self.redo),
-            "project": self._project_payload(),
+            "project": payload,
             "layout": self._layout_payload(),
         }
 
@@ -195,16 +264,6 @@ class EditSession:
         self.result = layout_slide(self.project)
         return self.reply(0, label, "")
 
-    def _persist_history(self) -> None:
-        if self.project_path is None:
-            return
-        history = {
-            "undo": [roi_edit._encode(item) for item in self.undo],
-            "redo": [roi_edit._encode(item) for item in self.redo],
-        }
-        roi_edit._store_history(self.project_path, history)
-        roi_edit._mirror_history(self.project_path, history)
-
     def _token(self) -> bytes:
         if self.project is None or self.project_path is None:
             return b""
@@ -213,14 +272,7 @@ class EditSession:
     def _project_payload(self) -> dict[str, Any] | None:
         if self.project is None or self.project_path is None:
             return None
-        payload = project_to_dict(self.project)
-        directory = self.project_path.parent
-        assets = payload.get("assets")
-        if isinstance(assets, list):
-            for stored, asset in zip(assets, self.project.assets, strict=True):
-                if isinstance(stored, dict) and stored.get("path") is not None:
-                    stored["path"] = _to_stored_path(asset.path, directory)
-        return payload
+        return _stored_payload(self.project, self.project_path.parent)
 
     def _layout_payload(self) -> dict[str, Any] | None:
         if self.result is None:
@@ -254,6 +306,7 @@ def serve() -> int:
         text = line.strip()
         if not text:
             continue
+        request: Any = None
         try:
             request = json.loads(text)
             if not isinstance(request, dict):
@@ -262,6 +315,10 @@ def serve() -> int:
                 reply = _dispatch(session, request)
         except Exception as exc:
             reply = session._error(str(exc))
+        if isinstance(request, dict):
+            request_id = request.get("id")
+            if request_id is not None:
+                reply["id"] = request_id
         sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
         sys.stdout.flush()
     return 0
@@ -280,11 +337,17 @@ def _dispatch(session: EditSession, request: dict[str, Any]) -> dict[str, Any]:
         args = request.get("args") or []
         return session.run([str(item) for item in args])
     if operation == "save":
-        return session.save()
+        return session.save(request.get("export"), request.get("base"))
     return session._error("不明な操作です")
 
 
 def _install() -> None:
+    """セッション用に roi_edit の I/O を差し替える（プロセス全体で一度だけ）。
+
+    フックは ``EditSession._bind()`` 経由で有効化される。CLI 単体実行では
+    ``serve()`` / ``EditSession`` を使わない限り ``_install`` は呼ばれず、
+    モンキーパッチも入らない。
+    """
     global _INSTALLED
     if _INSTALLED:
         return
@@ -313,21 +376,54 @@ def _hooked_save(project, project_path, layout_path, pptx_path, record_undo: boo
     session.note_save(project, record_undo)
 
 
-def _project_bytes(project, directory: Path) -> bytes:
+def _commit_files(files: dict[Path, Path]) -> None:
+    """Publish the project last and restore already-published files on failure."""
+    backups: dict[Path, Path | None] = {}
+    for destination, staged in files.items():
+        backup = None
+        if destination.is_file():
+            backup = staged.parent / "previous"
+            try:
+                os.link(destination, backup)
+            except OSError:
+                shutil.copy2(destination, backup)
+        backups[destination] = backup
+    published = []
+    try:
+        for destination, staged in files.items():
+            if staged.exists():
+                staged.replace(destination)
+            else:
+                destination.unlink(missing_ok=True)
+            published.append(destination)
+    except OSError:
+        for destination in reversed(published):
+            backup = backups[destination]
+            if backup is None:
+                destination.unlink(missing_ok=True)
+            else:
+                backup.replace(destination)
+        raise
+
+
+def _stored_payload(project, directory: Path) -> dict[str, Any]:
     payload = project_to_dict(project)
     assets = payload.get("assets")
     if isinstance(assets, list):
         for stored, asset in zip(assets, project.assets, strict=True):
             if isinstance(stored, dict) and stored.get("path") is not None:
                 stored["path"] = _to_stored_path(asset.path, directory)
+    return payload
+
+
+def _project_bytes(project, directory: Path) -> bytes:
+    return _encode_payload(_stored_payload(project, directory))
+
+
+def _encode_payload(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def _project_from_bytes(payload: bytes, directory: Path):
     data = json.loads(payload.decode("utf-8"))
-    assets = data.get("assets")
-    if isinstance(assets, list):
-        for asset in assets:
-            if isinstance(asset, dict) and asset.get("path") is not None:
-                asset["path"] = _from_stored_path(str(asset["path"]), directory)
-    return project_from_dict(data)
+    return project_from_stored_dict(data, directory)

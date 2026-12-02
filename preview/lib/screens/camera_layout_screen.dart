@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/app_settings.dart';
@@ -56,6 +57,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   OpticalSpec? _spec;
   String? _stageName;
   StagePreview? _preview;
+  Uint8List? _previewImage;
+  Future<void> _previewQueue = Future.value();
+  Future<void> _saveQueue = Future.value();
   List<String> _readerNotes = [];
   List<FilledLayoutSlide> _filled = [];
   String? _error;
@@ -65,9 +69,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Timer? _debounce;
   int _previewToken = 0;
   final Map<String, TextEditingController> _fields = {};
+  String? _resolvedSpecPath;
 
   String get _specPath =>
-      '${widget.reportDirectory}${Platform.pathSeparator}$opticalLayoutFileName';
+      _resolvedSpecPath ?? opticalLayoutSpecPath(widget.reportDirectory);
+
+  Future<String> _ensureSpecPath() async {
+    final path = await resolveOpticalLayoutSpecPath(widget.reportDirectory);
+    _resolvedSpecPath = path;
+    return path;
+  }
 
   @override
   void initState() {
@@ -109,7 +120,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       });
     }
     try {
-      final file = File(_specPath);
+      final specPath = await _ensureSpecPath();
+      final file = File(specPath);
       OpticalSpec spec;
       if (await file.exists() && (await file.readAsString()).trim().isNotEmpty) {
         spec = OpticalSpec.fromJson(
@@ -123,7 +135,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           '--svg-root',
           widget.svgRoot,
           '--out',
-          _specPath,
+          specPath,
         ]);
         if (result.exitCode != 0) {
           if (!mounted) return;
@@ -136,7 +148,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         }
         _readerNotes = commandNotes(result.stderr);
         spec = OpticalSpec.fromJson(
-          decodeCommandJson(await File(_specPath).readAsString()),
+          decodeCommandJson(await File(specPath).readAsString()),
         );
       }
       if (!mounted) return;
@@ -150,7 +162,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       });
       widget.onLoaded?.call();
       if (stage != null) {
-        await File(_specPath).writeAsString(spec.toJsonText());
+        await _persistSpec(spec);
+        if (!mounted) return;
         await _refreshPreview();
       }
     } catch (error) {
@@ -162,6 +175,66 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             : error.toString();
       });
       widget.onLoadFailed?.call();
+    }
+  }
+
+  Future<void> _reloadEquipment() async {
+    final current = _spec;
+    if (current == null || _writing || _invalidFields) return;
+    final l10n = AppLocalizations.of(context);
+    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    _debounce?.cancel();
+    _applyFields();
+    setState(() => _writing = true);
+    Directory? temporary;
+    try {
+      await _persistSpec(current);
+      temporary = await Directory.systemTemp.createTemp('srb-equipment-');
+      final file = File('${temporary.path}${Platform.pathSeparator}spec.json');
+      final result = await _run([
+        'layout-spec', '--xlsm', widget.xlsmPath, '--svg-root', widget.svgRoot, '--out', file.path,
+      ]);
+      if (result.exitCode != 0) throw OpticalLayoutException(result.stderr);
+      final equipment = OpticalSpec.fromJson(decodeCommandJson(await file.readAsString()));
+      if (!mounted) return;
+      final before = current.equipmentLabels;
+      final after = equipment.equipmentLabels;
+      final changes = [
+        for (final item in after.difference(before)) '+ $item',
+        for (final item in before.difference(after)) '− $item',
+      ];
+      final apply = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.layoutReload),
+          content: SingleChildScrollView(child: Text(changes.isEmpty
+              ? (japanese ? '機器構成に変更はありません。' : 'Equipment list is unchanged.')
+              : changes.join('\n'))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.layoutReload)),
+          ],
+        ),
+      );
+      if (apply != true || !mounted) return;
+      final merged = current.withEquipment(equipment);
+      await _persistSpec(merged);
+      if (!mounted) return;
+      setState(() {
+        _spec = merged;
+        if (merged.stageNamed(_stageName ?? '') == null) _stageName = merged.stages.firstOrNull?.name;
+        _readerNotes = commandNotes(result.stderr);
+        _preview = null;
+        _previewImage = null;
+        _filled = [];
+        _syncStageFields();
+      });
+      await _refreshPreview();
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _writing = false);
+      if (temporary != null) await temporary.delete(recursive: true);
     }
   }
 
@@ -248,11 +321,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     }
   }
 
+  bool get _invalidFields => _fields.values.any((field) => invalidOpticalNumber(field.text));
+
   void _scheduleSave() {
-    _applyFields();
     _debounce?.cancel();
+    ++_previewToken;
+    setState(() => _previewing = false);
+    if (_invalidFields) return;
+    _applyFields();
     _debounce = Timer(const Duration(milliseconds: 400), () {
-      unawaited(_saveAndPreview());
+      unawaited(_saveAndPreview(reusePreviewToken: true));
     });
   }
 
@@ -260,30 +338,72 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     spec.applyAppearance(AppSettings.instance.defaults.layoutAppearance());
   }
 
-  Future<void> _saveAndPreview() async {
+  Future<void> _persistSpec(OpticalSpec spec) {
+    final snapshot = spec.toJsonText();
+    final pending = _saveQueue.then((_) async {
+      final path = await _ensureSpecPath();
+      final file = File(path);
+      final temporary = await file.parent.createTemp('.optical-');
+      try {
+        final staged = File('${temporary.path}${Platform.pathSeparator}spec.json');
+        await staged.writeAsString(snapshot, flush: true);
+        await staged.rename(file.path);
+      } finally {
+        if (await temporary.exists()) {
+          await temporary.delete(recursive: true);
+        }
+      }
+    });
+    _saveQueue = pending.catchError((Object _) {});
+    return pending;
+  }
+
+  Future<void> _saveAndPreview({
+    bool propagateError = false,
+    bool reusePreviewToken = false,
+  }) async {
     final spec = _spec;
-    if (spec == null) return;
+    if (spec == null || _invalidFields) return;
     _applyFields();
     _applyAppearance(spec);
     try {
-      await File(_specPath).writeAsString(spec.toJsonText());
-      await _refreshPreview();
+      await _persistSpec(spec);
+      if (!mounted) return;
+      await _refreshPreview(
+        propagateError: propagateError,
+        reuseToken: reusePreviewToken,
+      );
     } catch (error) {
+      if (propagateError) rethrow;
       if (!mounted) return;
       setState(() => _error = error.toString());
     }
   }
 
-  Future<void> _refreshPreview() async {
+  Future<void> _refreshPreview({
+    bool propagateError = false,
+    bool reuseToken = false,
+  }) async {
+    // _scheduleSave が上げた _previewToken を debounce 後に再利用し、
+    // 古いキュー項目は createTemp / layout-preview の前に抜ける。
+    final token = reuseToken ? _previewToken : ++_previewToken;
+    final pending = _previewQueue.then((_) async {
+      if (!mounted || token != _previewToken) return;
+      await _renderPreview(token, propagateError);
+    });
+    _previewQueue = pending.catchError((Object _) {});
+    await pending;
+  }
+
+  Future<void> _renderPreview(int token, bool propagateError) async {
     final l10n = AppLocalizations.of(context);
     final name = _stageName;
     if (name == null) return;
-    final token = ++_previewToken;
-    final png = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}optical-$name-$token.png',
-    );
     setState(() => _previewing = true);
+    Directory? temporary;
     try {
+      temporary = await Directory.systemTemp.createTemp('srb-optical-');
+      final png = File('${temporary.path}${Platform.pathSeparator}preview.png');
       final result = await _run([
         'layout-preview',
         '--spec',
@@ -311,7 +431,10 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         decodeCommandJson(result.stdout),
         pngPath: png.path,
       );
+      final image = await png.exists() ? await png.readAsBytes() : null;
+      if (!mounted || token != _previewToken) return;
       setState(() {
+        _previewImage = image;
         _preview = preview;
         _previewing = false;
         _error = null;
@@ -324,26 +447,32 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             ? error.message
             : error.toString();
       });
+      if (propagateError) rethrow;
+    } finally {
+      if (temporary != null) await temporary.delete(recursive: true);
     }
   }
 
   Future<void> _selectStage(String name) async {
-    if (_stageName == name || _writing) return;
+    if (_stageName == name || _writing || _invalidFields) return;
     _debounce?.cancel();
     _applyFields();
     final spec = _spec;
     if (spec != null) {
-      await File(_specPath).writeAsString(spec.toJsonText());
+      await _persistSpec(spec);
     }
     if (!mounted) return;
-    setState(() => _stageName = name);
+    setState(() {
+      _stageName = name;
+      _syncStageFields();
+    });
     await _refreshPreview();
   }
 
   void _setPattern(String pattern) {
     final spec = _spec;
     final stage = _currentStage;
-    if (spec == null || stage == null || stage.pattern == pattern) return;
+    if (spec == null || stage == null || stage.pattern == pattern || _invalidFields) return;
     _applyFields();
     stage.pattern = pattern;
     stage.params = [];
@@ -393,19 +522,20 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
 
   Future<void> _writeSlides() async {
     final l10n = AppLocalizations.of(context);
-    if (_writing) return;
+    if (_writing || _invalidFields) return;
     _debounce?.cancel();
     setState(() {
       _writing = true;
       _error = null;
     });
     try {
-      await _saveAndPreview();
+      await _saveAndPreview(propagateError: true);
+      final specPath = await _ensureSpecPath();
       final result = await _run([
         'fill-layout',
         widget.reportPath,
         '--spec',
-        _specPath,
+        specPath,
         '--svg-root',
         widget.svgRoot,
         '--xlsm',
@@ -489,12 +619,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final lights = spec.lightsOf(stage.name);
     // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
     final canEdit = !_writing && !_loading;
-    final canWrite = canEdit && !_previewing && _preview != null;
+    final canWrite = canEdit && !_invalidFields && !_previewing && _preview != null;
     return Column(
       children: [
         Expanded(
           flex: 2,
-          child: ListView(
+          child: AbsorbPointer(
+            absorbing: !canEdit,
+            child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             children: [
               _stageSettings(l10n, spec, stage, cameras),
@@ -507,7 +639,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               const SizedBox(height: 6),
               _lightTable(l10n, spec, stage.name, lights),
             ],
-          ),
+          )),
         ),
         const Divider(height: 1),
         Expanded(flex: 3, child: _previewPane(l10n)),
@@ -519,6 +651,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: const Key('layout-reset'),
                 onPressed: canEdit ? () => unawaited(_resetStage()) : null,
                 child: Text(l10n.layoutReset),
+              ),
+              IconButton(
+                tooltip: l10n.layoutReload,
+                icon: const Icon(Icons.refresh),
+                onPressed: canEdit && !_invalidFields ? _reloadEquipment : null,
               ),
               const Spacer(),
               if (_previewing || _writing || widget.continuing)
@@ -675,17 +812,17 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             _cellText(camera.id),
             _cellText(camera.cameraModel),
             _cellText(camera.lensModel),
-            _inlineNumber(
+            _inlineNumber(context,
               _field('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg)),
               hint: _hint(_preview?.cameras[camera.id]?.tiltDeg),
               onChanged: (_) => _scheduleSave(),
             ),
-            _inlineNumber(
+            _inlineNumber(context,
               _field('wd-${camera.id}', formatOptionalNumber(camera.wdMm)),
               hint: _hint(_preview?.cameras[camera.id]?.wdMm),
               onChanged: (_) => _scheduleSave(),
             ),
-            _inlineNumber(
+            _inlineNumber(context,
               _field('x-${camera.id}', formatOptionalNumber(camera.offsetXMm)),
               hint: _hint(_preview?.cameras[camera.id]?.offsetXMm),
               onChanged: (_) => _scheduleSave(),
@@ -765,12 +902,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 _scheduleSave();
               },
             ),
-            _inlineNumber(
+            _inlineNumber(context,
               _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
               hint: _hint(_preview?.lights[light.id]?.resolvedLwdMm),
               onChanged: (_) => _scheduleSave(),
             ),
-            _inlineNumber(
+            _inlineNumber(context,
               _field('lang-${light.id}', formatOptionalNumber(light.angleDeg)),
               hint: _hint(_preview?.lights[light.id]?.angleDeg),
               onChanged: (_) => _scheduleSave(),
@@ -790,7 +927,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final interference = notes.where(isInterferenceNote).toList();
     final rest = notes.where((note) => !isInterferenceNote(note)).toList();
     final png = _preview?.pngPath;
-    final file = png == null ? null : File(png);
+    final image = _previewImage;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Row(
@@ -801,9 +938,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 border: Border.all(color: Theme.of(context).dividerColor),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: file != null && file.existsSync()
-                  ? Image.file(
-                      file,
+              child: image != null
+                  ? Image.memory(
+                      image,
                       key: ValueKey(png),
                       fit: BoxFit.contain,
                       errorBuilder: (_, _, _) =>
@@ -914,6 +1051,7 @@ class _NumberField extends StatelessWidget {
           isDense: true,
           labelText: label,
           hintText: hint,
+          errorText: invalidOpticalNumber(controller.text) ? _numberError(context) : null,
           border: const OutlineInputBorder(),
         ),
       ),
@@ -959,6 +1097,7 @@ Widget _flagText(String text) {
 }
 
 Widget _inlineNumber(
+  BuildContext context,
   TextEditingController controller, {
   required String hint,
   required ValueChanged<String> onChanged,
@@ -971,6 +1110,7 @@ Widget _inlineNumber(
       decoration: InputDecoration(
         isDense: true,
         hintText: hint,
+          errorText: invalidOpticalNumber(controller.text) ? _numberError(context) : null,
         border: const OutlineInputBorder(),
       ),
     ),
@@ -1026,3 +1166,6 @@ class _Message extends StatelessWidget {
     );
   }
 }
+
+String _numberError(BuildContext context) => Localizations.localeOf(context).languageCode == 'ja'
+    ? '数値を入力してください' : 'Enter a number';

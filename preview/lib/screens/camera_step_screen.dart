@@ -100,13 +100,18 @@ class _CameraStepScreenState extends State<CameraStepScreen> {
     if (go != true || !mounted) return;
     final picked = await pickFolder();
     if (picked == null || !mounted) return;
-    await AppSettings.instance.save(
-      AppSettings.instance.defaults.copyWith(
-        svgRoot: picked,
-        svgSource: svgSourceOffline,
-      ),
-    );
-    setState(() => _svgRoot = picked);
+    try {
+      await AppSettings.instance.save(
+        AppSettings.instance.defaults.copyWith(
+          svgRoot: picked,
+          svgSource: svgSourceOffline,
+        ),
+      );
+    } on IOException catch (exc) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(exc.toString())));
+      return;
+    }
+    if (mounted) setState(() => _svgRoot = picked);
   }
 
   Future<void> _continueToImaging() async {

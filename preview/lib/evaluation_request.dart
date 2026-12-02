@@ -184,16 +184,6 @@ Future<EvaluationCase> createEvaluationCase({
       alreadyExisted: true,
     );
   }
-  if (existing != null && overwrite) {
-    try {
-      await existing.delete(recursive: true);
-    } catch (error) {
-      throw EvaluationFolderException(
-        EvaluationFolderFailure.createFailed,
-        error.toString(),
-      );
-    }
-  }
   final template = await _templateFolder(root, masterFolder);
   if (template == null) {
     throw EvaluationFolderException(EvaluationFolderFailure.templateMissing);
@@ -201,32 +191,48 @@ Future<EvaluationCase> createEvaluationCase({
   final created = Directory(
     '${root.path}${Platform.pathSeparator}${request.folderName}',
   );
+  final staging = await root.createTemp('.srb-case-');
+  final separator = Platform.pathSeparator;
+  final prepared = Directory('${staging.path}${separator}new');
+  Directory? backup;
   try {
-    await created.create();
+    await prepared.create();
     await for (final entity in template.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final name = _baseName(entity.path);
       await _copyDirectory(
         Directory(entity.path),
-        Directory('${created.path}${Platform.pathSeparator}$name'),
+        Directory('${prepared.path}${Platform.pathSeparator}$name'),
       );
     }
     final requestFile = File(
-      '${created.path}${Platform.pathSeparator}評価依頼書.txt',
+      '${prepared.path}${Platform.pathSeparator}評価依頼書.txt',
     );
     final body = request.sourceText.endsWith('\n')
         ? request.sourceText
         : '${request.sourceText}\r\n';
     await requestFile.writeAsBytes(_encodeUtf16Le(body));
-  } catch (error) {
-    if (await created.exists()) {
-      await created.delete(recursive: true);
+    if (existing != null) {
+      backup = await existing.rename('${staging.path}${separator}previous');
     }
+    try {
+      if (await created.exists()) throw FileSystemException('Destination exists', created.path);
+      await prepared.rename(created.path);
+    } catch (_) {
+      if (backup != null) {
+        await backup.rename(existing!.path);
+        backup = null;
+      }
+      rethrow;
+    }
+  } catch (error) {
     if (error is EvaluationFolderException) rethrow;
     throw EvaluationFolderException(
       EvaluationFolderFailure.createFailed,
       error.toString(),
     );
+  } finally {
+    if (backup == null) await staging.delete(recursive: true);
   }
   final clock = now ?? DateTime.now();
   return EvaluationCase(
@@ -426,11 +432,10 @@ Future<void> renameEvaluationReportFiles({
 
 File? _pickFile(List<File> files, String target, bool Function(String name) match) {
   for (final file in files) {
-    final name = _baseName(file.path);
-    if (name != target && match(name)) return file;
+    if (_baseName(file.path) == target) return file;
   }
   for (final file in files) {
-    if (_baseName(file.path) == target) return file;
+    if (match(_baseName(file.path))) return file;
   }
   return null;
 }
@@ -439,7 +444,7 @@ Future<void> _renameTo(File file, Directory directory, String target) async {
   if (_baseName(file.path) == target) return;
   final destination = File('${directory.path}${Platform.pathSeparator}$target');
   if (await destination.exists()) {
-    await destination.delete();
+    throw FileSystemException('Destination exists', destination.path);
   }
   await file.rename(destination.path);
 }
@@ -492,6 +497,16 @@ String reportDirectoryOf(Directory caseDirectory) {
   );
   if (report.existsSync()) return report.path;
   return caseDirectory.path;
+}
+
+/// 別案件フォルダを開く前にワークスペースを閉じる必要があるか（UX-06）。
+bool shouldCloseWorkspaceWhenOpeningDifferentCase({
+  required bool hasOpenProject,
+  required String? openReportDirectory,
+  required String targetReportDirectory,
+}) {
+  if (openReportDirectory == targetReportDirectory) return false;
+  return hasOpenProject || openReportDirectory != null;
 }
 
 String? _valueAfter(String text, String label) {

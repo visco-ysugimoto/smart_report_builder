@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from smart_report_builder import roi_edit
+from smart_report_builder.project_store import load_project
+from smart_report_builder.roi_edit import save_outputs
 from smart_report_builder.models import (
     Binding,
     CoordSpace,
@@ -22,7 +23,7 @@ from smart_report_builder.models import (
 from smart_report_builder.practical import record_roi_move, set_image_frame_kind
 
 
-def run(argv: list[str]) -> int:
+def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="edit-slide",
         description="Update a single slide: title, caption, binding, role",
@@ -33,6 +34,7 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--caption")
     parser.add_argument("--bind", nargs=2, metavar=("FRAME_ID", "ASSET_ID"))
     parser.add_argument("--unbind")
+    parser.add_argument("--unbind-target", nargs=3, action="append", metavar=("SLIDE", "FRAME", "ASSET"))
     parser.add_argument("--role", nargs=2, metavar=("FRAME_ID", "ROLE"))
     parser.add_argument("--zoom-from", nargs=2, metavar=("ZOOM_ID", "SOURCE_ID"))
     parser.add_argument("--zoom-move", nargs=3, metavar=("ZOOM_ID", "X", "Y"))
@@ -54,96 +56,117 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--remove-text")
     parser.add_argument("--layout")
     parser.add_argument("--pptx")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def run(argv: list[str]) -> int:
+    args = parse_args(argv)
     try:
-        project = roi_edit.load_project(args.project)
-        slide = _resolve_slide(project, args.slide)
-        if args.title is not None:
-            slide.title = args.title
-        if args.caption is not None:
-            _set_caption(project, slide, args.caption)
-        if args.bind:
-            frame_id, asset_id = args.bind
-            if not any(asset.id == asset_id for asset in project.assets):
-                raise ValueError("割当先の素材が見つからない")
-            _set_binding(slide, frame_id, asset_id=asset_id)
-        if args.unbind:
-            _clear_binding(slide, args.unbind)
-        if args.role:
-            frame_id, role = args.role
-            # 役割は master に属するため、slide を 1 枚だけ編集するときにも
-            # master を更新して全スライドに影響する点に注意。
-            set_image_frame_kind(project, frame_id, role)
-        if args.zoom_from:
-            zoom_id, source_id = args.zoom_from
-            _link_zoom(project, slide, zoom_id, source_id)
-        if args.zoom_move:
-            zoom_id, raw_x, raw_y = args.zoom_move
-            _move_zoom(project, slide, zoom_id, float(raw_x), float(raw_y))
-        if args.zoom_rect:
-            zoom_id, raw_x, raw_y, raw_width, raw_height = args.zoom_rect
-            _move_zoom(
-                project,
-                slide,
-                zoom_id,
-                float(raw_x),
-                float(raw_y),
-                width=float(raw_width),
-                height=float(raw_height),
-            )
-        later = _is_later_slide(project, slide)
-        if args.heading:
-            frame_id, text = args.heading
-            _set_binding(slide, frame_id, text=text, lock_heading=later)
-        if args.heading_place:
-            frame_id, place = args.heading_place
-            if place not in {"above", "below"}:
-                raise ValueError("見出しの位置は上か下です")
-            _set_binding(slide, frame_id, text_anchor=place, lock_heading=later)
-        if args.heading_size:
-            frame_id, raw_size = args.heading_size
-            _set_binding(slide, frame_id, font_pt=_text_size(raw_size), lock_heading=later)
-        if args.caption_place:
-            _set_caption_place(project, args.caption_place)
-        if args.caption_use:
-            _set_caption_shown(project, args.caption_use == "on")
-        if args.caption_height is not None:
-            _set_caption_height(project, slide, args.caption_height)
-        if args.text_size:
-            text_id, raw_size = args.text_size
-            _set_text_size(project, text_id, _text_size(raw_size))
-        if args.add_text:
-            _add_free_text(project, args.text)
-        if args.text_box:
-            text_id, raw_x, raw_y, raw_w, raw_h = args.text_box
-            _move_free_text(
-                project,
-                text_id,
-                float(raw_x),
-                float(raw_y),
-                float(raw_w),
-                float(raw_h),
-            )
-        if args.text_body:
-            text_id, body = args.text_body
-            _set_free_text(project, slide, text_id, body)
-        if args.text_border:
-            text_id, color = args.text_border
-            _set_text_border(project, text_id, color)
-        if args.text_color:
-            text_id, color = args.text_color
-            _set_text_color(project, text_id, color)
-        if args.zoom_color:
-            zoom_id, color = args.zoom_color
-            _set_zoom_color(slide, zoom_id, color)
-        if args.remove_text:
-            _remove_free_text(project, args.remove_text)
-        roi_edit._save_outputs(project, args.project, args.layout, args.pptx, record_undo=True)
+        project = load_project(args.project)
+        slide_id = apply_edit(project, args)
+        save_outputs(project, args.project, args.layout, args.pptx, record_undo=True)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    print(f"updated {slide.id}")
+    print(f"updated {slide_id}")
     return 0
+
+
+def apply_edit(project: Project, args: argparse.Namespace) -> str:
+    slide = _resolve_slide(project, args.slide)
+    if args.unbind_target:
+        targets = []
+        for slide_id, frame_id, asset_id in args.unbind_target:
+            target = _resolve_slide(project, slide_id)
+            if not project.report_slides and slide_id != target.id:
+                raise ValueError("スライドが見つかりません")
+            binding = next((item for item in target.bindings if item.element_id == frame_id), None)
+            if binding is None or binding.asset_id != asset_id:
+                raise ValueError("画像枠の割当が変更されています")
+            targets.append(binding)
+        for binding in targets:
+            binding.asset_id = None
+    if args.title is not None:
+        slide.title = args.title
+    if args.caption is not None:
+        _set_caption(project, slide, args.caption)
+    if args.bind:
+        frame_id, asset_id = args.bind
+        if not any(asset.id == asset_id for asset in project.assets):
+            raise ValueError("割当先の素材が見つからない")
+        _set_binding(slide, frame_id, asset_id=asset_id)
+    if args.unbind:
+        _clear_binding(slide, args.unbind)
+    if args.role:
+        frame_id, role = args.role
+        # 役割は master に属するため、slide を 1 枚だけ編集するときにも
+        # master を更新して全スライドに影響する点に注意。
+        set_image_frame_kind(project, frame_id, role)
+    if args.zoom_from:
+        zoom_id, source_id = args.zoom_from
+        _link_zoom(project, slide, zoom_id, source_id)
+    if args.zoom_move:
+        zoom_id, raw_x, raw_y = args.zoom_move
+        _move_zoom(project, slide, zoom_id, float(raw_x), float(raw_y))
+    if args.zoom_rect:
+        zoom_id, raw_x, raw_y, raw_width, raw_height = args.zoom_rect
+        _move_zoom(
+            project,
+            slide,
+            zoom_id,
+            float(raw_x),
+            float(raw_y),
+            width=float(raw_width),
+            height=float(raw_height),
+        )
+    later = _is_later_slide(project, slide)
+    if args.heading:
+        frame_id, text = args.heading
+        _set_binding(slide, frame_id, text=text, lock_heading=later)
+    if args.heading_place:
+        frame_id, place = args.heading_place
+        if place not in {"above", "below"}:
+            raise ValueError("見出しの位置は上か下です")
+        _set_binding(slide, frame_id, text_anchor=place, lock_heading=later)
+    if args.heading_size:
+        frame_id, raw_size = args.heading_size
+        _set_binding(slide, frame_id, font_pt=_text_size(raw_size), lock_heading=later)
+    if args.caption_place:
+        _set_caption_place(project, args.caption_place)
+    if args.caption_use:
+        _set_caption_shown(project, args.caption_use == "on")
+    if args.caption_height is not None:
+        _set_caption_height(project, slide, args.caption_height)
+    if args.text_size:
+        text_id, raw_size = args.text_size
+        _set_text_size(project, text_id, _text_size(raw_size))
+    if args.add_text:
+        _add_free_text(project, args.text)
+    if args.text_box:
+        text_id, raw_x, raw_y, raw_w, raw_h = args.text_box
+        _move_free_text(
+            project,
+            text_id,
+            float(raw_x),
+            float(raw_y),
+            float(raw_w),
+            float(raw_h),
+        )
+    if args.text_body:
+        text_id, body = args.text_body
+        _set_free_text(project, slide, text_id, body)
+    if args.text_border:
+        text_id, color = args.text_border
+        _set_text_border(project, text_id, color)
+    if args.text_color:
+        text_id, color = args.text_color
+        _set_text_color(project, text_id, color)
+    if args.zoom_color:
+        zoom_id, color = args.zoom_color
+        _set_zoom_color(slide, zoom_id, color)
+    if args.remove_text:
+        _remove_free_text(project, args.remove_text)
+    return slide.id
 
 
 def _resolve_slide(project: Project, slide_id: str | None) -> SlideInstance:

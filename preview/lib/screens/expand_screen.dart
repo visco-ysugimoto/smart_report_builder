@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/roi_persist.dart' show parseReportPages, pickPptxSavePath;
+import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
@@ -50,6 +52,7 @@ class ExpandScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
+    final compact = MediaQuery.sizeOf(context).width < 1500;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -58,8 +61,64 @@ class ExpandScreen extends StatelessWidget {
           busy: state.busy,
           statusMessage: state.statusMessage,
           onBack: () => service.returnToMaster(),
-          onReExpand: () => service.expandUsingLibrary(),
+          onReExpand: () async {
+            final japanese = Localizations.localeOf(context).languageCode == 'ja';
+            final labels = AppLocalizations.of(context);
+            final confirmed = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: Text(labels.reexpand),
+                content: Text(japanese
+                    ? '現在の ${state.slideCount} ページを保持し、未配置の素材を新しいページに追加します。'
+                    : 'Keep the current ${state.slideCount} pages and append pages for unassigned images.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(labels.cancel)),
+                  TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+                    child: Text(japanese ? '全体を揃える…' : 'Rebuild all…')),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(labels.reexpand)),
+                ],
+              ),
+            );
+            if (confirmed == null) return;
+            final preserve = confirmed;
+            final preview = await service.previewReexpand(
+              preserveExisting: preserve,
+            );
+            if (preview == null || !context.mounted) return;
+            final pages = (preview['changed'] as List).join(', ');
+            final added = preview['added'];
+            final body = preserve
+                ? (japanese
+                    ? '現在の ${state.slideCount} ページを保持します。\n'
+                        '追加ページ　${added is int ? '$added' : pages}\n'
+                        '展開後　${preview['total']} ページ'
+                    : 'Keeping ${state.slideCount} page(s).\n'
+                        'New pages: ${added is int ? '$added' : pages}\n'
+                        'Final pages: ${preview['total']}')
+                : (japanese
+                    ? '変更ページ　${pages.isEmpty ? 'なし' : pages}\n'
+                        '末尾から削除　${preview['deleted']} ページ\n'
+                        '展開後　${preview['total']} ページ'
+                    : 'Changed pages: ${pages.isEmpty ? 'none' : pages}\n'
+                        'Removed from end: ${preview['deleted']}\n'
+                        'Final pages: ${preview['total']}');
+            final apply = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: Text(labels.reexpand),
+                content: SingleChildScrollView(child: Text(body)),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(labels.cancel)),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(labels.reexpand)),
+                ],
+              ),
+            );
+            if (apply == true) {
+              await service.expandUsingLibrary(preserveExisting: preserve);
+            }
+          },
           onExport: () async {
+            if (!await _reviewExport(context, service) || !context.mounted) return;
             final path = await _pickSavePath(
               context,
               defaultExportPath(
@@ -84,16 +143,16 @@ class ExpandScreen extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(
-                  width: AppDims.sidebarWidth,
+                SizedBox(
+                  width: compact ? 220 : AppDims.sidebarWidth,
                   child: SourceTray(
                     key: Key('expand-source-tray'),
                     scope: 'expand',
                   ),
                 ),
                 const SizedBox(width: AppDims.gutter),
-                const SizedBox(
-                  width: AppDims.timelineWidth,
+                SizedBox(
+                  width: compact ? 140 : AppDims.timelineWidth,
                   child: ThumbnailStrip(),
                 ),
                 const SizedBox(width: AppDims.gutter),
@@ -239,8 +298,8 @@ class ExpandScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppDims.gutter),
-                const SizedBox(
-                  width: AppDims.rightPaneWidth,
+                SizedBox(
+                  width: compact ? 260 : AppDims.rightPaneWidth,
                   child: SlideInspector(),
                 ),
               ],
@@ -251,37 +310,86 @@ class ExpandScreen extends StatelessWidget {
     );
   }
 
+  Future<bool> _reviewExport(BuildContext context, ReportService service) async {
+    final issues = await service.checkExport();
+    if (issues == null || !context.mounted) return false;
+    if (issues.isEmpty) return true;
+    final l10n = AppLocalizations.of(context);
+    final blocked = issues.any((issue) => issue['code'] == 'missing_asset');
+    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final state = AppScope.stateOf(context);
+    final pages = parseReportPages(state.projectJson!).pages;
+    Map<String, dynamic>? selected;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.issueCount(issues.length)),
+        content: SizedBox(
+          width: 480,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final issue in issues)
+                ListTile(
+                  title: Text('P. ${issue['page']} · ${issue['elementId']}'),
+                  subtitle: Text('${issue['message']}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    selected = issue;
+                    Navigator.pop(dialogContext, false);
+                  },
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.close)),
+          if (!blocked)
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(japanese ? '警告を確認して出力' : 'Export with warnings')),
+        ],
+      ),
+    );
+    final issue = selected;
+    if (issue != null && context.mounted) {
+      final page = issue['page'];
+      if (page is int && page > 0 && page <= pages.length) {
+        final id = pages[page - 1].id;
+        if (pages.length > 1) await service.activateSlide(id);
+        if (context.mounted && (pages.length == 1 || state.selectedSlideId == id)) {
+          state.selectFrame(issue['elementId'] as String?);
+        }
+      }
+    }
+    return confirmed == true;
+  }
+
   Future<String?> _pickSavePath(BuildContext context, String initialPath) async {
-    final controller = TextEditingController(text: initialPath);
-    final result = await showDialog<String>(
+    final existing = _usableFile(initialPath);
+    if (existing == null) return pickPptxSavePath(initialPath);
+    final update = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         final l10n = AppLocalizations.of(dialogContext);
+        final japanese = Localizations.localeOf(dialogContext).languageCode == 'ja';
         return AlertDialog(
           title: Text(l10n.exportTitle),
-          content: TextField(
-            key: const Key('export-path'),
-            controller: controller,
-            decoration: InputDecoration(labelText: l10n.exportPath),
-          ),
+          content: SelectableText(existing),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.cancel)),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(japanese ? '名前を付けて保存…' : 'Save as…')),
             FilledButton(
               key: const Key('export-confirm'),
-              onPressed: () =>
-                  Navigator.of(dialogContext).pop(controller.text.trim()),
-              child: Text(l10n.exportAction),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(japanese ? 'このファイルを更新' : 'Update this file'),
             ),
           ],
         );
       },
     );
-    controller.dispose();
-    if (result == null || result.isEmpty) return null;
-    return result;
+    if (update == null) return null;
+    if (update) return existing;
+    return pickPptxSavePath(initialPath);
   }
 }
 

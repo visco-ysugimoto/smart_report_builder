@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/roi_persist.dart' show reportSession;
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
@@ -6,6 +7,31 @@ import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/settings_dialog.dart';
+
+Future<bool> confirmUnsavedEdits(BuildContext context) async {
+  final state = AppScope.stateOf(context);
+  if (state.busy || ModalRoute.of(context)?.isCurrent == false) return false;
+  if (!state.hasOpenProject || (!reportSession.dirty && !state.hasPendingSlideEdit)) return true;
+  final service = AppScope.serviceOf(context);
+  final japanese = Localizations.localeOf(context).languageCode == 'ja';
+  final l10n = AppLocalizations.of(context);
+  final save = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(japanese ? '未保存の編集があります' : 'You have unsaved changes'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.cancel)),
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(japanese ? '破棄して続ける' : 'Discard changes')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(l10n.save)),
+      ],
+    ),
+  );
+  if (save == null) return false;
+  if (!save) return true;
+  await service.save();
+  return state.errorMessage == null && !reportSession.dirty && !state.hasPendingSlideEdit;
+}
 
 /// 画面上部の 3 ステップ進捗バー + タイトル + 右端のアクション。
 class StepHeader extends StatelessWidget {
@@ -59,7 +85,7 @@ class StepHeader extends StatelessWidget {
               key: const Key('header-undo'),
               tooltip: l10n.undoTooltip,
               visualDensity: VisualDensity.compact,
-              onPressed: state.busy || !state.canUndo
+              onPressed: state.busy || (!state.canUndo && !state.hasPendingSlideEdit)
                   ? null
                   : () => service.undo(),
               icon: const Icon(Icons.undo, size: 20),
@@ -79,7 +105,9 @@ class StepHeader extends StatelessWidget {
                 key: const Key('header-close-project'),
                 onPressed: state.busy
                     ? null
-                    : () {
+                    : () async {
+                        if (!await confirmUnsavedEdits(context)) return;
+                        reportSession.close();
                         state.closeProject();
                       },
                 icon: const Icon(Icons.close, size: 16),
@@ -89,7 +117,8 @@ class StepHeader extends StatelessWidget {
             FilledButton.icon(
               key: const Key('header-save'),
               onPressed: state.busy ? null : () => service.save(),
-              icon: const Icon(Icons.save, size: 16),
+              icon: Icon(reportSession.dirty || state.hasPendingSlideEdit
+                  ? Icons.save_as_outlined : Icons.save, size: 16),
               label: Text(l10n.save),
             ),
           ],

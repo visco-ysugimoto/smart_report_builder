@@ -34,7 +34,17 @@ def save_project(project: Project, path: str | Path) -> None:
 def load_project(path: str | Path) -> Project:
     source = Path(path)
     payload = _read_json_object(source)
-    project_dir = source.parent
+    return project_from_stored_dict(payload, source.parent)
+
+
+def project_from_stored_dict(payload: dict[str, Any], project_dir: Path) -> Project:
+    design = payload.get("designMaster")
+    if isinstance(design, dict):
+        for key, name in (("templatePath", "template.pptx"), ("chromeImage", "chrome.png")):
+            stored = design.get(key)
+            local = project_dir / name
+            if isinstance(stored, str) and Path(stored).name == name and local.is_file():
+                design[key] = str(local.resolve())
     assets = payload.get("assets")
     if isinstance(assets, list):
         for asset in assets:

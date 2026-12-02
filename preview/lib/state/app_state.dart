@@ -16,6 +16,46 @@ enum WorkflowStep { start, documents, camera, master, expand }
 class AppState extends ChangeNotifier {
   AppState();
 
+  Future<void> Function()? _pendingSlideEdit;
+  Future<void> Function()? get pendingSlideEdit => _pendingSlideEdit;
+  set pendingSlideEdit(Future<void> Function()? value) {
+    final changed = (_pendingSlideEdit == null) != (value == null);
+    _pendingSlideEdit = value;
+    if (changed) notifyListeners();
+  }
+
+  Future<void>? _committingSlideEdit;
+
+  bool get hasPendingSlideEdit => pendingSlideEdit != null || _committingSlideEdit != null;
+
+  Future<void> flushSlideEdit() async {
+    while (true) {
+      final running = _committingSlideEdit;
+      if (running != null) {
+        await running;
+        continue;
+      }
+      final commit = pendingSlideEdit;
+      if (commit == null) return;
+      final operation = commit();
+      _committingSlideEdit = operation;
+      try {
+        await operation;
+      } finally {
+        _committingSlideEdit = null;
+      }
+    }
+  }
+
+  int _sourceSerial = 0;
+  String nextSourceId() {
+    String id;
+    do {
+      id = 'src-${++_sourceSerial}';
+    } while (_librarySources.any((source) => source.id == id));
+    return id;
+  }
+
   WorkflowStep _step = WorkflowStep.start;
   WorkflowStep _reached = WorkflowStep.start;
   String _paper = 'landscape';
@@ -254,6 +294,19 @@ class AppState extends ChangeNotifier {
   }
 
   void closeProject() {
+    _pendingSlideEdit = null;
+    _reached = WorkflowStep.start;
+    _evaluationCase = null;
+    _evaluationDirectory = null;
+    _evaluationReportPath = null;
+    _librarySources.clear();
+    _selectedLibraryImageId = null;
+    _slidePresets.clear();
+    _titleTemplate = '';
+    _captionTemplate = '';
+    _currentPreset = 'horizontal-2';
+    _statusMessage = null;
+    _errorMessage = null;
     _projectDirectory = null;
     _projectPath = null;
     _layoutPath = null;

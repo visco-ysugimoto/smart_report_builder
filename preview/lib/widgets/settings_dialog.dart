@@ -332,21 +332,26 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         return;
       }
     }
-    await AppSettings.instance.save(
-      ReportDefaults(
-        caseRoot: caseRoot,
-        masterFolder: master,
-        landscapePptx: landscape,
-        portraitPptx: portrait,
-        svgRoot: svgRoot,
-        svgSource: _svgSource,
-        svgListSite: _svgListSite.text.trim(),
-        svgListId: _svgListId.text.trim(),
-        dimColor: _dimColor.text.trim(),
-        axisColor: _axisColor.text.trim(),
-        lightLabelColor: _lightLabelColor.text.trim(),
-      ),
-    );
+    try {
+      await AppSettings.instance.save(
+        ReportDefaults(
+          caseRoot: caseRoot,
+          masterFolder: master,
+          landscapePptx: landscape,
+          portraitPptx: portrait,
+          svgRoot: svgRoot,
+          svgSource: _svgSource,
+          svgListSite: _svgListSite.text.trim(),
+          svgListId: _svgListId.text.trim(),
+          dimColor: _dimColor.text.trim(),
+          axisColor: _axisColor.text.trim(),
+          lightLabelColor: _lightLabelColor.text.trim(),
+        ),
+      );
+    } on IOException catch (exc) {
+      if (mounted) setState(() => _error = exc.toString());
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }

@@ -1,3 +1,5 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:smart_report_preview/app_settings.dart';
@@ -68,8 +70,28 @@ class _PreviewAppState extends State<PreviewApp> {
   }
 }
 
-class _RootRouter extends StatelessWidget {
+class _RootRouter extends StatefulWidget {
   const _RootRouter();
+
+  @override
+  State<_RootRouter> createState() => _RootRouterState();
+}
+
+class _RootRouterState extends State<_RootRouter> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onExitRequested: () async =>
+        await confirmUnsavedEdits(context) ? AppExitResponse.exit : AppExitResponse.cancel);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,6 +99,9 @@ class _RootRouter extends StatelessWidget {
     final service = AppScope.serviceOf(context);
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
+          if (state.hasOpenProject && !state.busy) service.save();
+        },
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () {
           service.undo();
         },

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from dataclasses import replace
 
@@ -8,7 +9,7 @@ from pptx.enum.text import PP_ALIGN
 from pptx.util import Emu, Pt
 
 from smart_report_builder.edit_session import _DIRECT
-from smart_report_builder.evaluation_cover import CoverFields, fill_evaluation_cover
+from smart_report_builder.evaluation_cover import CoverFields, fill_evaluation_cover, read_evaluation_cover
 from smart_report_builder.imaging_template import APP_SHAPE_PREFIX, slide_c_name
 from smart_report_builder.project_factory import create_report
 from smart_report_builder.project_store import save_project
@@ -181,6 +182,71 @@ def test_opinion_line_breaks_stay_on_their_own_lines(tmp_path):
     assert "見解\t：1行目\n2行目\n3行目" in _plain(_shape(result, "TextResultBox"))
 
 
+def test_reopen_restores_dates_and_multiline_opinion_and_allows_clearing(tmp_path):
+    path = _copy(tmp_path, "評価レポートPPT版_JP縦_230728.pptx")
+    values = replace(_FIELDS, result="合格", opinion="一行目\n二行目")
+    fill_evaluation_cover(path, values)
+    restored = read_evaluation_cover(path)
+    assert restored["createdOn"] == values.created_on
+    assert restored["result"] == values.result
+    assert restored["opinion"] == values.opinion
+    fill_evaluation_cover(path, replace(values, opinion=""))
+    assert read_evaluation_cover(path)["opinion"] == ""
+
+
+def test_fill_cover_keeps_original_bytes_when_equipment_fails_after_staging(tmp_path):
+    path = _copy(tmp_path, "評価レポートPPT版_JP横_260318.pptx")
+    fields = tmp_path / "fields.json"
+    fields.write_text(
+        json.dumps(
+            {
+                "account": "北辰テクノロジー株式会社",
+                "contact": "粂田 様",
+                "project": "【ランプソケット】",
+                "edition": "T03",
+                "createdOn": "2026/01/22",
+                "updatedOn": "2026/01/22",
+                "productName": "ランプソケット",
+                "productSize": "40×15×15くらい",
+                "inspection": "03:外観検査",
+                "result": "",
+                "opinion": "",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    original = path.read_bytes()
+    xlsm = tmp_path / "broken.xlsm"
+    xlsm.write_bytes(b"not a workbook")
+
+    def boom(staged, _xlsm):
+        assert staged != path
+        assert staged.is_file()
+        raise ValueError("equipment failed after cover")
+
+    with patch("smart_report_builder.cli.fill_cover.fill_equipment_slides", side_effect=boom):
+        assert (
+            main(
+                [
+                    "fill-cover",
+                    str(path),
+                    "--fields",
+                    str(fields),
+                    "--xlsm",
+                    str(xlsm),
+                ]
+            )
+            == 1
+        )
+    assert path.read_bytes() == original
+
+    fixture = _DOCS / "機器リスト.xlsm"
+    if fixture.is_file():
+        assert main(["fill-cover", str(path), "--fields", str(fields), "--xlsm", str(fixture)]) == 0
+        assert path.read_bytes() != original
+
+
 def test_fill_cover_command_reads_the_fields_file(tmp_path):
     path = _copy(tmp_path, "評価レポートPPT版_JP横_260318.pptx")
     fields = tmp_path / "fields.json"
@@ -203,6 +269,11 @@ def test_fill_cover_command_reads_the_fields_file(tmp_path):
         ),
         encoding="utf-8",
     )
+    original = path.read_bytes()
+    assert main(["fill-cover", str(path), "--fields", str(fields),
+                 "--xlsm", str(tmp_path / "missing.xlsm")]) == 1
+    assert path.read_bytes() == original
+    assert list(tmp_path.glob("*.pptx")) == [path]
     assert main(["fill-cover", str(path), "--fields", str(fields)]) == 0
     presentation = Presentation(str(path))
     title = _plain(_shape(presentation.slides[0], "TextTitleBox"))

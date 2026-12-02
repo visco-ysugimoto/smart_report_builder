@@ -18,6 +18,7 @@ class MasterSlideScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 1500;
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
     return Column(
@@ -36,7 +37,7 @@ class MasterSlideScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
-                  width: AppDims.sidebarWidth,
+                  width: compact ? 220 : AppDims.sidebarWidth,
                   child: SourceTray(
                     key: const Key('master-source-tray'),
                     scope: 'master',
@@ -167,7 +168,7 @@ class MasterSlideScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: AppDims.gutter),
                 SizedBox(
-                  width: AppDims.rightPaneWidth,
+                  width: compact ? 260 : AppDims.rightPaneWidth,
                   child: Column(
                     children: [
                       const Expanded(child: FindingEditor()),

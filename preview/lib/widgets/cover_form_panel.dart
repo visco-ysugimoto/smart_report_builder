@@ -10,8 +10,10 @@ class CoverFormPanel extends StatefulWidget {
     required this.request,
     required this.reportName,
     this.onChanged,
+    this.initial = const {},
   });
 
+  final Map<String, String> initial;
   final EvaluationRequest request;
   final String reportName;
   final ValueChanged<CoverFormValues>? onChanged;
@@ -51,10 +53,24 @@ class CoverFormPanelState extends State<CoverFormPanel> {
   late final TextEditingController _result = TextEditingController();
   late final TextEditingController _opinion = TextEditingController();
   String? _error;
+  late final _requiredFields = {
+    _account: FocusNode(),
+    _contact: FocusNode(),
+    _project: FocusNode(),
+  };
 
   @override
   void initState() {
     super.initState();
+    final fields = {
+      'account': _account, 'contact': _contact, 'project': _project,
+      'createdOn': _created, 'updatedOn': _updated, 'productName': _product,
+      'productSize': _size, 'inspection': _inspection, 'result': _result,
+      'opinion': _opinion,
+    };
+    for (final entry in widget.initial.entries) {
+      fields[entry.key]?.text = entry.value;
+    }
     for (final c in _controllers) {
       c.addListener(_emit);
     }
@@ -66,6 +82,9 @@ class CoverFormPanelState extends State<CoverFormPanel> {
     for (final c in _controllers) {
       c.removeListener(_emit);
       c.dispose();
+    }
+    for (final node in _requiredFields.values) {
+      node.dispose();
     }
     super.dispose();
   }
@@ -105,12 +124,12 @@ class CoverFormPanelState extends State<CoverFormPanel> {
 
   /// 必須が足りなければ false。エラー文言を出す。
   bool validate() {
-    final current = values;
-    if (current.account.isEmpty ||
-        current.contact.isEmpty ||
-        current.project.isEmpty) {
-      setState(() => _error = AppLocalizations.of(context).coverRequired);
-      return false;
+    for (final field in _requiredFields.entries) {
+      if (field.key.text.trim().isEmpty) {
+        setState(() => _error = AppLocalizations.of(context).coverRequired);
+        field.value.requestFocus();
+        return false;
+      }
     }
     setState(() => _error = null);
     return true;
@@ -214,6 +233,7 @@ class CoverFormPanelState extends State<CoverFormPanel> {
       child: TextField(
         key: key,
         controller: controller,
+        focusNode: _requiredFields[controller],
         minLines: lines,
         maxLines: lines,
         textAlign: TextAlign.left,
@@ -222,6 +242,7 @@ class CoverFormPanelState extends State<CoverFormPanel> {
             : TextInputType.multiline,
         decoration: InputDecoration(
           labelText: label,
+          errorText: _requiredFields.containsKey(controller) && controller.text.trim().isEmpty ? _error : null,
           alignLabelWithHint: lines > 1,
           isDense: true,
           border: const OutlineInputBorder(),

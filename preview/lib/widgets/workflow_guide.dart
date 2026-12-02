@@ -8,7 +8,9 @@ final ValueNotifier<bool> workflowGuideExpanded = ValueNotifier(true);
 
 /// 各タブ左側の「この画面でやること」ガイド。
 class WorkflowGuide extends StatelessWidget {
-  const WorkflowGuide({super.key, required this.step});
+  const WorkflowGuide({super.key, required this.step, this.onCollapse});
+
+  final VoidCallback? onCollapse;
 
   final WorkflowStep step;
 
@@ -46,7 +48,7 @@ class WorkflowGuide extends StatelessWidget {
                 IconButton(
                   tooltip: l10n.workflowGuideCollapse,
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => workflowGuideExpanded.value = false,
+                  onPressed: onCollapse ?? () => workflowGuideExpanded.value = false,
                   icon: const Icon(Icons.chevron_left),
                 ),
               ],
@@ -110,7 +112,9 @@ class WorkflowGuide extends StatelessWidget {
 }
 
 class _CollapsedWorkflowGuide extends StatelessWidget {
-  const _CollapsedWorkflowGuide();
+  const _CollapsedWorkflowGuide({this.onExpand});
+
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +125,7 @@ class _CollapsedWorkflowGuide extends StatelessWidget {
       child: Tooltip(
         message: l10n.workflowGuideExpand,
         child: InkWell(
-          onTap: () => workflowGuideExpanded.value = true,
+          onTap: onExpand ?? () => workflowGuideExpanded.value = true,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Column(
@@ -317,6 +321,9 @@ class WorkflowPage extends StatelessWidget {
       child: ValueListenableBuilder<bool>(
         valueListenable: workflowGuideExpanded,
         builder: (context, expanded, _) {
+          final compact = MediaQuery.sizeOf(context).width < 1500 &&
+              (step == WorkflowStep.master || step == WorkflowStep.expand);
+          final showGuide = expanded && !compact;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -324,12 +331,18 @@ class WorkflowPage extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   curve: Curves.easeInOut,
-                  width: expanded
+                  width: showGuide
                       ? AppDims.guideWidth
                       : AppDims.guideCollapsedWidth,
-                  child: expanded
+                  child: showGuide
                       ? WorkflowGuide(step: step)
-                      : const _CollapsedWorkflowGuide(),
+                      : _CollapsedWorkflowGuide(onExpand: compact ? () => showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => Dialog(child: SizedBox(
+                            width: 350, height: 520,
+                            child: WorkflowGuide(step: step, onCollapse: () => Navigator.pop(dialogContext)),
+                          )),
+                        ) : null),
                 ),
               ),
               const SizedBox(width: AppDims.gutter),

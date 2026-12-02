@@ -52,6 +52,62 @@ void main() {
       expect(state.slideCount, 1);
     });
 
+    test('closeProject clears library, selections, and pending slide edit', () {
+      final state = AppState();
+      state.setProject(
+        directory: '/tmp/demo',
+        projectPath: '/tmp/demo/project.json',
+        layoutPath: '/tmp/demo/layout.json',
+        pptxPath: '/tmp/demo/report.pptx',
+      );
+      state.updateDocuments(projectJson: '{"slides":[{"id":"slide-1"}]}');
+      state.selectSlide('slide-1');
+      state.selectLibraryImage('img-1');
+      state.selectFrame('frame-1');
+      state.pendingSlideEdit = () async {};
+      state.addLibrarySource(
+        LibrarySource(
+          id: 'src',
+          kind: LibrarySourceKind.files,
+          label: 'files',
+          origin: '/tmp',
+          groups: const [
+            LibraryGroup(
+              id: 'g',
+              label: 'g',
+              images: [
+                LibraryImage(id: 'img-1', name: 'a.png', sourceId: 'src'),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      state.closeProject();
+
+      expect(state.librarySources, isEmpty);
+      expect(state.selectedLibraryImageId, isNull);
+      expect(state.selectedFrameId, isNull);
+      expect(state.selectedSlideId, isNull);
+      expect(state.pendingSlideEdit, isNull);
+      expect(state.hasPendingSlideEdit, isFalse);
+    });
+
+    test('setStep keeps selectedSlideId within the same project', () {
+      final state = AppState();
+      state.setProject(
+        directory: '/tmp/demo',
+        projectPath: '/tmp/demo/project.json',
+        layoutPath: '/tmp/demo/layout.json',
+        pptxPath: '/tmp/demo/report.pptx',
+      );
+      state.updateDocuments(projectJson: '{"slides":[{"id":"slide-1"}]}');
+      state.selectSlide('slide-1');
+      state.setStep(WorkflowStep.camera);
+
+      expect(state.selectedSlideId, 'slide-1');
+    });
+
     test('the same position in every comment can be chosen together', () {
       final state = AppState();
       state.addLibrarySource(

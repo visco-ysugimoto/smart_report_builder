@@ -189,6 +189,10 @@ def test_zoom_region_moves_on_the_selected_slide_only(tmp_path: Path):
     assert placed["frame-2"].crop.width == 0.5
 
     assert expand.run([str(project_path)]) == 0
+    assert not load_project(project_path).report_slides[1].slide.rois
+    assert update_slide.run(
+        [str(project_path), "--slide", "slide-2", "--zoom-from", "frame-2", "frame-1"]
+    ) == 0
     assert update_slide.run(
         [str(project_path), "--slide", "slide-2", "--zoom-move", "frame-2", "0.9", "0.05"]
     ) == 0
@@ -831,6 +835,16 @@ def test_one_slide_can_change_its_layout_after_expand(tmp_path: Path):
     assert len(_frames(project, project.report_slides[0].layout_id)) == 3
     assert len(_frames(project, project.report_slides[1].layout_id)) == 4
 
+    original_slides = project.report_slides
+    extra = _png(tmp_path / "new.png")
+    records = _write_records(tmp_path / "new-records.json", [extra])
+    assert add_source.run([str(project_path), "--records", str(records)]) == 0
+    assert expand.run([str(project_path), "--preserve-existing"]) == 0
+    project = load_project(project_path)
+    assert project.report_slides[:2] == original_slides
+    assert len(project.report_slides) == 3
+    assert project.report_slides[-1].slide.bindings[0].asset_id == project.assets[-1].id
+
     assert expand.run([str(project_path)]) == 0
     project = load_project(project_path)
     assert len(project.layouts) == 1
@@ -905,3 +919,34 @@ def _walk(node):
     yield node
     for child in getattr(node, "children", []) or []:
         yield from _walk(child)
+
+
+def test_export_preflight_reports_missing_image_on_later_slide(tmp_path, capsys):
+    project_path = _save_initial_project(tmp_path)
+    assert pick_layout.run([str(project_path), "--preset", "horizontal-1"]) == 0
+    images = [_png(tmp_path / name) for name in ("first.png", "second.png")]
+    records = _write_records(tmp_path / "records.json", images)
+    assert add_source.run([str(project_path), "--records", str(records)]) == 0
+    assert expand.run([str(project_path)]) == 0
+    images[1].unlink()
+    capsys.readouterr()
+
+    assert export_pptx.run([str(project_path), "--check"]) == 0
+    issues = json.loads(capsys.readouterr().out)
+    assert any(issue["page"] == 2 and issue["code"] == "missing_asset" for issue in issues)
+    assert not any(issue["page"] == 1 and issue["code"] == "missing_asset" for issue in issues)
+
+
+def test_rebuild_preview_counts_removed_pages_without_modifying_project(tmp_path, capsys):
+    path = _save_initial_project(tmp_path)
+    images = [_png(tmp_path / f"{i}.png") for i in range(5)]
+    records = _write_records(tmp_path / "records.json", images)
+    assert add_source.run([str(path), "--records", str(records)]) == 0
+    assert expand.run([str(path)]) == 0
+    original = path.read_bytes()
+    _write_records(records, images[:1])
+    capsys.readouterr()
+    assert expand.run([str(path), "--preview", "--preview-records", str(records)]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["total"] == 1 and preview["deleted"] == 2
+    assert path.read_bytes() == original

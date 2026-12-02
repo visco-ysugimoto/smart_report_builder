@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_report_preview/app_settings.dart';
@@ -18,6 +19,34 @@ void main() {
       editorWorkspaceFor(r'C:\other\評価', storageRoot: r'D:\store'),
       isNot(workspace),
     );
+  });
+
+  test('moves a legacy workspace, managed images and undo with its case', () async {
+    final root = await Directory.systemTemp.createTemp('portable-workspace');
+    addTearDown(() => root.delete(recursive: true));
+    final report = await Directory('${root.path}/case').create();
+    final store = '${root.path}/store';
+    final legacy = Directory(editorWorkspaceFor(report.path, storageRoot: store));
+    final media = await Directory('${legacy.path}/assets').create(recursive: true);
+    final image = await File('${media.path}/sample.png').writeAsBytes([1, 2, 3]);
+    final payload = jsonEncode({
+      'assets': [{'id': 'a', 'path': image.absolute.path}],
+      'slide': {'title': 'saved', 'rois': [{'id': 'roi-1'}]},
+    });
+    await File('${legacy.path}/project.json').writeAsString(payload);
+    await File('${legacy.path}/project.json.history.json').writeAsString(jsonEncode({
+      'undo': [base64Encode(utf8.encode(payload))], 'redo': [],
+    }));
+    await resolveCaseWorkspace(report.path, storageRoot: store);
+    final moved = await report.rename('${root.path}/moved');
+    final reopened = await resolveCaseWorkspace(moved.path, storageRoot: '${root.path}/other-store');
+    final doc = jsonDecode(await File('$reopened/project.json').readAsString());
+    expect(doc['slide']['rois'].first['id'], 'roi-1');
+    final relative = doc['assets'].first['path'];
+    expect(relative, 'assets/sample.png');
+    expect(await File('$reopened/$relative').readAsBytes(), [1, 2, 3]);
+    final history = jsonDecode(await File('$reopened/project.json.history.json').readAsString());
+    expect(jsonDecode(utf8.decode(base64Decode(history['undo'].first))), doc);
   });
 
   test('remembers the evaluation folder for pptx export', () async {
@@ -76,6 +105,17 @@ void main() {
     expect(await readWorkspacePaper('${root.path}\\missing'), isNull);
   });
 
+  test('flags corrupt workspace project without treating it as missing', () async {
+    final root = await Directory.systemTemp.createTemp('workspace_corrupt_');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = Directory('${root.path}\\workspace');
+    await workspace.create();
+    await File('${workspace.path}\\project.json').writeAsString('{not json');
+
+    expect(await isReadableWorkspaceProject(workspace.path), isFalse);
+    expect(await readWorkspacePaper(workspace.path), isNull);
+  });
+
   test('blank settings keep the built-in locations', () {
     const defaults = ReportDefaults();
     expect(defaults.caseRootOrDefault, defaultEvaluationRoot());
@@ -107,6 +147,24 @@ void main() {
     expect(reloaded.defaults.svgRoot, isEmpty);
     expect(file.readAsStringSync(), isNot(contains('portraitPptx')));
     expect(file.readAsStringSync(), isNot(contains('svgRoot')));
+  });
+
+  test('failed persistence keeps previous settings and allows retry', () async {
+    final directory = await Directory.systemTemp.createTemp('settings_retry');
+    addTearDown(() => directory.delete(recursive: true));
+    final parent = '${directory.path}/config';
+    final blocked = File(parent);
+    await blocked.writeAsString('occupied');
+    final file = File('$parent/settings.json');
+    final settings = AppSettings(file: file);
+    const value = ReportDefaults(svgRoot: 'drawings');
+    await expectLater(settings.save(value), throwsA(isA<FileSystemException>()));
+    expect(settings.defaults.svgRoot, isEmpty);
+    await blocked.delete();
+    await settings.save(value);
+    final reopened = AppSettings(file: file);
+    await reopened.load();
+    expect(reopened.defaults.svgRoot, 'drawings');
   });
 
   test('remembers the part drawing folder', () async {

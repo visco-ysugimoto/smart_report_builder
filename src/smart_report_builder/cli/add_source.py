@@ -86,7 +86,7 @@ def _normalize_records(records: list, *, list_name: str, list_comment: str) -> l
 def _retain_recorded_order(project, ids: list[str]) -> None:
     """今回の並びだけを残し、同じファイルの素材 ID と枠への割当は維持する。"""
     by_id = {asset.id: asset for asset in project.assets}
-    project.assets = [by_id[asset_id] for asset_id in ids if asset_id in by_id]
+    project.assets = [by_id[asset_id] for asset_id in dict.fromkeys(ids) if asset_id in by_id]
     kept = {asset.id for asset in project.assets}
     for slide in _slides(project):
         slide.bindings = [

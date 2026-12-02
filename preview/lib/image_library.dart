@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -34,6 +35,7 @@ class LibraryImage {
     required this.id,
     required this.name,
     required this.sourceId,
+    this.assetId,
     this.filePath,
     this.archiveEntry,
     this.group = '',
@@ -49,6 +51,7 @@ class LibraryImage {
   final String id;
   final String name;
   final String sourceId;
+  final String? assetId;
   final String? filePath;
   final String? archiveEntry;
   final String group;
@@ -70,6 +73,7 @@ class LibraryImage {
       id: id,
       name: name,
       sourceId: sourceId,
+      assetId: assetId,
       filePath: filePath,
       archiveEntry: archiveEntry,
       group: group,
@@ -137,6 +141,7 @@ LibrarySource? librarySourceFromProject({
     final index = raw['listIndex'];
     rows.add(
       _ProjectAsset(
+        assetId: raw['id'] as String?,
         path: _resolveStoredPath(stored, projectDirectory),
         name: (raw['fileName'] ?? raw['displayName'] ?? '').toString(),
         group: raw['group']?.toString() ?? '',
@@ -163,7 +168,8 @@ LibrarySource? librarySourceFromProject({
         images: [
           for (final row in entry.value)
             LibraryImage(
-              id: '$sourceId:${row.listIndex}:${row.path}',
+              id: row.assetId == null ? '$sourceId:${row.listIndex}:${row.path}' : '$sourceId:${row.assetId}',
+              assetId: row.assetId,
               name: row.name.isEmpty
                   ? row.path.split(RegExp(r'[\\/]')).last
                   : row.name,
@@ -191,6 +197,7 @@ LibrarySource? librarySourceFromProject({
 
 class _ProjectAsset {
   const _ProjectAsset({
+    required this.assetId,
     required this.path,
     required this.name,
     required this.group,
@@ -202,6 +209,7 @@ class _ProjectAsset {
     required this.label,
   });
 
+  final String? assetId;
   final String path;
   final String name;
   final String group;
@@ -608,6 +616,22 @@ Set<String> libraryPathsIn(LibrarySource source) {
     for (final group in source.groups)
       for (final image in group.images)
         if (image.filePath != null) _normalizedPath(image.filePath!),
+  };
+}
+
+/// 名前フィルタに合うライブラリ画像 ID。空フィルタは全件。
+Set<String> libraryImageIdsMatchingNameFilter(
+  Iterable<LibrarySource> sources,
+  String filter,
+) {
+  final normalized = filter.trim().toLowerCase();
+  return {
+    for (final source in sources)
+      for (final group in source.groups)
+        for (final image in group.images)
+          if (normalized.isEmpty ||
+              image.name.toLowerCase().contains(normalized))
+            image.id,
   };
 }
 
@@ -1062,7 +1086,19 @@ Future<LibrarySource> loadTaskFileImages({
   required String groupNumber,
   required String taskNumber,
   int maxImages = maxLibraryImages,
-}) async {
+}) => Isolate.run(() => _loadTaskFileImages(
+  sourceId: sourceId, filePath: filePath, groupNumber: groupNumber,
+  taskNumber: taskNumber, maxImages: maxImages,
+));
+
+
+LibrarySource _loadTaskFileImages({
+  required String sourceId,
+  required String filePath,
+  required String groupNumber,
+  required String taskNumber,
+  int maxImages = maxLibraryImages,
+}) {
   final catalog = readZipCatalog(filePath);
   final imagesByDir = <String, List<ZipEntry>>{};
   final txtByDir = <String, List<ZipEntry>>{};
@@ -1090,7 +1126,7 @@ Future<LibrarySource> loadTaskFileImages({
   for (final directory in directories) {
     final entries = imagesByDir[directory]!;
     final references = <TaskReference>[];
-    final txts = txtByDir[directory] ?? const <ZipEntry>[];
+    final txts = txtByDir[directory] ?? <ZipEntry>[];
     txts.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     for (final txt in txts) {
       if (txt.uncompressedSize > 1024 * 1024) {
@@ -1260,6 +1296,60 @@ Uint8List readZipEntryBytes(ZipCatalog catalog, String entryName) {
     throw FormatException(_l.errTaskImageMissing);
   }
   return readZipEntry(catalog.filePath, entry);
+}
+
+Future<Uint8List> extractZipImage(ZipCatalog catalog, String name) {
+  final entry = catalog.byName[name];
+  if (entry == null) throw FormatException(_l.errTaskImageMissing);
+  final path = catalog.filePath;
+  return Isolate.run(() => readZipEntry(path, entry));
+}
+
+Future<String> materializeZipImage(Directory assets, ZipCatalog catalog, String name) {
+  final entry = catalog.byName[name];
+  if (entry == null) throw FormatException(_l.errTaskImageMissing);
+  final path = catalog.filePath;
+  final root = assets.path;
+  return Isolate.run(() async {
+    final bytes = readZipEntry(path, entry);
+    final signature = jsonEncode([File(path).absolute.path, name]);
+    final key = '${getCrc32(utf8.encode(signature))}-${getCrc32(bytes)}-${bytes.length}';
+    final directory = await Directory(root).create(recursive: true);
+    final filename = libraryBaseName(name).split(RegExp(r'[\\/]')).last.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+    final staging = await directory.createTemp('.import-');
+    try {
+      final staged = File('${staging.path}/image-$filename');
+      await staged.writeAsBytes(bytes, flush: true);
+      await File('${staging.path}/source.json').writeAsString(signature);
+      for (var index = 0; ; index++) {
+        final folder = Directory('${directory.path}/$key-$index');
+        final existing = File('${folder.path}/image-$filename');
+        if (!await folder.exists()) {
+          try {
+            await staging.rename(folder.path);
+            return existing.path;
+          } on FileSystemException {
+            if (!await folder.exists()) rethrow;
+          }
+        }
+        final identity = File('${folder.path}/source.json');
+        if (await identity.exists() && await identity.readAsString() == signature &&
+            await existing.exists() && await existing.length() == bytes.length) {
+          final previous = await existing.readAsBytes();
+          var identical = true;
+          for (var i = 0; i < bytes.length; i++) {
+            if (previous[i] != bytes[i]) {
+              identical = false;
+              break;
+            }
+          }
+          if (identical) return existing.path;
+        }
+      }
+    } finally {
+      if (await staging.exists()) await staging.delete(recursive: true);
+    }
+  });
 }
 
 Future<String> writeTempLibraryImage({

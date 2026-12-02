@@ -49,7 +49,7 @@ void main() {
     expect(find.text('案件'), findsOneWidget);
     expect(find.text('表紙・機器'), findsOneWidget);
     expect(find.text('カメラ'), findsOneWidget);
-    expect(find.text('撮像'), findsOneWidget);
+    expect(find.text('結果レイアウト'), findsOneWidget);
     expect(find.text('展開'), findsOneWidget);
   });
 

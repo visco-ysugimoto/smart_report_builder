@@ -1,11 +1,12 @@
 import 'dart:io';
 
+import 'package:smart_report_preview/widgets/step_header.dart' show confirmUnsavedEdits;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
-import 'package:smart_report_preview/roi_persist.dart' show pickFolder;
+import 'package:smart_report_preview/roi_persist.dart' show pickFolder, reportSession;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
@@ -143,56 +144,21 @@ class _StartScreenState extends State<StartScreen> {
     final hasXlsm = await findEquipmentXlsm(reportDirectory: reportDir.path);
     if (!hasPptx && hasXlsm == null) return false;
 
-    var request = _request;
-    if (request == null) {
-      final requestFile = File(
-        '${Directory(path).path}${Platform.pathSeparator}評価依頼書.txt',
-      );
-      final caseRequest = File(
-        '${Directory(path).parent.path}${Platform.pathSeparator}評価依頼書.txt',
-      );
-      for (final file in [requestFile, caseRequest]) {
-        if (!await file.exists()) continue;
-        final bytes = await file.readAsBytes();
-        final text = _decodeRequestText(bytes);
-        request = parseEvaluationRequest(text);
-        if (request != null) break;
-      }
+    EvaluationRequest? request;
+    final caseDirectory = reportDir.path.endsWith('${Platform.pathSeparator}評価')
+        ? reportDir.parent
+        : Directory(path);
+    final requestFile = File('${caseDirectory.path}${Platform.pathSeparator}評価依頼書.txt');
+    if (await requestFile.exists()) {
+      request = parseEvaluationRequest(_decodeRequestText(await requestFile.readAsBytes()));
     }
+    if (!mounted) return true;
     if (request == null) {
       _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
       return true;
     }
 
-    final caseDirectory = reportDir.path.endsWith('${Platform.pathSeparator}評価')
-        ? File(reportDir.path).parent.path
-        : path;
-    var named = EvaluationCase(
-      request: request,
-      caseDirectory: caseDirectory,
-      reportDirectory: reportDir.path,
-      alreadyExisted: true,
-    );
-    setState(() {
-      _request = request;
-      _evaluationCase = named;
-    });
-    final reportName = await _renameSelectedTemplates(named);
-    if (!mounted || reportName == null) return true;
-    named = EvaluationCase(
-      request: request,
-      caseDirectory: named.caseDirectory,
-      reportDirectory: named.reportDirectory,
-      alreadyExisted: true,
-      reportName: reportName,
-    );
-    setState(() => _evaluationCase = named);
-    final appState = AppScope.stateOf(context);
-    appState.setPaper(_paper);
-    appState.setReportPreset(_preset);
-    appState.setEvaluationCase(named);
-    appState.reach(WorkflowStep.documents);
-    _showNotice(l10n.evalFolderExists, isError: false);
+    await _openExistingCase(caseDirectory, request);
     return true;
   }
 
@@ -255,6 +221,7 @@ class _StartScreenState extends State<StartScreen> {
       }
       overwrite = true;
     }
+    if (!await confirmUnsavedEdits(context) || !mounted) return;
     setState(() {
       _preparing = true;
       _notice = l10n.evalCreatingFolder;
@@ -269,7 +236,7 @@ class _StartScreenState extends State<StartScreen> {
       );
       if (!mounted) return;
       setState(() => _evaluationCase = created);
-      await clearEditorWorkspace(created.reportDirectory);
+      await resolveCaseWorkspace(created.reportDirectory, importLegacy: false);
       final reportName = await _renameSelectedTemplates(created);
       if (!mounted || reportName == null) return;
       final named = EvaluationCase(
@@ -284,6 +251,14 @@ class _StartScreenState extends State<StartScreen> {
         // 上書き時は画面で選んだ用紙・型のまま
       });
       final appState = AppScope.stateOf(context);
+      if (shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: appState.hasOpenProject,
+        openReportDirectory: appState.evaluationCase?.reportDirectory,
+        targetReportDirectory: named.reportDirectory,
+      )) {
+        reportSession.close();
+        appState.closeProject();
+      }
       appState.setPaper(_paper);
       appState.setReportPreset(_preset);
       appState.setEvaluationCase(named);
@@ -308,6 +283,9 @@ class _StartScreenState extends State<StartScreen> {
     Directory caseDirectory,
     EvaluationRequest request,
   ) async {
+    final current = AppScope.stateOf(context).evaluationCase;
+    if (current?.reportDirectory != reportDirectoryOf(caseDirectory) &&
+        (!await confirmUnsavedEdits(context) || !mounted)) return;
     final l10n = AppLocalizations.of(context);
     setState(() {
       _preparing = true;
@@ -319,7 +297,7 @@ class _StartScreenState extends State<StartScreen> {
       final existing = await prepareExistingEvaluationReport(
         reportDirectory: reportDirectory,
       );
-      final workspace = editorWorkspaceFor(reportDirectory);
+      final workspace = await resolveCaseWorkspace(reportDirectory);
       final workspacePaper = await readWorkspacePaper(workspace);
       final workspacePreset = await readWorkspacePreset(workspace);
       final paper = workspacePaper ?? existing.paper;
@@ -348,6 +326,15 @@ class _StartScreenState extends State<StartScreen> {
       );
       setState(() => _evaluationCase = named);
       final appState = AppScope.stateOf(context);
+      if (shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: appState.hasOpenProject,
+        openReportDirectory: appState.evaluationCase?.reportDirectory,
+        targetReportDirectory: reportDirectory,
+      )) {
+        reportSession.close();
+        appState.closeProject();
+      }
+      _request = request;
       appState.setPaper(paper);
       appState.setReportPreset(preset);
       appState.setEvaluationCase(named);
@@ -382,7 +369,7 @@ class _StartScreenState extends State<StartScreen> {
                   preset: _preset,
                   busy: busy,
                   request: _request,
-                  evaluationCase: _evaluationCase,
+                  evaluationCase: state.evaluationCase == null ? null : _evaluationCase,
                   onPaperChanged: (value) {
                     setState(() => _paper = value);
                     AppScope.stateOf(context).setPaper(value);

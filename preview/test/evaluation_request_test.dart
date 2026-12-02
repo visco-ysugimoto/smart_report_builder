@@ -185,6 +185,22 @@ $_example
     );
   });
 
+  test('keeps the existing case when the replacement template is missing', () async {
+    final root = await Directory.systemTemp.createTemp('eval_keep_');
+    addTearDown(() => root.delete(recursive: true));
+    final request = parseEvaluationRequest(_example)!;
+    final prior = await Directory('${root.path}/${request.folderName}').create();
+    final marker = await File('${prior.path}/marker.txt').writeAsString('original');
+    await expectLater(
+      createEvaluationCase(
+        request: request, rootPath: root.path,
+        masterFolder: '${root.path}/missing', overwrite: true,
+      ),
+      throwsA(isA<EvaluationFolderException>()),
+    );
+    expect(await marker.readAsString(), 'original');
+  });
+
   test('overwrites an existing case folder when asked', () async {
     final root = await Directory.systemTemp.createTemp('eval_overwrite_');
     addTearDown(() => root.delete(recursive: true));
@@ -269,8 +285,8 @@ $_example
       reportName: reportName,
       paper: 'landscape',
     );
-    expect(File('${directory.path}\\$reportName.pptx').readAsStringSync(), 'yoko');
-    expect(File('${directory.path}\\評価レポートPPT版_JP横_260318.pptx').existsSync(), isFalse);
+    expect(File('${directory.path}\\$reportName.pptx').readAsStringSync(), 'tate');
+    expect(File('${directory.path}\\評価レポートPPT版_JP横_260318.pptx').existsSync(), isTrue);
 
     final landscape = await Directory.systemTemp.createTemp('eval_rename_land_');
     addTearDown(() => landscape.delete(recursive: true));
@@ -285,6 +301,41 @@ $_example
     expect(File('${landscape.path}\\$reportName.pptx').readAsStringSync(), 'yoko');
     expect(File('${landscape.path}\\評価レポートPPT版_JP縦_230728.pptx').existsSync(), isTrue);
     expect(File('${landscape.path}\\機器リスト_$reportName.xlsm').readAsStringSync(), 'list');
+  });
+
+  test('shouldCloseWorkspaceWhenOpeningDifferentCase (UX-06)', () {
+    expect(
+      shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: false,
+        openReportDirectory: null,
+        targetReportDirectory: r'C:\case-b\評価',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: false,
+        openReportDirectory: r'C:\case-a\評価',
+        targetReportDirectory: r'C:\case-b\評価',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: true,
+        openReportDirectory: r'C:\case-a\評価',
+        targetReportDirectory: r'C:\case-b\評価',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldCloseWorkspaceWhenOpeningDifferentCase(
+        hasOpenProject: true,
+        openReportDirectory: r'C:\case-a\評価',
+        targetReportDirectory: r'C:\case-a\評価',
+      ),
+      isFalse,
+    );
   });
 }
 

@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+from os import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from lxml import etree
 from pptx import Presentation
@@ -60,7 +62,7 @@ def write_pptx_slides(
     presentation.slide_height = Emu(pt_to_emu(results[0].slide_height_pt))
     for result in results:
         _fill_slide(presentation.slides.add_slide(_blank_layout(presentation)), result)
-    presentation.save(destination)
+    _save_presentation(presentation, destination)
 
 
 def _write_into_template(
@@ -81,7 +83,14 @@ def _write_into_template(
         title = _title_shape(slide, result.title_shape_name)
         replace_shape_text(title, result.title_text or DEFAULT_PAGE_TITLE)
         _fill_slide(slide, result, prefix=APP_SHAPE_PREFIX, font_name=result.title_font)
-    presentation.save(destination)
+    _save_presentation(presentation, destination)
+
+
+def _save_presentation(presentation, destination: Path) -> None:
+    with TemporaryDirectory(prefix=".srb-pptx-", dir=destination.parent) as directory:
+        temporary = Path(directory) / destination.name
+        presentation.save(temporary)
+        replace(temporary, destination)
 
 
 def _template_base(template: Path, prior: Path | None) -> Path:

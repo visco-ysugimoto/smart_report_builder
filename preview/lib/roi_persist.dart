@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/session_ipc.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 
@@ -26,10 +27,23 @@ const _sessionDirectCommands = {
   'sync-svg-list',
 };
 
+class _SessionWaiter {
+  _SessionWaiter({
+    required this.requestId,
+    required this.generation,
+    required this.completer,
+  });
+
+  final int requestId;
+  final int generation;
+  final Completer<String> completer;
+}
+
 class ReportSession {
   Process? _process;
   Future<void> _queue = Future<void>.value();
-  Completer<String>? _waiter;
+  _SessionWaiter? _waiter;
+  final SessionReplyGate _ipc = SessionReplyGate();
   String? _layoutPath;
   String? layoutJson;
   String? projectJson;
@@ -83,10 +97,10 @@ class ReportSession {
     });
   }
 
-  Future<void> save() {
+  Future<void> save({String? export, String? base}) {
     return _enqueue(() async {
       await _requireProcess();
-      final reply = await _request({'op': 'save'});
+      final reply = await _request({'op': 'save', if (export != null) 'export': export, if (base != null) 'base': base});
       if (reply['code'] != 0) {
         throw FormatException(_replyError(reply, _l.errSaveFailed));
       }
@@ -144,15 +158,31 @@ class ReportSession {
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
+          if (!identical(_process, process)) return;
           final waiter = _waiter;
-          if (waiter != null && !waiter.isCompleted && line.isNotEmpty) {
-            waiter.complete(line);
+          if (waiter == null || waiter.completer.isCompleted || line.isEmpty) {
+            return;
           }
+          final replyId = SessionReplyGate.replyIdFromLine(line);
+          if (!_ipc.shouldAcceptReply(
+            replyId: replyId,
+            expectedRequestId: waiter.requestId,
+            waiterGeneration: waiter.generation,
+          )) {
+            return;
+          }
+          waiter.completer.complete(line);
         });
+    process.stderr.drain<void>();
     process.exitCode.then((_) {
       if (identical(_process, process)) {
         _process = null;
         _opened = false;
+        _ipc.invalidateGeneration();
+        final waiter = _waiter;
+        if (waiter != null && !waiter.completer.isCompleted) {
+          waiter.completer.completeError(FormatException(_l.errEditorNotRunning));
+        }
       }
     });
   }
@@ -168,14 +198,34 @@ class ReportSession {
     if (process == null) {
       throw FormatException(_l.errEditorNotRunning);
     }
+    final requestId = _ipc.allocateRequestId();
     final waiter = Completer<String>();
-    _waiter = waiter;
-    process.stdin.writeln(jsonEncode(body));
-    await process.stdin.flush();
-    final line = await waiter.future.timeout(
-      const Duration(minutes: 3),
-      onTimeout: () => throw FormatException(_l.errEditorTimeout),
+    final pending = _SessionWaiter(
+      requestId: requestId,
+      generation: _ipc.generation,
+      completer: waiter,
     );
+    _waiter = pending;
+    final response = waiter.future.timeout(
+      const Duration(minutes: 3),
+      onTimeout: () {
+        _ipc.invalidateGeneration();
+        if (identical(_process, process)) {
+          _process = null;
+          _opened = false;
+          process.kill();
+        }
+        throw FormatException(_l.errEditorTimeout);
+      },
+    );
+    process.stdin.writeln(jsonEncode({...body, 'id': requestId}));
+    final String line;
+    try {
+      final results = await Future.wait<Object?>([response, process.stdin.flush()], eagerError: true);
+      line = results.first as String;
+    } finally {
+      _waiter = null;
+    }
     final decoded = jsonDecode(line);
     if (decoded is! Map) {
       throw FormatException(_l.errEditorReply);
@@ -673,6 +723,30 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
     final output = (await _dialogOutput(script, _l.errPickFile)).trim();
     if (output.isEmpty) return null;
     return output;
+  }, null);
+}
+
+Future<String?> pickPptxSavePath(String initialPath) {
+  return _oneFileDialog(() async {
+    final file = File(initialPath).absolute;
+    final script = r'''
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.SaveFileDialog
+$dialog.Filter = 'PowerPoint (*.pptx)|*.pptx'
+$dialog.DefaultExt = 'pptx'
+$dialog.AddExtension = $true
+$dialog.OverwritePrompt = $true
+$dialog.InitialDirectory = '__DIR__'
+$dialog.FileName = '__NAME__'
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::Out.WriteLine($dialog.FileName)
+}
+'''.replaceAllMapped(RegExp('__DIR__|__NAME__'), (match) {
+      final value = match[0] == '__DIR__' ? file.parent.path : file.uri.pathSegments.last;
+      return value.replaceAll("'", "''");
+    });
+    final output = (await _dialogOutput(script, _l.errPickFile)).trim();
+    return output.isEmpty ? null : output;
   }, null);
 }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,56 @@ import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/screens/camera_layout_screen.dart';
 
 void main() {
+  test('moves a root optical_layout.json into .smart-report', () async {
+    final root = await Directory.systemTemp.createTemp('optical-spec-');
+    addTearDown(() => root.delete(recursive: true));
+    final legacy = File('${root.path}${Platform.pathSeparator}$opticalLayoutFileName');
+    await legacy.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[]}');
+
+    final path = await resolveOpticalLayoutSpecPath(root.path);
+    expect(path, opticalLayoutSpecPath(root.path));
+    expect(await File(path).exists(), isTrue);
+    expect(await legacy.exists(), isFalse);
+    expect(
+      path.contains('$smartReportWorkspaceName${Platform.pathSeparator}'),
+      isTrue,
+    );
+  });
+
+  test('keeps the workspace copy and deletes a leftover root file', () async {
+    final root = await Directory.systemTemp.createTemp('optical-spec-both-');
+    addTearDown(() => root.delete(recursive: true));
+    final preferred = File(opticalLayoutSpecPath(root.path));
+    await preferred.parent.create(recursive: true);
+    await preferred.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":true}');
+    final legacy = File(legacyOpticalLayoutSpecPath(root.path));
+    await legacy.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":false}');
+
+    final path = await resolveOpticalLayoutSpecPath(root.path);
+    expect(path, preferred.path);
+    expect(await legacy.exists(), isFalse);
+    expect(await File(path).readAsString(), contains('"kept":true'));
+  });
+
+  test('validates optical input before applying automatic defaults', () {
+    expect(invalidOpticalNumber(''), isFalse);
+    expect(parseOptionalNumber('１５０'), 150);
+    expect(invalidOpticalNumber('15O'), isTrue);
+    expect(invalidOpticalNumber('NaN'), isTrue);
+    expect(invalidOpticalNumber('Infinity'), isTrue);
+  });
+
+  test('equipment reload preserves distances on the matching camera only', () {
+    OpticalCamera camera(String id, {double? distance}) => OpticalCamera(
+      id: id, stage: 'stage', cameraModel: 'Model', lensModel: 'Lens', wdMm: distance,
+    );
+    final saved = OpticalSpec(cameras: [camera('C1', distance: 150)]);
+    final incoming = OpticalSpec(cameras: [camera('C1'), camera('C2')]);
+    final merged = saved.withEquipment(incoming);
+    expect(merged.cameras.map((item) => item.wdMm), [150, null]);
+    expect(merged.equipmentLabels.difference(saved.equipmentLabels), hasLength(1));
+  });
+
   test('blank fields stay null and full-width digits become numbers', () {
     expect(parseOptionalNumber(''), isNull);
     expect(parseOptionalNumber('  '), isNull);
@@ -56,7 +107,7 @@ void main() {
     expect(again.stages.first.workWidthMm, isNull);
     expect(again.cameras.first.wdMm, isNull);
     expect(again.cameras.first.cableModel, isNull);
-    expect(again.lights.first.kind, 'coaxial');
+    expect(again.lights.first.kind, 'front');
     expect(again.toJson()['schema_version'], 1);
     expect(again.showLwd, isTrue);
     expect(again.showWd, isTrue);

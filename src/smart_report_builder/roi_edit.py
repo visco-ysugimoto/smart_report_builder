@@ -1821,7 +1821,7 @@ def _publish_restored(
         _publish_pptx(result, pptx_path, layout_path, project_path=project_path, project=project)
 
 
-def _save_outputs(
+def save_outputs(
     project: Project,
     project_path: str,
     layout_path: str | None,
@@ -1840,6 +1840,9 @@ def _save_outputs(
         _announce_layout(layout_path)
     if pptx_path:
         _publish_pptx(result, pptx_path, layout_path, project_path=project_path, project=project)
+
+
+_save_outputs = save_outputs
 
 
 def _announce_layout(layout_path: str | Path) -> None:

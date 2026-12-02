@@ -71,6 +71,47 @@ class CoverFields:
         )
 
 
+def read_evaluation_cover(path: Path) -> dict[str, str]:
+    """Read back editable fields from an evaluation report written by the builder."""
+    presentation = Presentation(str(path))
+    title = _find_title_slide(presentation)
+    result = _find_result_slide(presentation)
+    if title is None or result is None:
+        return {}
+    body = _shape_named(result, "TextResultBox")
+    if body is None:
+        return {}
+    values = {}
+    title_box = _shape_named(title, "TextTitleBox")
+    if title_box is not None:
+        lines = _plain(title_box).split("\n")
+        if len(lines) == 3:
+            values.update(account=lines[0], contact=lines[1], project=lines[2].removeprefix("【").removesuffix("】"))
+    dates = _shape_named(title, "TextDateBox")
+    if dates is not None:
+        text = _plain(dates)
+        created, _, updated = text.partition("最終更新日：")
+        if created.startswith("初版作成日："):
+            values["createdOn"] = created.removeprefix("初版作成日：").strip()
+        if _:
+            values["updatedOn"] = updated.strip()
+    work = _shape_named(title, "TextWorkInfBox")
+    if work is not None:
+        keys = {"製品名称": "productName", "製品サイズ": "productSize", "検査項目": "inspection"}
+        for line in _plain(work).splitlines():
+            label, sep, value = line.partition("：")
+            if sep and label.strip() in keys:
+                values[keys[label.strip()]] = value
+    text = _plain(body)
+    before, sep, opinion = text.partition("見解\t：")
+    if sep:
+        values["opinion"] = opinion
+    _, sep, result_text = before.partition("評価結果\t：")
+    if sep:
+        values["result"] = result_text.rstrip("\n")
+    return values
+
+
 def fill_evaluation_cover(path: str | Path, fields: CoverFields) -> None:
     """評価レポート pptx の表紙と評価結果を更新して、同じパスへ保存する。"""
     destination = Path(path)

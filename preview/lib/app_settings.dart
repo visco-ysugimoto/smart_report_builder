@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
+import 'package:smart_report_preview/optical_layout.dart'
+    show smartReportWorkspaceName;
 
 /// 部品図の参照元。online = SharePoint List、offline = ローカルフォルダ。
 const svgSourceOnline = 'online';
@@ -233,7 +235,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> save(ReportDefaults value) async {
-    _defaults = ReportDefaults(
+    final next = ReportDefaults(
       caseRoot: value.caseRoot.trim(),
       masterFolder: value.masterFolder.trim(),
       landscapePptx: value.landscapePptx.trim(),
@@ -248,15 +250,20 @@ class AppSettings extends ChangeNotifier {
       axisColor: value.axisColor.trim(),
       lightLabelColor: value.lightLabelColor.trim(),
     );
-    notifyListeners();
+    final file = _storage;
+    await file.parent.create(recursive: true);
+    final staging = await file.parent.createTemp('.settings-');
     try {
-      final file = _storage;
-      await file.parent.create(recursive: true);
-      await file.writeAsString(
-        '${const JsonEncoder.withIndent('  ').convert(_defaults.toJson())}\n',
+      final pending = File('${staging.path}${Platform.pathSeparator}settings.json');
+      await pending.writeAsString(
+        '${const JsonEncoder.withIndent('  ').convert(next.toJson())}\n',
+        flush: true,
       );
-    } on IOException {
-      return;
+      await pending.rename(file.path);
+      _defaults = next;
+      notifyListeners();
+    } finally {
+      await staging.delete(recursive: true);
     }
   }
 
@@ -274,6 +281,85 @@ String editorWorkspaceFor(String reportDirectory, {String? storageRoot}) {
   final root = storageRoot ?? smartReportStorageRoot();
   final key = _workspaceKey(reportDirectory);
   return '$root${Platform.pathSeparator}workspaces${Platform.pathSeparator}$key';
+}
+
+/// Keep project data and managed images together when an evaluation folder moves.
+Future<String> resolveCaseWorkspace(String reportDirectory, {
+  String? storageRoot,
+  bool importLegacy = true,
+}) async {
+  final report = Directory(reportDirectory).absolute;
+  final destination = Directory(
+    '${report.path}${Platform.pathSeparator}$smartReportWorkspaceName',
+  );
+  if (await destination.exists()) return destination.path;
+  final legacy = Directory(editorWorkspaceFor(reportDirectory, storageRoot: storageRoot));
+  final staging = await report.createTemp('.workspace-');
+  try {
+    if (importLegacy && await File('${legacy.path}/project.json').exists()) {
+      await for (final entity in legacy.list(recursive: true, followLinks: false)) {
+        final relative = entity.path.substring(legacy.path.length + 1);
+        final target = '${staging.path}/$relative';
+        if (entity is Directory) {
+          await Directory(target).create(recursive: true);
+        } else if (entity is File) {
+          await File(target).parent.create(recursive: true);
+          await entity.copy(target);
+        }
+      }
+      for (final suffix in ['', '.undo', '.redo']) {
+        final file = File('${staging.path}/project.json$suffix');
+        if (await file.exists()) {
+          final updated = _rebaseLegacyProject(await file.readAsString(), legacy, report);
+          await file.writeAsString(updated, flush: true);
+        }
+      }
+      final history = File('${staging.path}/project.json.history.json');
+      if (await history.exists()) {
+        final entries = jsonDecode(await history.readAsString()) as Map;
+        for (final key in ['undo', 'redo']) {
+          final versions = entries[key] as List?;
+          if (versions == null) continue;
+          entries[key] = [
+            for (final version in versions.cast<String>())
+              base64Encode(utf8.encode(_rebaseLegacyProject(
+                utf8.decode(base64Decode(version)), legacy, report,
+              ))),
+          ];
+        }
+        await history.writeAsString(jsonEncode(entries), flush: true);
+      }
+    }
+    try {
+      await staging.rename(destination.path);
+    } on FileSystemException {
+      if (!await destination.exists()) rethrow;
+    }
+    return destination.path;
+  } finally {
+    if (await staging.exists()) await staging.delete(recursive: true);
+  }
+}
+
+String _rebaseLegacyProject(String source, Directory legacy, Directory report) {
+  final document = jsonDecode(source) as Map;
+  final assets = document['assets'];
+  if (assets is List) {
+    for (final asset in assets.whereType<Map>()) {
+      final raw = asset['path'];
+      if (raw is! String) continue;
+      final resolved = legacy.uri.resolveUri(Uri.file(raw)).normalizePath();
+      final uri = resolved.toString();
+      if (uri.startsWith(legacy.uri.toString())) {
+        asset['path'] = Uri.decodeComponent(uri.substring(legacy.uri.toString().length));
+      } else if (uri.startsWith(report.uri.toString())) {
+        asset['path'] = '../${Uri.decodeComponent(uri.substring(report.uri.toString().length))}';
+      } else {
+        asset['path'] = resolved.toFilePath();
+      }
+    }
+  }
+  return jsonEncode(document);
 }
 
 String smartReportStorageRoot() {
@@ -346,6 +432,20 @@ Future<void> clearEditorWorkspace(
   }
 }
 
+/// 作業フォルダに project.json があり、JSON として Map として読めるか。
+Future<bool> isReadableWorkspaceProject(String workspace) async {
+  final file = File('$workspace${Platform.pathSeparator}project.json');
+  if (!await file.exists()) return false;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    return decoded is Map;
+  } on FormatException {
+    return false;
+  } on IOException {
+    return false;
+  }
+}
+
 /// 作業フォルダの project.json から用紙の向きを読む。無ければ null。
 Future<String?> readWorkspacePaper(String workspace) async {
   final file = File('$workspace${Platform.pathSeparator}project.json');
@@ -375,35 +475,41 @@ Future<String?> readWorkspacePreset(String workspace) async {
     final decoded = jsonDecode(await file.readAsString());
     if (decoded is! Map) return null;
     final layouts = decoded['layouts'];
-    if (layouts is! List || layouts.isEmpty) return null;
-    final first = layouts.first;
-    if (first is! Map) return null;
-    final master = first['contentMaster'];
+    final first = layouts is List && layouts.isNotEmpty ? layouts.first : null;
+    final master = first is Map ? first['contentMaster'] : decoded['contentMaster'];
     if (master is! Map) return null;
-    final id = '${master['id'] ?? ''}';
-    final name = '${master['name'] ?? ''}';
-    if (id.contains('overall-zoom') || name.contains('拡大')) {
-      return 'overall-zoom';
-    }
     final root = master['root'];
+    if (_manuallyPlaced(root)) return 'custom';
+    final name = '${master['name'] ?? ''}';
+    if (name.contains('拡大')) return 'overall-zoom';
     final frames = _countImageFrames(root);
-    final arrangement = _arrangementOf(root);
     if (frames <= 0) return null;
-    if (arrangement == 'grid' && frames == 4) return 'grid-2x2';
-    if (arrangement == 'vertical') {
-      return frames == 3 ? 'vertical-3' : 'vertical-2';
+    final block = _imageBlock(root);
+    if (block == null) return 'custom';
+    if (block['kind'] == 'grid') {
+      final columns = block['columns'];
+      if (columns is! int || columns <= 0 || frames % columns != 0) return 'custom';
+      final preset = 'grid-${frames ~/ columns}x$columns';
+      return const {'grid-2x2', 'grid-2x3', 'grid-3x2', 'grid-3x3'}.contains(preset) ? preset : 'custom';
     }
-    return switch (frames) {
-      1 => 'horizontal-1',
-      3 => 'horizontal-3',
-      4 => 'horizontal-4',
-      _ => 'horizontal-2',
-    };
+    if (frames == 1) return 'horizontal-1';
+    final direction = block['direction'];
+    if (direction == 'vertical' && frames <= 3 || direction == 'horizontal' && frames <= 4) {
+      return '$direction-$frames';
+    }
+    return 'custom';
   } on FormatException {
     return null;
   } on IOException {
     return null;
   }
+}
+
+bool _manuallyPlaced(Object? node) {
+  if (node is! Map) return false;
+  if (node['freeRect'] != null) return true;
+  final children = node['children'];
+  return children is List && children.any(_manuallyPlaced);
 }
 
 int _countImageFrames(Object? node) {
@@ -419,20 +525,16 @@ int _countImageFrames(Object? node) {
   return total;
 }
 
-String? _arrangementOf(Object? node) {
+Map? _imageBlock(Object? node) {
   if (node is! Map) return null;
-  final kind = '${node['kind'] ?? ''}';
-  if (kind == 'grid') return 'grid';
-  if (kind == 'stack') {
-    final direction = '${node['direction'] ?? ''}';
-    if (direction == 'vertical') return 'vertical';
-    return 'horizontal';
-  }
   final children = node['children'];
   if (children is! List) return null;
+  if (children.isNotEmpty && children.every((child) => child is Map && child['kind'] == 'image_frame')) {
+    return node;
+  }
   for (final child in children) {
-    final found = _arrangementOf(child);
-    if (found != null) return found;
+    final block = _imageBlock(child);
+    if (block != null) return block;
   }
   return null;
 }

@@ -133,6 +133,8 @@ def register_ordered_assets(project: Project, records: list[dict]) -> tuple[int,
     updated = 0
     ids: list[str] = []
     known = {}
+    used_ids = {asset.id for asset in project.assets}
+    next_number = 1
     for asset in project.assets:
         try:
             known[str(Path(asset.path).resolve())] = asset
@@ -154,8 +156,12 @@ def register_ordered_assets(project: Project, records: list[dict]) -> tuple[int,
         asset = known.get(resolved)
         if asset is None:
             width, height = _read_image_size(path)
+            while f"asset-{next_number}" in used_ids:
+                next_number += 1
+            asset_id = f"asset-{next_number}"
+            next_number += 1
             asset = Asset(
-                id=_next_asset_id(project),
+                id=asset_id,
                 path=resolved,
                 width_px=width,
                 height_px=height,
@@ -976,13 +982,6 @@ def _blank(value) -> str | None:
     text = str(value).strip()
     return text or None
 
-
-def _next_asset_id(project: Project) -> str:
-    used = {item.id for item in project.assets}
-    number = 1
-    while f"asset-{number}" in used:
-        number += 1
-    return f"asset-{number}"
 
 
 def _read_image_size(path: Path) -> tuple[int, int]:

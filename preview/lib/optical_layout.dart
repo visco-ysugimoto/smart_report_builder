@@ -1,9 +1,40 @@
 import 'dart:convert';
+import 'dart:io';
 
 /// 配置パターン。コアの PATTERNS と同じ並び。
 const opticalLayoutPatterns = ['並列', '対向(上下)', '対向(左右)', '直角', 'V字'];
 
 const opticalLayoutFileName = 'optical_layout.json';
+
+/// 案件作業フォルダ名。編集データと光学仕様をここに集約する。
+const smartReportWorkspaceName = '.smart-report';
+
+/// 光学仕様の保存先（`.smart-report/optical_layout.json`）。
+String opticalLayoutSpecPath(String reportDirectory) =>
+    '$reportDirectory${Platform.pathSeparator}$smartReportWorkspaceName'
+    '${Platform.pathSeparator}$opticalLayoutFileName';
+
+/// 旧形式の保存先（評価フォルダ直下）。移行用。
+String legacyOpticalLayoutSpecPath(String reportDirectory) =>
+    '$reportDirectory${Platform.pathSeparator}$opticalLayoutFileName';
+
+/// 光学仕様パスを決め、直下に残っていた旧ファイルがあれば `.smart-report` へ移す。
+Future<String> resolveOpticalLayoutSpecPath(String reportDirectory) async {
+  final preferred = File(opticalLayoutSpecPath(reportDirectory));
+  final legacy = File(legacyOpticalLayoutSpecPath(reportDirectory));
+  await preferred.parent.create(recursive: true);
+  if (!await preferred.exists() && await legacy.exists()) {
+    try {
+      await legacy.rename(preferred.path);
+    } on FileSystemException {
+      await legacy.copy(preferred.path);
+      await legacy.delete();
+    }
+  } else if (await preferred.exists() && await legacy.exists()) {
+    await legacy.delete();
+  }
+  return preferred.path;
+}
 
 const opticalBaseWork = 'ワーク';
 
@@ -107,6 +138,45 @@ class OpticalSpec {
       'lights': lights.map((light) => light.toJson()).toList(),
     };
   }
+
+  OpticalSpec withEquipment(OpticalSpec equipment) {
+    final previousCameras = {
+      for (final camera in cameras) (camera.stage, camera.id, camera.cameraModel, camera.lensModel): camera,
+    };
+    final previousLights = {
+      for (final light in lights) (light.stage, light.id, light.model): light,
+    };
+    for (final camera in equipment.cameras) {
+      final previous = previousCameras[(camera.stage, camera.id, camera.cameraModel, camera.lensModel)];
+      if (previous == null) continue;
+      camera.tiltDeg = previous.tiltDeg;
+      camera.wdMm = previous.wdMm;
+      camera.offsetXMm = previous.offsetXMm;
+    }
+    for (final light in equipment.lights) {
+      final previous = previousLights[(light.stage, light.id, light.model)];
+      if (previous == null) continue;
+      light.distanceMm = previous.distanceMm;
+      light.angleDeg = previous.angleDeg;
+      light.kind = previous.kind;
+      if (previous.base == opticalBaseWork ||
+          equipment.camerasOf(light.stage).any((camera) => camera.id == previous.base)) {
+        light.base = previous.base;
+      }
+    }
+    return OpticalSpec(
+      schemaVersion: equipment.schemaVersion, workWidthMm: workWidthMm, scale: scale,
+      showSettings: showSettings, showLwd: showLwd, showWd: showWd,
+      svgRoot: equipment.svgRoot, appearance: Map.of(appearance),
+      stages: [for (final stage in equipment.stages) stageNamed(stage.name) ?? stage],
+      cameras: equipment.cameras, lights: equipment.lights,
+    );
+  }
+
+  Set<String> get equipmentLabels => {
+    for (final camera in cameras) '${camera.stage} · ${camera.id} · ${camera.cameraModel} · ${camera.lensModel}',
+    for (final light in lights) '${light.stage} · ${light.id} · ${light.model}',
+  };
 
   void applyAppearance(Map<String, String> colors) {
     appearance
@@ -448,8 +518,12 @@ class OpticalLayoutException implements Exception {
 double? parseOptionalNumber(String raw) {
   final text = normalizeNumberText(raw);
   if (text.isEmpty) return null;
-  return double.tryParse(text);
+  final value = double.tryParse(text);
+  return value != null && value.isFinite ? value : null;
 }
+
+bool invalidOpticalNumber(String raw) =>
+    raw.trim().isNotEmpty && parseOptionalNumber(raw) == null;
 
 String normalizeNumberText(String raw) {
   const full = '０１２３４５６７８９．－＋';

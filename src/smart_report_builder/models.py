@@ -316,6 +316,26 @@ class Dataset:
 
 
 @dataclass
+class AssetRelation:
+    """素材間の関係。ROI の自動継承に使うのは確認済みの座標変換だけ。
+
+    ``kind``:
+    - ``same_subject``: 同一対象（座標は一致しないことがある）
+    - ``derived_from``: 派生画像
+    - ``coordinate_transform``: 正規化座標上のアフィン対応
+
+    ``matrix`` は正規化座標 (0〜1) 上の ``x' = a*x + b*y + c``, ``y' = d*x + e*y + f``。
+    ``confirmed`` が True の ``coordinate_transform`` だけが ROI 継承に使われる。
+    """
+
+    kind: Literal["same_subject", "derived_from", "coordinate_transform"]
+    from_asset_id: str
+    to_asset_id: str
+    matrix: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    confirmed: bool = False
+
+
+@dataclass
 class SlideInstance:
     id: str
     content_master_id: str
@@ -352,6 +372,7 @@ class Project:
     datasets: list[Dataset] = field(default_factory=list)
     layouts: list[LayoutDefinition] = field(default_factory=list)
     report_slides: list[ReportSlide] = field(default_factory=list)
+    asset_relations: list[AssetRelation] = field(default_factory=list)
     active_slide_id: str | None = None
     schema_version: int = SCHEMA_VERSION
 
@@ -433,6 +454,10 @@ def project_to_dict(project: Project) -> dict[str, Any]:
     }
     if project.datasets:
         payload["datasets"] = [_dataset_to_dict(item) for item in project.datasets]
+    if project.asset_relations:
+        payload["assetRelations"] = [
+            _asset_relation_to_dict(item) for item in project.asset_relations
+        ]
     if len(project.report_slides) > 1 or len(project.layouts) > 1:
         payload["layouts"] = [_layout_to_dict(item) for item in project.layouts]
         payload["slides"] = [_report_slide_to_dict(item) for item in project.report_slides]
@@ -624,6 +649,9 @@ def project_from_dict(data: dict[str, Any]) -> Project:
         datasets=[_dataset_from_dict(item) for item in data.get("datasets", [])],
         layouts=layouts,
         report_slides=report_slides,
+        asset_relations=[
+            _asset_relation_from_dict(item) for item in data.get("assetRelations", [])
+        ],
         active_slide_id=active_slide_id,
     )
 
@@ -700,6 +728,97 @@ def _dataset_from_dict(data: dict[str, Any]) -> Dataset:
         name=str(_required(data, "name")),
         asset_ids=[str(item) for item in data.get("assetIds", [])],
     )
+
+
+def _asset_relation_to_dict(relation: AssetRelation) -> dict[str, Any]:
+    return {
+        "kind": relation.kind,
+        "fromAssetId": relation.from_asset_id,
+        "toAssetId": relation.to_asset_id,
+        "matrix": list(relation.matrix),
+        "confirmed": relation.confirmed,
+    }
+
+
+def _asset_relation_from_dict(data: dict[str, Any]) -> AssetRelation:
+    kind = str(_required(data, "kind"))
+    if kind not in {"same_subject", "derived_from", "coordinate_transform"}:
+        raise ValueError(f"unknown asset relation kind: {kind}")
+    raw = data.get("matrix", [1, 0, 0, 0, 1, 0])
+    if not isinstance(raw, list) or len(raw) != 6:
+        raise ValueError("asset relation matrix must have 6 numbers")
+    matrix = tuple(float(value) for value in raw)
+    return AssetRelation(
+        kind=kind,  # type: ignore[arg-type]
+        from_asset_id=str(_required(data, "fromAssetId")),
+        to_asset_id=str(_required(data, "toAssetId")),
+        matrix=(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]),
+        confirmed=bool(data.get("confirmed", False)),
+    )
+
+
+def invert_affine(matrix: tuple[float, float, float, float, float, float]) -> tuple[float, float, float, float, float, float] | None:
+    """2D アフィン行列の逆。特異なら None。"""
+    a, b, c, d, e, f = matrix
+    det = a * e - b * d
+    if abs(det) < 1e-12:
+        return None
+    return (
+        e / det,
+        -b / det,
+        (b * f - c * e) / det,
+        -d / det,
+        a / det,
+        (c * d - a * f) / det,
+    )
+
+
+def apply_affine(
+    matrix: tuple[float, float, float, float, float, float],
+    x: float,
+    y: float,
+) -> tuple[float, float]:
+    a, b, c, d, e, f = matrix
+    return a * x + b * y + c, d * x + e * y + f
+
+
+def transform_normalized_rect(
+    matrix: tuple[float, float, float, float, float, float],
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+) -> tuple[float, float, float, float]:
+    """矩形の四隅を写し、軸平行な外接矩形を返す。"""
+    corners = (
+        apply_affine(matrix, x, y),
+        apply_affine(matrix, x + width, y),
+        apply_affine(matrix, x, y + height),
+        apply_affine(matrix, x + width, y + height),
+    )
+    xs = [point[0] for point in corners]
+    ys = [point[1] for point in corners]
+    left = min(xs)
+    top = min(ys)
+    return left, top, max(xs) - left, max(ys) - top
+
+
+def confirmed_coordinate_transform(
+    project: Project,
+    from_asset_id: str,
+    to_asset_id: str,
+) -> tuple[float, float, float, float, float, float] | None:
+    """from→to の確認済み座標変換を返す。逆向きの定義があれば逆行列を使う。"""
+    if from_asset_id == to_asset_id:
+        return (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    for relation in project.asset_relations:
+        if relation.kind != "coordinate_transform" or not relation.confirmed:
+            continue
+        if relation.from_asset_id == from_asset_id and relation.to_asset_id == to_asset_id:
+            return relation.matrix
+        if relation.from_asset_id == to_asset_id and relation.to_asset_id == from_asset_id:
+            return invert_affine(relation.matrix)
+    return None
 
 
 def _design_to_dict(design: DesignMaster) -> dict[str, Any]:
