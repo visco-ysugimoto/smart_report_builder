@@ -18,40 +18,8 @@ Future<Uint8List> _baselineBytes(ZipCatalog catalog, String entry) {
   return future;
 }
 
-final _zipPreviewFutures = <(ZipCatalog, String, int), Future<Uint8List>>{};
-Future<void> _zipPreviewQueue = Future.value();
-
 Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry, int size) {
-  final key = (catalog, entry, size);
-  final existing = _zipPreviewFutures[key];
-  if (existing != null) return existing;
-  if (_zipPreviewFutures.length >= 48) {
-    _zipPreviewFutures.remove(_zipPreviewFutures.keys.first);
-  }
-  final future = _zipPreviewQueue.then((_) async {
-    if (!_zipPreviewFutures.containsKey(key)) throw StateError('Preview evicted');
-    final bytes = await extractZipImage(catalog, entry);
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final codec = await ui.instantiateImageCodecWithSize(buffer, getTargetSize: (width, height) {
-      if (width <= size && height <= size) return const ui.TargetImageSize();
-      return width >= height ? ui.TargetImageSize(width: size) : ui.TargetImageSize(height: size);
-    });
-    try {
-      final frame = await codec.getNextFrame();
-      try {
-        final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-        if (png == null) throw const FormatException('Invalid image');
-        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-      } finally {
-        frame.image.dispose();
-      }
-    } finally {
-      codec.dispose();
-    }
-  });
-  _zipPreviewFutures[key] = future;
-  _zipPreviewQueue = future.then<void>((_) {}, onError: (Object _, StackTrace stack) {});
-  return future;
+  return zipThumbnailPng(catalog: catalog, name: entry, size: size);
 }
 
 

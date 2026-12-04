@@ -248,39 +248,64 @@ class AppState extends ChangeNotifier {
     return next;
   }
 
-  void updateDocuments({LayoutResult? layout, String? projectJson}) {
+  void updateDocuments({
+    LayoutResult? layout,
+    String? projectJson,
+    Map<String, dynamic>? project,
+  }) {
     if (layout != null) _result = layout;
-    if (projectJson != null) {
+    if (project != null) {
+      _projectJson = projectJson ?? jsonEncode(project);
+      final templates = _templatesFromMap(project);
+      if (templates != null) {
+        _titleTemplate = templates.$1;
+        _captionTemplate = templates.$2;
+      }
+      _slideCount = _slideCountFromMap(project);
+    } else if (projectJson != null) {
       _projectJson = projectJson;
       final templates = _readTemplates(projectJson);
       if (templates != null) {
         _titleTemplate = templates.$1;
         _captionTemplate = templates.$2;
       }
+      _slideCount = _parseSlideCount(projectJson);
+    } else {
+      _slideCount = _parseSlideCount(_projectJson);
     }
-    _slideCount = _parseSlideCount(projectJson ?? _projectJson);
     notifyListeners();
+  }
+
+  (String, String)? _templatesFromMap(Map<String, dynamic> decoded) {
+    final master = decoded['contentMaster'];
+    if (master is! Map) return null;
+    final rule = master['assignmentRule'];
+    if (rule is! Map) return ('', '');
+    final texts = rule['textTemplates'];
+    var caption = '';
+    if (texts is List) {
+      for (final item in texts) {
+        if (item is Map && item['template'] is String) {
+          caption = item['template'] as String;
+          break;
+        }
+      }
+    }
+    final title = rule['titleTemplate'];
+    return ('${title ?? ''}', caption);
+  }
+
+  int _slideCountFromMap(Map<String, dynamic> decoded) {
+    final slides = decoded['slides'];
+    if (slides is List && slides.isNotEmpty) return slides.length;
+    return 1;
   }
 
   (String, String)? _readTemplates(String json) {
     try {
       final decoded = jsonDecode(json);
       if (decoded is! Map) return null;
-      final master = decoded['contentMaster'];
-      if (master is! Map) return null;
-      final rule = master['assignmentRule'];
-      if (rule is! Map) return ('', '');
-      final texts = rule['textTemplates'];
-      var caption = '';
-      if (texts is List) {
-        for (final item in texts) {
-          if (item is Map && item['template'] is String) {
-            caption = item['template'] as String;
-            break;
-          }
-        }
-      }
-      return ('${rule['titleTemplate'] ?? ''}', caption);
+      return _templatesFromMap(Map<String, dynamic>.from(decoded));
     } on FormatException {
       return null;
     }

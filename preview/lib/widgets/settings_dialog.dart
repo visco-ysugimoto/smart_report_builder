@@ -6,6 +6,7 @@ import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart'
     show pickFolder, pickPptxFile, pythonExecutableNearLayout, reportSession;
+import 'package:smart_report_preview/widgets/color_choice_field.dart';
 
 /// 案件フォルダの作成先と、縦横テンプレート・部品図・色の既定を変える。
 Future<void> showReportSettingsDialog(BuildContext context) {
@@ -44,15 +45,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _svgListId = TextEditingController(
     text: AppSettings.instance.defaults.svgListId,
   );
-  late final TextEditingController _dimColor = TextEditingController(
-    text: AppSettings.instance.defaults.dimColorOrDefault,
-  );
-  late final TextEditingController _axisColor = TextEditingController(
-    text: AppSettings.instance.defaults.axisColorOrDefault,
-  );
-  late final TextEditingController _lightLabelColor = TextEditingController(
-    text: AppSettings.instance.defaults.lightLabelColorOrDefault,
-  );
+  late String _dimColor = AppSettings.instance.defaults.dimColorOrDefault;
+  late String _axisColor = AppSettings.instance.defaults.axisColorOrDefault;
+  late String _lightLabelColor =
+      AppSettings.instance.defaults.lightLabelColorOrDefault;
   late String _svgSource = AppSettings.instance.defaults.usesOnlineSvg
       ? svgSourceOnline
       : svgSourceOffline;
@@ -69,9 +65,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _svgRoot.dispose();
     _svgListSite.dispose();
     _svgListId.dispose();
-    _dimColor.dispose();
-    _axisColor.dispose();
-    _lightLabelColor.dispose();
     super.dispose();
   }
 
@@ -185,9 +178,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               const SizedBox(height: 4),
               Text(l10n.settingsLayoutColorsHint, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 8),
-              _ColorField(label: l10n.settingsDimColor, controller: _dimColor),
-              _ColorField(label: l10n.settingsAxisColor, controller: _axisColor),
-              _ColorField(label: l10n.settingsLightLabelColor, controller: _lightLabelColor),
+              LayoutColorField(
+                label: l10n.settingsDimColor,
+                value: _dimColor,
+                defaultValue: defaultDimColor,
+                onChanged: (next) => setState(() => _dimColor = next),
+              ),
+              LayoutColorField(
+                label: l10n.settingsAxisColor,
+                value: _axisColor,
+                defaultValue: defaultAxisColor,
+                onChanged: (next) => setState(() => _axisColor = next),
+              ),
+              LayoutColorField(
+                label: l10n.settingsLightLabelColor,
+                value: _lightLabelColor,
+                defaultValue: defaultLightLabelColor,
+                onChanged: (next) => setState(() => _lightLabelColor = next),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -329,7 +337,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       setState(() => _error = l10n.settingsPathMissing);
       return;
     }
-    for (final color in [_dimColor.text, _axisColor.text, _lightLabelColor.text]) {
+    for (final color in [_dimColor, _axisColor, _lightLabelColor]) {
       if (!_looksLikeHex(color)) {
         setState(() => _error = l10n.settingsColorInvalid);
         return;
@@ -346,9 +354,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           svgSource: _svgSource,
           svgListSite: _svgListSite.text.trim(),
           svgListId: _svgListId.text.trim(),
-          dimColor: _dimColor.text.trim(),
-          axisColor: _axisColor.text.trim(),
-          lightLabelColor: _lightLabelColor.text.trim(),
+          dimColor: _dimColor.trim(),
+          axisColor: _axisColor.trim(),
+          lightLabelColor: _lightLabelColor.trim(),
         ),
       );
     } on IOException catch (exc) {
@@ -466,51 +474,3 @@ class _TextField extends StatelessWidget {
   }
 }
 
-class _ColorField extends StatelessWidget {
-  const _ColorField({required this.label, required this.controller});
-
-  final String label;
-  final TextEditingController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    Color? swatch;
-    final text = controller.text.trim();
-    if (RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(text)) {
-      swatch = Color(int.parse('FF${text.substring(1)}', radix: 16));
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          if (swatch != null) ...[
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: swatch,
-                border: Border.all(color: Theme.of(context).dividerColor),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          SizedBox(
-            width: 160,
-            child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-          ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                isDense: true,
-                border: OutlineInputBorder(),
-                hintText: '#RRGGBB',
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -9,14 +10,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .labels import font_path
-from .library import PX2PT, cropped_svg
-from .raster import SvgPainter
+from .render_pptx import _png_for
 from .scene import Box, Line, Pic, Scene, Text
-
-
-@lru_cache(maxsize=64)
-def _painter(svg: str) -> SvgPainter:
-    return SvgPainter(svg)
 
 
 @lru_cache(maxsize=32)
@@ -35,6 +30,20 @@ def _rot(x, y, deg):
     return x * math.cos(t) - y * math.sin(t), x * math.sin(t) + y * math.cos(t)
 
 
+def _paste_pic(img: Image.Image, pic: Pic, px_per_pt: float) -> None:
+    """PPTX と同じ SVG→PNG キャッシュを使い、スライド上へ回転配置する。"""
+    part = Image.open(io.BytesIO(_png_for(pic))).convert("RGBA")
+    target_w = max(1, round(pic.w * px_per_pt))
+    target_h = max(1, round(pic.h * px_per_pt))
+    if part.size != (target_w, target_h):
+        part = part.resize((target_w, target_h), Image.LANCZOS)
+    if abs(pic.rot) > 0.01:
+        part = part.rotate(-pic.rot, expand=True, resample=Image.BICUBIC)
+    cx = round(pic.cx * px_per_pt - part.width / 2)
+    cy = round(pic.cy * px_per_pt - part.height / 2)
+    img.paste(part, (cx, cy), part)
+
+
 def render_scene_png(scene: Scene, out_path: str | Path | None = None, px_per_pt: float = 2.0,
                      background: Image.Image | None = None, show_area: bool = False) -> Image.Image:
     k = px_per_pt
@@ -46,15 +55,7 @@ def render_scene_png(scene: Scene, out_path: str | Path | None = None, px_per_pt
         d.rectangle([L * k, T * k, (L + AW) * k, (T + AH) * k], outline=(255, 160, 160), width=1)
     for it in scene.items:
         if isinstance(it, Pic):
-            x0, y0, x1, y1 = it.crop or (0.0, 0.0, it.part.w, it.part.h)
-            sx, sy = it.w / (x1 - x0), it.h / (y1 - y0)
-            t = math.radians(it.rot)
-            c, s = math.cos(t), math.sin(t)
-            a, b = PX2PT * sx, PX2PT * sy
-            # svg px → 図の pt → 中心基準 → 回転 → スライド → 画像
-            m = (k * c * a, k * s * a, -k * s * b, k * c * b,
-                 k * (it.cx + c * (-it.w / 2) - s * (-it.h / 2)), k * (it.cy + s * (-it.w / 2) + c * (-it.h / 2)))
-            _painter(cropped_svg(it.part, it.crop) if it.crop else it.part.clean_svg).paint(img, m)
+            _paste_pic(img, it, k)
         elif isinstance(it, Box):
             fill = it.fill + (round(255 * (1 - it.transparency)),)
             layer = Image.new("RGBA", img.size, (0, 0, 0, 0))

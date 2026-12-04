@@ -19,11 +19,11 @@ function Log($m) {
 
 # カテゴリ → svg_cache サブフォルダ
 $CatMap = @{
-  'カメラ' = 'cam_svg13'
-  'レンズ' = 'svg13'
-  'ケーブル' = 'cable_svg13'
-  'カメラケーブル' = 'cable_svg13'
-  '照明' = 'svg13_raymac'
+  'カメラ' = 'cam_svg'
+  'レンズ' = 'lens_svg'
+  'ケーブル' = 'cable_svg'
+  'カメラケーブル' = 'cable_svg'
+  '照明' = 'led_svg'
 }
 
 $fModel = '_x578b__x756a_'

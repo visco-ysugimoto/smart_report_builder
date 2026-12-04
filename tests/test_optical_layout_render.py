@@ -148,6 +148,28 @@ def test_preview_png_and_geometry(tmp_path):
     assert im.getextrema()[0] < 50              # 何か描かれている
 
 
+def test_layout_preview_timing_baseline(tmp_path, capsys):
+    """layout_preview の連続 2 回を計測（閾値なし。回帰比較用の MEASURE 行）。"""
+    import time
+
+    spec = _spec()
+    png1 = tmp_path / "t1.png"
+    png2 = tmp_path / "t2.png"
+    t0 = time.perf_counter()
+    first = layout_preview(spec, "ST2", png1, svg_root=SVG_ROOT, fast=True)
+    mid = time.perf_counter()
+    second = layout_preview(spec, "ST2", png2, svg_root=SVG_ROOT, fast=True)
+    end = time.perf_counter()
+    assert first["name"] == "ST2" and second["name"] == "ST2"
+    assert png1.is_file() and png2.is_file()
+    print(
+        f"MEASURE layout_preview stage=ST2 "
+        f"first_ms={(mid - t0) * 1000:.1f} second_ms={(end - mid) * 1000:.1f}"
+    )
+    # 捨てないよう capsys に残す
+    _ = capsys
+
+
 def test_scene_labels_fit_text():
     sc = stage_scene(_spec(), "ST2", svg_root=SVG_ROOT)
     for t in sc.labels():

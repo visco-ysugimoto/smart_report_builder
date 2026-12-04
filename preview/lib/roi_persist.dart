@@ -45,8 +45,10 @@ class ReportSession {
   _SessionWaiter? _waiter;
   final SessionReplyGate _ipc = SessionReplyGate();
   String? _layoutPath;
-  String? layoutJson;
-  String? projectJson;
+  Map<String, dynamic>? projectDocument;
+  Map<String, dynamic>? layoutDocument;
+  String? _projectJson;
+  String? _layoutJson;
   bool dirty = false;
   bool canUndo = false;
   bool canRedo = false;
@@ -54,12 +56,66 @@ class ReportSession {
 
   String? get openedLayoutPath => _layoutPath;
 
+  /// 互換用。文書 Map があるときだけ encode する（遅延）。
+  String? get projectJson {
+    final cached = _projectJson;
+    if (cached != null) return cached;
+    final document = projectDocument;
+    if (document == null) return null;
+    return _projectJson = jsonEncode(document);
+  }
+
+  set projectJson(String? value) {
+    _projectJson = value;
+    if (value == null) {
+      projectDocument = null;
+      return;
+    }
+    try {
+      final decoded = jsonDecode(value);
+      projectDocument = decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : null;
+    } on FormatException {
+      projectDocument = null;
+    }
+  }
+
+  /// projectDocument を直接書き換えたあとに encode キャッシュだけ捨てる。
+  void invalidateProjectJsonCache() {
+    _projectJson = null;
+  }
+
+  String? get layoutJson {
+    final cached = _layoutJson;
+    if (cached != null) return cached;
+    final document = layoutDocument;
+    if (document == null) return null;
+    return _layoutJson = jsonEncode(document);
+  }
+
+  set layoutJson(String? value) {
+    _layoutJson = value;
+    if (value == null) {
+      layoutDocument = null;
+      return;
+    }
+    try {
+      final decoded = jsonDecode(value);
+      layoutDocument = decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : null;
+    } on FormatException {
+      layoutDocument = null;
+    }
+  }
+
   bool covers(String layoutPath) {
     final opened = _layoutPath;
     if (!_opened ||
         opened == null ||
-        layoutJson == null ||
-        projectJson == null) {
+        layoutDocument == null ||
+        projectDocument == null) {
       return false;
     }
     return _samePath(opened, layoutPath);
@@ -67,8 +123,10 @@ class ReportSession {
 
   void forgetSnapshot() {
     _layoutPath = null;
-    layoutJson = null;
-    projectJson = null;
+    layoutDocument = null;
+    projectDocument = null;
+    _layoutJson = null;
+    _projectJson = null;
     dirty = false;
     canUndo = false;
     canRedo = false;
@@ -234,11 +292,16 @@ class ReportSession {
   }
 
   void _takeDocuments(Map<String, dynamic> reply) {
-    if (reply['project'] is Map) {
-      projectJson = jsonEncode(reply['project']);
+    // project/layout が null のときは省略（activate-slide / layout-preview）。既存を保つ。
+    final project = reply['project'];
+    if (project is Map) {
+      projectDocument = Map<String, dynamic>.from(project);
+      _projectJson = null;
     }
-    if (reply['layout'] is Map) {
-      layoutJson = jsonEncode(reply['layout']);
+    final layout = reply['layout'];
+    if (layout is Map) {
+      layoutDocument = Map<String, dynamic>.from(layout);
+      _layoutJson = null;
     }
     if (reply.containsKey('dirty')) {
       dirty = reply['dirty'] == true;

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
@@ -1303,6 +1304,45 @@ Future<Uint8List> extractZipImage(ZipCatalog catalog, String name) {
   if (entry == null) throw FormatException(_l.errTaskImageMissing);
   final path = catalog.filePath;
   return Isolate.run(() => readZipEntry(path, entry));
+}
+
+/// ZIP 展開・縮小デコード・PNG 化を 1 回の Isolate で完結させる（UI スレッドを塞がない）。
+Future<Uint8List> zipThumbnailPng({
+  required ZipCatalog catalog,
+  required String name,
+  required int size,
+}) {
+  final entry = catalog.byName[name];
+  if (entry == null) throw FormatException(_l.errTaskImageMissing);
+  final path = catalog.filePath;
+  final target = size < 1 ? 1 : size;
+  return Isolate.run(() async {
+    final bytes = readZipEntry(path, entry);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (width, height) {
+        if (width <= target && height <= target) {
+          return const ui.TargetImageSize();
+        }
+        return width >= height
+            ? ui.TargetImageSize(width: target)
+            : ui.TargetImageSize(height: target);
+      },
+    );
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) throw const FormatException('Invalid image');
+        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  });
 }
 
 Future<String> materializeZipImage(Directory assets, ZipCatalog catalog, String name) {

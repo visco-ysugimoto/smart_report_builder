@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -469,6 +469,9 @@ class _SourceTrayState extends State<SourceTray> {
     cache.clear();
     cache.clearLiveImages();
     _zipPreviewFutures.clear();
+    _zipPreviewReady.clear();
+    _zipPreviewOrder.clear();
+    _zipPreviewBytesUsed = 0;
   }
 
   Future<void> _addGroup(LibrarySource source) async {
@@ -657,9 +660,8 @@ class _SourceTrayState extends State<SourceTray> {
     final guidance = instruction.trim();
     final state = AppScope.stateOf(context);
     await _withLoading(() async {
-      state.setBusy(
-        true,
-        status: instructionUsesLeadingSymbol(guidance)
+      state.setStatus(
+        instructionUsesLeadingSymbol(guidance)
             ? _l.classifyingByPrefix
             : guidance.isEmpty
             ? _l.classifyingByName
@@ -698,8 +700,6 @@ class _SourceTrayState extends State<SourceTray> {
         state.setError(exc.message);
       } catch (_) {
         state.setError(_l.classificationFailed);
-      } finally {
-        state.setBusy(false);
       }
     });
   }
@@ -1526,40 +1526,79 @@ class _Thumbnail extends StatelessWidget {
   }
 }
 
-/// ZIP エントリのプレビュー読み込みを再利用し、再ビルドごとの再読込を防ぐ。
+/// ZIP サムネ（PNG）キャッシュ。件数ではなく合計バイト予算で LRU する。
+const _zipPreviewBudgetBytes = 12 << 20;
+const _zipPreviewMaxInFlight = 2;
+
 final _zipPreviewFutures = <(ZipCatalog, String, int), Future<Uint8List>>{};
-Future<void> _zipPreviewQueue = Future.value();
+final _zipPreviewReady = <(ZipCatalog, String, int), Uint8List>{};
+final _zipPreviewOrder = <(ZipCatalog, String, int)>[];
+var _zipPreviewBytesUsed = 0;
+var _zipPreviewInFlight = 0;
+final _zipPreviewWaiters = <Completer<void>>[];
+
+Future<void> _acquireZipPreviewSlot() async {
+  while (_zipPreviewInFlight >= _zipPreviewMaxInFlight) {
+    final gate = Completer<void>();
+    _zipPreviewWaiters.add(gate);
+    await gate.future;
+  }
+  _zipPreviewInFlight++;
+}
+
+void _releaseZipPreviewSlot() {
+  _zipPreviewInFlight = (_zipPreviewInFlight - 1).clamp(0, _zipPreviewMaxInFlight);
+  while (_zipPreviewWaiters.isNotEmpty &&
+      _zipPreviewInFlight < _zipPreviewMaxInFlight) {
+    _zipPreviewWaiters.removeAt(0).complete();
+  }
+}
+
+void _rememberZipPreview((ZipCatalog, String, int) key, Uint8List png) {
+  final previous = _zipPreviewReady.remove(key);
+  if (previous != null) {
+    _zipPreviewBytesUsed -= previous.lengthInBytes;
+    _zipPreviewOrder.remove(key);
+  }
+  while (_zipPreviewBytesUsed + png.lengthInBytes > _zipPreviewBudgetBytes &&
+      _zipPreviewOrder.isNotEmpty) {
+    final evicted = _zipPreviewOrder.removeAt(0);
+    final bytes = _zipPreviewReady.remove(evicted);
+    if (bytes != null) _zipPreviewBytesUsed -= bytes.lengthInBytes;
+    _zipPreviewFutures.remove(evicted);
+  }
+  _zipPreviewReady[key] = png;
+  _zipPreviewOrder.add(key);
+  _zipPreviewBytesUsed += png.lengthInBytes;
+}
 
 Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry, int size) {
   final key = (catalog, entry, size);
+  final cached = _zipPreviewReady[key];
+  if (cached != null) {
+    _zipPreviewOrder.remove(key);
+    _zipPreviewOrder.add(key);
+    return Future<Uint8List>.value(cached);
+  }
   final existing = _zipPreviewFutures[key];
   if (existing != null) return existing;
-  if (_zipPreviewFutures.length >= 48) {
-    _zipPreviewFutures.remove(_zipPreviewFutures.keys.first);
-  }
-  final future = _zipPreviewQueue.then((_) async {
-    if (!_zipPreviewFutures.containsKey(key)) throw StateError('Preview evicted');
-    final bytes = await extractZipImage(catalog, entry);
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final codec = await ui.instantiateImageCodecWithSize(buffer, getTargetSize: (width, height) {
-      if (width <= size && height <= size) return const ui.TargetImageSize();
-      return width >= height ? ui.TargetImageSize(width: size) : ui.TargetImageSize(height: size);
-    });
+  final future = () async {
+    await _acquireZipPreviewSlot();
     try {
-      final frame = await codec.getNextFrame();
-      try {
-        final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-        if (png == null) throw const FormatException('Invalid image');
-        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-      } finally {
-        frame.image.dispose();
+      if (!_zipPreviewFutures.containsKey(key) && !_zipPreviewReady.containsKey(key)) {
+        throw StateError('Preview evicted');
       }
+      final ready = _zipPreviewReady[key];
+      if (ready != null) return ready;
+      final png = await zipThumbnailPng(catalog: catalog, name: entry, size: size);
+      _rememberZipPreview(key, png);
+      return png;
     } finally {
-      codec.dispose();
+      _releaseZipPreviewSlot();
+      _zipPreviewFutures.remove(key);
     }
-  });
+  }();
   _zipPreviewFutures[key] = future;
-  _zipPreviewQueue = future.then<void>((_) {}, onError: (Object _, StackTrace stack) {});
   return future;
 }
 
@@ -1592,11 +1631,10 @@ class _Preview extends StatelessWidget {
         future: _zipPreviewBytes(catalog, entry, cachePx),
         builder: (context, snapshot) {
           if (snapshot.hasError || !snapshot.hasData) return const _Fallback();
+          // zipThumbnailPng で既に縮小 PNG 化済みのため cacheWidth は付けない。
           return Image.memory(
             snapshot.data!,
             fit: BoxFit.cover,
-            cacheWidth: cachePx,
-            cacheHeight: cachePx,
             filterQuality: FilterQuality.low,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => const _Fallback(),

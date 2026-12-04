@@ -98,14 +98,25 @@ def test_title_edits_json_roundtrip_cost(
     elapsed_ms = (time.perf_counter() - started) * 1000
 
     payload_kb = len(session._token()) / 1024
+    sample = session.reply(0, "", "")
+    reply_kb = len(json.dumps(sample, ensure_ascii=False).encode("utf-8")) / 1024
+    activate = session.run(
+        ["activate-slide", str(project_path), "slide-2", "--layout", str(layout_path), "--pptx", str(pptx_path)]
+    )
+    assert activate["code"] == 0, activate["stderr"]
+    assert activate.get("project") is None
+    assert activate.get("layout") is not None
+    slim_kb = len(json.dumps(activate, ensure_ascii=False).encode("utf-8")) / 1024
     print(
         f"MEASURE edit_session edits={edit_count} slides=24 assets=40 "
-        f"payload_kb={payload_kb:.1f} dumps={counts['dumps']} loads={counts['loads']} "
+        f"payload_kb={payload_kb:.1f} reply_kb={reply_kb:.1f} activate_slim_kb={slim_kb:.1f} "
+        f"dumps={counts['dumps']} loads={counts['loads']} "
         f"deepcopy={deepcopies['n']} total_ms={elapsed_ms:.1f} "
         f"per_edit_ms={elapsed_ms / edit_count:.2f}"
     )
     assert counts["dumps"] >= edit_count
     assert deepcopies["n"] == 0
+    assert slim_kb < reply_kb
 
 
 def test_save_counts_pptx_writes(tmp_path: Path) -> None:

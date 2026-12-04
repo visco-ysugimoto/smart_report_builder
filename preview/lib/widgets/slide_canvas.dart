@@ -326,10 +326,19 @@ class _SlideBoardState extends State<_SlideBoard> {
           children: [
             if (result.chromeImage != null && result.chromeImage!.isNotEmpty)
               Positioned.fill(
-                child: Image.file(
-                  File(result.chromeImage!),
-                  fit: BoxFit.fill,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final dpr = MediaQuery.devicePixelRatioOf(context);
+                    final cacheW = (constraints.maxWidth * dpr)
+                        .round()
+                        .clamp(256, 2048);
+                    return Image.file(
+                      File(result.chromeImage!),
+                      fit: BoxFit.fill,
+                      cacheWidth: cacheW,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    );
+                  },
                 ),
               ),
             if (result.titleText != null && result.titleFrame != null)
@@ -472,11 +481,19 @@ class _SlideBoardState extends State<_SlideBoard> {
       ),
       child: element.fitMode == 'roi' && _shownCrop(element) != null
           ? _CroppedImage(path: element.assetPath!, crop: _shownCrop(element)!)
-          : Image.file(
-              File(element.assetPath!),
-              fit: BoxFit.fill,
-              cacheWidth: 1200,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final dpr = MediaQuery.devicePixelRatioOf(context);
+                final cacheW = (constraints.maxWidth * dpr * 1.2)
+                    .round()
+                    .clamp(400, 1600);
+                return Image.file(
+                  File(element.assetPath!),
+                  fit: BoxFit.fill,
+                  cacheWidth: cacheW,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                );
+              },
             ),
     );
     // 画像の上に載せた GestureDetector が枠の DragTarget を遮るため、
@@ -1285,6 +1302,9 @@ class _CroppedImage extends StatelessWidget {
         builder: (context, constraints) {
           final fullWidth = constraints.maxWidth / widthFactor;
           final fullHeight = constraints.maxHeight / heightFactor;
+          final dpr = MediaQuery.devicePixelRatioOf(context);
+          final cacheW = (fullWidth * dpr).round().clamp(256, 2048);
+          final cacheH = (fullHeight * dpr).round().clamp(256, 2048);
           return OverflowBox(
             alignment: Alignment.topLeft,
             minWidth: fullWidth,
@@ -1298,6 +1318,8 @@ class _CroppedImage extends StatelessWidget {
                 width: fullWidth,
                 height: fullHeight,
                 fit: BoxFit.fill,
+                cacheWidth: cacheW,
+                cacheHeight: cacheH,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),

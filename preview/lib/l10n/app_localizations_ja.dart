@@ -24,6 +24,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get close => '閉じる';
 
   @override
+  String get ok => 'OK';
+
+  @override
   String get save => '保存';
 
   @override
@@ -1438,7 +1441,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsLayoutColors => 'レイアウトの色';
 
   @override
-  String get settingsLayoutColorsHint => '#RRGGBB で指定します。空欄は既定色です。';
+  String get settingsLayoutColorsHint =>
+      '色見本から選ぶか、カラーマップで指定します。「標準に戻す」で初期色に戻します。';
 
   @override
   String get settingsDimColor => '寸法線';
@@ -1451,6 +1455,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get settingsColorInvalid => '色は #RRGGBB の形式で入力してください';
+
+  @override
+  String get settingsColorMap => 'カラーマップ';
+
+  @override
+  String get settingsColorMapTitle => '色を選ぶ';
 
   @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';

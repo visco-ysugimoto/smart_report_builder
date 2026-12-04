@@ -128,6 +128,12 @@ abstract class AppLocalizations {
   /// **'閉じる'**
   String get close;
 
+  /// No description provided for @ok.
+  ///
+  /// In ja, this message translates to:
+  /// **'OK'**
+  String get ok;
+
   /// No description provided for @save.
   ///
   /// In ja, this message translates to:
@@ -2765,7 +2771,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsLayoutColorsHint.
   ///
   /// In ja, this message translates to:
-  /// **'#RRGGBB で指定します。空欄は既定色です。'**
+  /// **'色見本から選ぶか、カラーマップで指定します。「標準に戻す」で初期色に戻します。'**
   String get settingsLayoutColorsHint;
 
   /// No description provided for @settingsDimColor.
@@ -2791,6 +2797,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'色は #RRGGBB の形式で入力してください'**
   String get settingsColorInvalid;
+
+  /// No description provided for @settingsColorMap.
+  ///
+  /// In ja, this message translates to:
+  /// **'カラーマップ'**
+  String get settingsColorMap;
+
+  /// No description provided for @settingsColorMapTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'色を選ぶ'**
+  String get settingsColorMapTitle;
 
   /// No description provided for @pptxFileFilter.
   ///

@@ -186,15 +186,16 @@ def _drawn_for_other(slide, stage: str, layouts) -> bool:
 
 def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None = None,
                 svg_root: str | Path | None = None, slide_name: str | None = None,
-                info_text: str | None = None) -> Scene:
+                info_text: str | None = None, layout: StageLayout | None = None) -> Scene:
     """1 ステージのシーン(PPTX と同じ確定配置)。テンプレートがあれば、その描画範囲で作る。
 
     info_text があれば、避ける文字の見積もり前に本文プレースホルダへ書いておく。
+    layout を渡せば build_stage を再実行しない（layout_preview の二重計算回避）。
     """
     from .camera_info import fill_layout_info_text
 
     lib = library(spec, svg_root)
-    lay = build_stage(lib, spec, stage)
+    lay = layout if layout is not None else build_stage(lib, spec, stage)
     st = spec.stage(stage)
     sw, sh, area = DEFAULT_PORTRAIT
     obst, arr = [], None
@@ -263,9 +264,12 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
 
     fov_by_cam = load_fov_by_cam(xlsm_path)
     info_text = format_camera_info_text(spec.cameras_of(stage), fov_by_cam) or None
-    scene = stage_scene(spec, stage, template_pptx, svg_root, info_text=info_text)
-    lay = build_layout(spec, svg_root)
-    data = layout_to_dict({stage: lay[stage]})["stages"][0]
+    lib = library(spec, svg_root)
+    lay = build_stage(lib, spec, stage)
+    scene = stage_scene(
+        spec, stage, template_pptx, svg_root, info_text=info_text, layout=lay,
+    )
+    data = layout_to_dict({stage: lay})["stages"][0]
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]

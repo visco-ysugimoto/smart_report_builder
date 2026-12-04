@@ -21,15 +21,26 @@ _MM_TAIL = re.compile(r"\s*mm\s*$", re.I)
 INFO_SHAPE_NAME = "カメラ視野情報"
 _INFO_WIDTH_PT = 300.0
 _INFO_FONT_PT = 11.0
+_FOV_CACHE: dict[tuple[str, int], dict[str, dict[str, str]]] = {}
 
 
 def load_fov_by_cam(xlsm_path: str | Path | None) -> dict[str, dict[str, str]]:
-    """xlsm から Cam 番号 → FOV 行。パスが無い・読めないときは空。"""
+    """xlsm から Cam 番号 → FOV 行。パスが無い・読めないときは空。
+
+    同じパス・同じ mtime ならプロセス内キャッシュを返す（プレビュー連打向け）。
+    """
     if not xlsm_path:
         return {}
     path = Path(xlsm_path)
     if not path.is_file():
         return {}
+    try:
+        key = (str(path.resolve()), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    cached = _FOV_CACHE.get(key)
+    if cached is not None:
+        return cached
     try:
         from smart_report_builder.equipment_slides import read_camera_fov
     except Exception:
@@ -43,6 +54,11 @@ def load_fov_by_cam(xlsm_path: str | Path | None) -> dict[str, dict[str, str]]:
         cam_id = _normalize_cam_id(item.get("cam", ""))
         if cam_id and cam_id not in out:
             out[cam_id] = item
+    # 同一パスの古い mtime エントリは捨てる
+    stale = [entry for entry in _FOV_CACHE if entry[0] == key[0] and entry != key]
+    for entry in stale:
+        _FOV_CACHE.pop(entry, None)
+    _FOV_CACHE[key] = out
     return out
 
 

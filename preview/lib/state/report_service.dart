@@ -24,6 +24,8 @@ class ReportService {
   Directory? _tempDirectory;
   final Map<(String, String), String> _registeredIds = {};
   final Map<(String, String), String> _importedPaths = {};
+  Timer? _geometryDebounce;
+  _PendingGeometry? _pendingGeometry;
 
   /// 評価フォルダの撮像編集用ワークスペースを開く。無ければ作る。
   Future<void> openEvaluationEditor() async {
@@ -228,6 +230,7 @@ class ReportService {
     if (!_state.hasOpenProject) return;
     _state.setBusy(true, status: _l.saving);
     try {
+      await _flushPendingGeometryNow();
       await _state.flushSlideEdit();
       await reportSession.save();
       await _refresh();
@@ -678,6 +681,7 @@ class ReportService {
   Future<void> activateSlide(String slideId) async {
     if (!_state.hasOpenProject || slideId.isEmpty) return;
     try {
+      await _flushPendingGeometryNow();
       await _state.flushSlideEdit();
     } catch (_) {
       return;
@@ -688,7 +692,7 @@ class ReportService {
     }
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: _l.showingSlide);
+    _state.setStatus(_l.showingSlide);
     try {
       final res = await reportSession.run(python, [
         'activate-slide',
@@ -700,12 +704,16 @@ class ReportService {
         _state.pptxPath!,
       ]);
       _throwOnError(res, _l.cannotShowSlide);
+      final project = reportSession.projectDocument;
+      if (project != null) {
+        project['activeSlideId'] = slideId;
+        reportSession.invalidateProjectJsonCache();
+      }
       _state.selectSlide(slideId);
       await _refresh();
+      _state.setStatus(null);
     } catch (exc) {
       _state.setError(exc.toString());
-    } finally {
-      _state.setBusy(false);
     }
   }
 
@@ -736,12 +744,24 @@ class ReportService {
     (String zoomFrameId, String color)? zoomColor,
     String? removeText,
     bool propagateError = false,
+    bool flushGeometry = true,
   }) async {
     if (!_state.hasOpenProject) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: _l.updatingSlide);
+    final heavy = bind != null ||
+        unbind != null ||
+        addText ||
+        removeText != null ||
+        role != null ||
+        zoomFrom != null;
+    if (heavy) {
+      _state.setBusy(true, status: _l.updatingSlide);
+    } else {
+      _state.setStatus(_l.updatingSlide);
+    }
     try {
+      if (flushGeometry) await _flushPendingGeometryNow();
       final res = await reportSession.run(python, [
         'edit-slide',
         projectPath,
@@ -811,11 +831,12 @@ class ReportService {
       ]);
       _throwOnError(res, _l.cannotUpdateSlide);
       await _refresh();
+      if (!heavy) _state.setStatus(null);
     } catch (exc) {
       _state.setError(exc.toString());
       if (propagateError) rethrow;
     } finally {
-      _state.setBusy(false);
+      if (heavy) _state.setBusy(false);
     }
   }
 
@@ -829,31 +850,16 @@ class ReportService {
     String? slideId,
   }) async {
     if (!_state.hasOpenProject) return;
-    final projectPath = _state.projectPath!;
-    final python = _requirePython(_state.projectDirectory!);
-    _state.setBusy(true, status: _l.updatingImageSize);
-    try {
-      final res = await reportSession.run(python, [
-        'resize-frame',
-        projectPath,
-        frameId,
-        x.toStringAsFixed(6),
-        y.toStringAsFixed(6),
-        width.toStringAsFixed(6),
-        height.toStringAsFixed(6),
-        if (slideId != null && slideId.isNotEmpty) ...['--slide', slideId],
-        '--layout',
-        _state.layoutPath!,
-        '--pptx',
-        _state.pptxPath!,
-      ]);
-      _throwOnError(res, _l.cannotChangeImageSize);
-      await _refresh();
-    } catch (exc) {
-      _state.setError(exc.toString());
-    } finally {
-      _state.setBusy(false);
-    }
+    _scheduleGeometry(
+      _PendingGeometry.resize(
+        frameId: frameId,
+        x: x,
+        y: y,
+        width: width,
+        height: height,
+        slideId: slideId,
+      ),
+    );
   }
 
   /// 拡大範囲を、元画像に対する 0〜1 の矩形で置き換える。
@@ -865,11 +871,82 @@ class ReportService {
     required double height,
     String? slideId,
   }) async {
-    await editSlide(
-      slideId:
-          slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
-      zoomRect: (zoomFrameId, x, y, width, height),
+    if (!_state.hasOpenProject) return;
+    _scheduleGeometry(
+      _PendingGeometry.zoom(
+        zoomFrameId: zoomFrameId,
+        x: x,
+        y: y,
+        width: width,
+        height: height,
+        slideId:
+            slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
+      ),
     );
+  }
+
+  void _scheduleGeometry(_PendingGeometry next) {
+    _pendingGeometry = next;
+    _geometryDebounce?.cancel();
+    _geometryDebounce = Timer(const Duration(milliseconds: 300), () {
+      final pending = _pendingGeometry;
+      _pendingGeometry = null;
+      if (pending == null) return;
+      unawaited(_flushGeometry(pending));
+    });
+  }
+
+  Future<void> _flushPendingGeometryNow() async {
+    _geometryDebounce?.cancel();
+    _geometryDebounce = null;
+    final pending = _pendingGeometry;
+    _pendingGeometry = null;
+    if (pending != null) await _flushGeometry(pending);
+  }
+
+  Future<void> _flushGeometry(_PendingGeometry pending) async {
+    if (!_state.hasOpenProject) return;
+    if (pending.isZoom) {
+      await editSlide(
+        slideId: pending.slideId ?? 'slide-1',
+        zoomRect: (
+          pending.frameId,
+          pending.x,
+          pending.y,
+          pending.width,
+          pending.height,
+        ),
+        flushGeometry: false,
+      );
+      return;
+    }
+    final projectPath = _state.projectPath!;
+    final python = _requirePython(_state.projectDirectory!);
+    _state.setStatus(_l.updatingImageSize);
+    try {
+      final res = await reportSession.run(python, [
+        'resize-frame',
+        projectPath,
+        pending.frameId,
+        pending.x.toStringAsFixed(6),
+        pending.y.toStringAsFixed(6),
+        pending.width.toStringAsFixed(6),
+        pending.height.toStringAsFixed(6),
+        if (pending.slideId != null && pending.slideId!.isNotEmpty) ...[
+          '--slide',
+          pending.slideId!,
+        ],
+        '--layout',
+        _state.layoutPath!,
+        '--pptx',
+        _state.pptxPath!,
+      ]);
+      _throwOnError(res, _l.cannotChangeImageSize);
+      await _refresh();
+      _state.setStatus(null);
+    } catch (exc) {
+      _state.setError(exc.toString());
+    }
   }
 
   /// 拡大枠が、どの画像枠を拡大するかを決める。
@@ -1104,17 +1181,20 @@ class ReportService {
   }
 
   Future<void> _refresh() async {
-    final layoutJson = reportSession.layoutJson;
-    final projectJson = reportSession.projectJson;
     LayoutResult? layout;
-    if (layoutJson != null) {
+    final layoutDocument = reportSession.layoutDocument;
+    if (layoutDocument != null) {
       try {
-        layout = parseLayoutResult(layoutJson);
+        layout = LayoutResult.fromJson(layoutDocument);
       } on FormatException {
         layout = null;
       }
     }
-    _state.updateDocuments(layout: layout, projectJson: projectJson);
+    _state.updateDocuments(
+      layout: layout,
+      project: reportSession.projectDocument,
+      projectJson: reportSession.projectJson,
+    );
     _state.setHistory(
       canUndo: reportSession.canUndo,
       canRedo: reportSession.canRedo,
@@ -1222,4 +1302,33 @@ class ReportService {
     if (directory.endsWith(separator)) return '$directory$name';
     return '$directory$separator$name';
   }
+}
+
+class _PendingGeometry {
+  _PendingGeometry.resize({
+    required this.frameId,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.slideId,
+  }) : isZoom = false;
+
+  _PendingGeometry.zoom({
+    required String zoomFrameId,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.slideId,
+  }) : frameId = zoomFrameId,
+       isZoom = true;
+
+  final bool isZoom;
+  final String frameId;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final String? slideId;
 }

@@ -24,6 +24,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get close => 'Close';
 
   @override
+  String get ok => 'OK';
+
+  @override
   String get save => 'Save';
 
   @override
@@ -1470,7 +1473,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsLayoutColorsHint =>
-      'Use #RRGGBB. Empty means the default color.';
+      'Pick a swatch or open the color map. Use \"Use default\" to reset.';
 
   @override
   String get settingsDimColor => 'Dimension lines';
@@ -1483,6 +1486,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsColorInvalid => 'Colors must look like #RRGGBB';
+
+  @override
+  String get settingsColorMap => 'Color map';
+
+  @override
+  String get settingsColorMapTitle => 'Pick a color';
 
   @override
   String get pptxFileFilter => 'PowerPoint (*.pptx)|*.pptx';

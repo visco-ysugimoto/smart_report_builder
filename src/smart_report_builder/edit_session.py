@@ -164,7 +164,14 @@ class EditSession:
             self.undo.append(before_bytes)
             self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
             self.redo.clear()
-        return self.reply(code, stdout.getvalue(), stderr.getvalue())
+        # スライド切替は Dart 側で selectSlide 済み。layout のみ返せば十分。
+        omit_project = code == 0 and argv[0] == "activate-slide"
+        return self.reply(
+            code,
+            stdout.getvalue(),
+            stderr.getvalue(),
+            include_project=not omit_project,
+        )
 
     def save(self, export_path: str | None = None, base_path: str | None = None) -> dict[str, Any]:
         self._bind()
@@ -213,10 +220,21 @@ class EditSession:
             return self._error(str(exc))
         return self.reply(0, "saved\n", "")
 
-    def reply(self, code: int, stdout: str, stderr: str) -> dict[str, Any]:
-        payload = self._project_payload()
-        token = None if payload is None else _encode_payload(payload)
-        dirty = self.active and token is not None and token != self.saved_token
+    def reply(
+        self,
+        code: int,
+        stdout: str,
+        stderr: str,
+        *,
+        include_project: bool = True,
+        include_layout: bool = True,
+    ) -> dict[str, Any]:
+        payload = self._project_payload() if include_project else None
+        if include_project:
+            token = None if payload is None else _encode_payload(payload)
+            dirty = self.active and token is not None and token != self.saved_token
+        else:
+            dirty = self.dirty()
         return {
             "ok": code == 0,
             "code": code,
@@ -226,7 +244,7 @@ class EditSession:
             "canUndo": bool(self.undo),
             "canRedo": bool(self.redo),
             "project": payload,
-            "layout": self._layout_payload(),
+            "layout": self._layout_payload() if include_layout else None,
         }
 
     def _direct(self, argv: list[str]) -> dict[str, Any]:
@@ -238,7 +256,15 @@ class EditSession:
             code = exc.code if isinstance(exc.code, int) else 1
         except Exception as exc:
             return self._error(str(exc))
-        return self.reply(code, stdout.getvalue(), stderr.getvalue())
+        # layout-preview は stdout JSON + PNG だけで足り、フル project/layout は不要。
+        slim = bool(argv) and argv[0] == "layout-preview"
+        return self.reply(
+            code,
+            stdout.getvalue(),
+            stderr.getvalue(),
+            include_project=not slim,
+            include_layout=not slim,
+        )
 
     def _history(self, operation: str) -> dict[str, Any]:
         if not self.active or self.project is None or self.project_path is None:

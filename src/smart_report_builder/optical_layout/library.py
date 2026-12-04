@@ -1,7 +1,8 @@
 """部品図(SVG)の読み込みと型式の解決。
 
 図の置き場所(svg_cache)の形:  <root>/<分類>/<型式>_<図番>.svg
-  分類 = cam_svg13(カメラ) / cable_svg13(ケーブル) / svg13_raymac(照明) / svg13 / svg13_extra
+  分類 = cam_svg(カメラ) / cable_svg(ケーブル) / led_svg(照明) / lens_svg(レンズ)
+  旧名(*_svg13 / svg13_raymac / svg13 / svg13_extra)も読む(互換)。
   図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)
 図の中の目印(グループ id):
   JOIN_MARK(マゼンタ, 結合) / TIP_MARK(シアン, レンズ先端) / LIGHT_MARK(緑, 発光面) / CABLE_MARK(オレンジ, ケーブル)
@@ -22,7 +23,20 @@ from pathlib import Path
 PX2PT = 0.75
 MARK_IDS = {"JOIN_MARK": 1, "TIP_MARK": 2, "LIGHT_MARK": 3, "CABLE_MARK": 4}
 JOIN, TIP, LIGHT, CABLE = 1, 2, 3, 4
-SUBFOLDERS = ("cam_svg13", "cable_svg13", "svg13_raymac", "svg13", "svg13_extra", "")
+SUBFOLDERS = (
+    "cam_svg",
+    "cable_svg",
+    "led_svg",
+    "lens_svg",
+    "cam_svg13",  # 旧
+    "cable_svg13",
+    "led_svg13",
+    "lens_svg13",
+    "svg13_raymac",
+    "svg13",
+    "svg13_extra",
+    "",
+)
 
 _NUM_RE = re.compile(r"-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
 _TF_RE = re.compile(r"(\w+)\s*\(([^)]*)\)")
@@ -394,11 +408,15 @@ class PartLibrary:
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
         if self._index is None:
-            cams = self._names("cam_svg13")
-            cables = self._names("cable_svg13")
-            lights = set(self._names("svg13_raymac"))
+            cams = set(self._names("cam_svg")) | set(self._names("cam_svg13"))
+            cables = set(self._names("cable_svg")) | set(self._names("cable_svg13"))
+            lights = (
+                set(self._names("led_svg"))
+                | set(self._names("led_svg13"))
+                | set(self._names("svg13_raymac"))
+            )
             lenses: set[str] = set()
-            for sub in ("svg13", "svg13_extra"):
+            for sub in ("lens_svg", "lens_svg13", "svg13", "svg13_extra"):
                 folder = self.root / sub
                 if not folder.is_dir():
                     continue
@@ -409,7 +427,14 @@ class PartLibrary:
                         lights.add(name)
                     elif "JOIN_MARK" in text and name not in cams:
                         lenses.add(name)
-            self._index = {"camera": sorted(cams), "lens": sorted(lenses), "cable": sorted(cables), "light": sorted(lights)}
+            cams = sorted(cams)
+            cables = sorted(cables)
+            self._index = {
+                "camera": cams,
+                "lens": sorted(lenses),
+                "cable": cables,
+                "light": sorted(lights),
+            }
         return self._index
 
     def _names(self, sub: str) -> list[str]:
