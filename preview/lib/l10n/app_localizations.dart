@@ -149,7 +149,7 @@ abstract class AppLocalizations {
   /// No description provided for @undoTooltip.
   ///
   /// In ja, this message translates to:
-  /// **'元に戻す (Ctrl+Z)'**
+  /// **'元に戻す (Ctrl+Z。入力欄の中では文字を戻します)'**
   String get undoTooltip;
 
   /// No description provided for @redoTooltip.
@@ -1309,6 +1309,72 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'一覧から削除'**
   String get removeFromList;
+
+  /// No description provided for @trayAddVtvTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'VTV のタスクから画像を取り込む（グループ・タスク番号を指定）'**
+  String get trayAddVtvTip;
+
+  /// No description provided for @trayAddFolderTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ内の画像をまとめて取り込む'**
+  String get trayAddFolderTip;
+
+  /// No description provided for @trayAddFilesTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像ファイルを選んで取り込む'**
+  String get trayAddFilesTip;
+
+  /// No description provided for @trayAddTaskTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル（.ziq など）から画像を取り込む'**
+  String get trayAddTaskTip;
+
+  /// No description provided for @trayAddTaskFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル'**
+  String get trayAddTaskFile;
+
+  /// No description provided for @trayRemovedNotice.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} を一覧から外しました'**
+  String trayRemovedNotice(String name);
+
+  /// No description provided for @stepLockedDocuments.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に案件フォルダを作成してください'**
+  String get stepLockedDocuments;
+
+  /// No description provided for @stepLockedCamera.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に表紙・機器を書き込んでください'**
+  String get stepLockedCamera;
+
+  /// No description provided for @stepLockedMaster.
+  ///
+  /// In ja, this message translates to:
+  /// **'先にカメラ配置を書き込んでください'**
+  String get stepLockedMaster;
+
+  /// No description provided for @stepLockedExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に「この型でスライドを展開」を実行してください'**
+  String get stepLockedExpand;
+
+  /// No description provided for @timelineSlideA11y.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページ {page}: {title}'**
+  String timelineSlideA11y(int page, String title);
 
   /// No description provided for @emptyTrayHint.
   ///
@@ -2657,7 +2723,7 @@ abstract class AppLocalizations {
   /// No description provided for @coverPreviewTitle.
   ///
   /// In ja, this message translates to:
-  /// **'表紙プレビュー'**
+  /// **'表紙のイメージ（実際のスライドとは異なります）'**
   String get coverPreviewTitle;
 
   /// No description provided for @evalDestination.
@@ -3211,6 +3277,588 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'全体表示'**
   String get layoutZoomFit;
+
+  /// No description provided for @unsavedEditsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'未保存の編集があります'**
+  String get unsavedEditsTitle;
+
+  /// No description provided for @discardAndContinue.
+  ///
+  /// In ja, this message translates to:
+  /// **'破棄して続ける'**
+  String get discardAndContinue;
+
+  /// No description provided for @deleteAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'削除'**
+  String get deleteAction;
+
+  /// No description provided for @deletePageTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページを削除'**
+  String get deletePageTitle;
+
+  /// No description provided for @deletePageBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'P. {page} を削除します。元に戻すで戻せます。'**
+  String deletePageBody(int page);
+
+  /// No description provided for @slideMenuMoveUp.
+  ///
+  /// In ja, this message translates to:
+  /// **'上へ'**
+  String get slideMenuMoveUp;
+
+  /// No description provided for @slideMenuMoveDown.
+  ///
+  /// In ja, this message translates to:
+  /// **'下へ'**
+  String get slideMenuMoveDown;
+
+  /// No description provided for @slideMenuDuplicate.
+  ///
+  /// In ja, this message translates to:
+  /// **'複製'**
+  String get slideMenuDuplicate;
+
+  /// No description provided for @slideMenuAddEmptyAfter.
+  ///
+  /// In ja, this message translates to:
+  /// **'後ろに空のページを追加'**
+  String get slideMenuAddEmptyAfter;
+
+  /// No description provided for @slideMenuAddSectionAfter.
+  ///
+  /// In ja, this message translates to:
+  /// **'後ろに区切りページを追加'**
+  String get slideMenuAddSectionAfter;
+
+  /// No description provided for @slideMenuActions.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページの操作'**
+  String get slideMenuActions;
+
+  /// No description provided for @slideKindManual.
+  ///
+  /// In ja, this message translates to:
+  /// **'手動'**
+  String get slideKindManual;
+
+  /// No description provided for @slideKindSection.
+  ///
+  /// In ja, this message translates to:
+  /// **'区切り'**
+  String get slideKindSection;
+
+  /// No description provided for @inspectorScopeThisSlide.
+  ///
+  /// In ja, this message translates to:
+  /// **'このスライドだけ'**
+  String get inspectorScopeThisSlide;
+
+  /// No description provided for @inspectorScopeAllSlides.
+  ///
+  /// In ja, this message translates to:
+  /// **'同じ型の全スライド'**
+  String get inspectorScopeAllSlides;
+
+  /// No description provided for @inspectorHeadingLocked.
+  ///
+  /// In ja, this message translates to:
+  /// **'この枠の見出しは個別に固定'**
+  String get inspectorHeadingLocked;
+
+  /// No description provided for @inspectorZoomLocked.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲は個別に調整済み'**
+  String get inspectorZoomLocked;
+
+  /// No description provided for @inspectorMatchSlide1.
+  ///
+  /// In ja, this message translates to:
+  /// **'1 枚目に合わせる'**
+  String get inspectorMatchSlide1;
+
+  /// No description provided for @inspectorBackToAuto.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動に戻す'**
+  String get inspectorBackToAuto;
+
+  /// No description provided for @inspectorLockedTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'手で書いた内容です。再展開しても画像についていき、テンプレートで書き直しません。'**
+  String get inspectorLockedTooltip;
+
+  /// No description provided for @inspectorHelpAllSlides.
+  ///
+  /// In ja, this message translates to:
+  /// **'タイトルと見解はテンプレートとして同じ型の全ページへ反映します。{token} などの変数が使えます。手で固定したページは変わりません。見出し・拡大範囲・枠の大きさも全ページに書きます。'**
+  String inspectorHelpAllSlides(String token);
+
+  /// No description provided for @inspectorHelpShared.
+  ///
+  /// In ja, this message translates to:
+  /// **'全スライド共通: 画像枠の役割、説明枠の位置と縦幅、文字のサイズと色、追加テキストの位置。'**
+  String get inspectorHelpShared;
+
+  /// No description provided for @inspectorAllBanner.
+  ///
+  /// In ja, this message translates to:
+  /// **'この型は {count} ページに適用されます'**
+  String inspectorAllBanner(int count);
+
+  /// No description provided for @inspectorLockedPages.
+  ///
+  /// In ja, this message translates to:
+  /// **'手で固定したページ: {count} 枚（テンプレート更新の対象外）'**
+  String inspectorLockedPages(int count);
+
+  /// No description provided for @labelAllPages.
+  ///
+  /// In ja, this message translates to:
+  /// **'（全ページ）'**
+  String get labelAllPages;
+
+  /// No description provided for @timelineIssueCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'不足 {count} 件'**
+  String timelineIssueCount(int count);
+
+  /// No description provided for @timelineIssueSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き出し不足 {count}'**
+  String timelineIssueSummary(int count);
+
+  /// No description provided for @timelineIssueItem.
+  ///
+  /// In ja, this message translates to:
+  /// **'P. {page} · {elementId}'**
+  String timelineIssueItem(int page, String elementId);
+
+  /// No description provided for @zoomRegionsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'枠をドラッグで移動、右下の角で大きさを変えます。「全ページへ」はそのページの範囲を同じ型の全ページに写します。'**
+  String get zoomRegionsHint;
+
+  /// No description provided for @zoomRegionsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲の一覧'**
+  String get zoomRegionsTitle;
+
+  /// No description provided for @zoomRegionsEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲のあるページがありません。'**
+  String get zoomRegionsEmpty;
+
+  /// No description provided for @zoomBadgeStale.
+  ///
+  /// In ja, this message translates to:
+  /// **'ずれ'**
+  String get zoomBadgeStale;
+
+  /// No description provided for @zoomBadgeCustom.
+  ///
+  /// In ja, this message translates to:
+  /// **'個別'**
+  String get zoomBadgeCustom;
+
+  /// No description provided for @zoomApplyAllPages.
+  ///
+  /// In ja, this message translates to:
+  /// **'全ページへ'**
+  String get zoomApplyAllPages;
+
+  /// No description provided for @placeInSelectedFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'選択した枠に配置'**
+  String get placeInSelectedFrame;
+
+  /// No description provided for @numberRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'数値を入力してください'**
+  String get numberRequired;
+
+  /// No description provided for @coverPreviewHeading.
+  ///
+  /// In ja, this message translates to:
+  /// **'評価レポート'**
+  String get coverPreviewHeading;
+
+  /// No description provided for @coverPreviewEmptyResult.
+  ///
+  /// In ja, this message translates to:
+  /// **'（未記入）'**
+  String get coverPreviewEmptyResult;
+
+  /// No description provided for @coverPreviewEmptyOpinion.
+  ///
+  /// In ja, this message translates to:
+  /// **'（見解は未記入）'**
+  String get coverPreviewEmptyOpinion;
+
+  /// No description provided for @reexpandKeepConfirm.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在の {count} ページを保持し、未配置の素材を新しいページに追加します。'**
+  String reexpandKeepConfirm(int count);
+
+  /// No description provided for @reexpandRebuildAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'全体を揃える…'**
+  String get reexpandRebuildAll;
+
+  /// No description provided for @exportWithWarnings.
+  ///
+  /// In ja, this message translates to:
+  /// **'警告を確認して出力'**
+  String get exportWithWarnings;
+
+  /// No description provided for @saveAsEllipsis.
+  ///
+  /// In ja, this message translates to:
+  /// **'名前を付けて保存…'**
+  String get saveAsEllipsis;
+
+  /// No description provided for @updateThisFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'このファイルを更新'**
+  String get updateThisFile;
+
+  /// No description provided for @kindTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'タイトル'**
+  String get kindTitle;
+
+  /// No description provided for @kindFinding.
+  ///
+  /// In ja, this message translates to:
+  /// **'見解'**
+  String get kindFinding;
+
+  /// No description provided for @kindHeading.
+  ///
+  /// In ja, this message translates to:
+  /// **'見出し'**
+  String get kindHeading;
+
+  /// No description provided for @kindZoomRegion.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大範囲'**
+  String get kindZoomRegion;
+
+  /// No description provided for @kindPageLayout.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページの並び'**
+  String get kindPageLayout;
+
+  /// No description provided for @reexpandKeepSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在の {count} ページを保持します。\n追加ページ　{added}\n展開後　{total} ページ'**
+  String reexpandKeepSummary(int count, String added, String total);
+
+  /// No description provided for @reexpandResetSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'変更ページ　{pages}\n末尾から削除　{deleted} ページ\n展開後　{total} ページ'**
+  String reexpandResetSummary(String pages, String deleted, String total);
+
+  /// No description provided for @reexpandNone.
+  ///
+  /// In ja, this message translates to:
+  /// **'なし'**
+  String get reexpandNone;
+
+  /// No description provided for @reexpandRetitlePages.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動のタイトル・見解を書き直すページ　{count}'**
+  String reexpandRetitlePages(int count);
+
+  /// No description provided for @reexpandManualPages.
+  ///
+  /// In ja, this message translates to:
+  /// **'手動・区切りのページ　{count}（中身はそのまま残します）'**
+  String reexpandManualPages(int count);
+
+  /// No description provided for @reexpandDisplacedHeading.
+  ///
+  /// In ja, this message translates to:
+  /// **'前にあったページが無くなるため末尾へ移すページ'**
+  String get reexpandDisplacedHeading;
+
+  /// No description provided for @reexpandMovedHeading.
+  ///
+  /// In ja, this message translates to:
+  /// **'手修正ごと移動するページ'**
+  String get reexpandMovedHeading;
+
+  /// No description provided for @reexpandMovedItem.
+  ///
+  /// In ja, this message translates to:
+  /// **'　P. {from} → P. {to}'**
+  String reexpandMovedItem(String from, String to);
+
+  /// No description provided for @reexpandResetManual.
+  ///
+  /// In ja, this message translates to:
+  /// **'手修正もすべてリセットする（テンプレートと 1 枚目に戻す）'**
+  String get reexpandResetManual;
+
+  /// No description provided for @reexpandAllKept.
+  ///
+  /// In ja, this message translates to:
+  /// **'手修正はすべて保たれます。'**
+  String get reexpandAllKept;
+
+  /// No description provided for @reexpandLostCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'失われる手修正 {count} 件'**
+  String reexpandLostCount(int count);
+
+  /// No description provided for @equipmentUnchanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器構成に変更はありません。'**
+  String get equipmentUnchanged;
+
+  /// No description provided for @noneLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'なし'**
+  String get noneLabel;
+
+  /// No description provided for @verdictLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'判定'**
+  String get verdictLabel;
+
+  /// No description provided for @verdictHold.
+  ///
+  /// In ja, this message translates to:
+  /// **'保留'**
+  String get verdictHold;
+
+  /// No description provided for @noticeDetails.
+  ///
+  /// In ja, this message translates to:
+  /// **'詳細'**
+  String get noticeDetails;
+
+  /// No description provided for @noticeCopy.
+  ///
+  /// In ja, this message translates to:
+  /// **'コピー'**
+  String get noticeCopy;
+
+  /// No description provided for @noticeDismiss.
+  ///
+  /// In ja, this message translates to:
+  /// **'閉じる'**
+  String get noticeDismiss;
+
+  /// No description provided for @errorGeneric.
+  ///
+  /// In ja, this message translates to:
+  /// **'処理に失敗しました。詳細を確認してください'**
+  String get errorGeneric;
+
+  /// No description provided for @expandNeedsImages.
+  ///
+  /// In ja, this message translates to:
+  /// **'左の「画像ソース」から画像を取り込むと展開できます'**
+  String get expandNeedsImages;
+
+  /// No description provided for @expandNeedsProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトが開かれていません'**
+  String get expandNeedsProject;
+
+  /// No description provided for @expandNoneIncluded.
+  ///
+  /// In ja, this message translates to:
+  /// **'使う画像にチェックを入れてください'**
+  String get expandNoneIncluded;
+
+  /// No description provided for @layoutWriteNeedsPreview.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューの更新が終わると書き込めます'**
+  String get layoutWriteNeedsPreview;
+
+  /// No description provided for @layoutWriteInvalid.
+  ///
+  /// In ja, this message translates to:
+  /// **'数値に誤りがある欄を直してください'**
+  String get layoutWriteInvalid;
+
+  /// No description provided for @layoutWriteNoPreview.
+  ///
+  /// In ja, this message translates to:
+  /// **'プレビューがまだありません。値を変更するか「再読み込み」を押してください'**
+  String get layoutWriteNoPreview;
+
+  /// No description provided for @layoutNextNeedsWrite.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に「スライドに書き込む」を実行してください'**
+  String get layoutNextNeedsWrite;
+
+  /// No description provided for @assignNeedsSelection.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に左の画像を選び、右の枠をクリックしてください'**
+  String get assignNeedsSelection;
+
+  /// No description provided for @unsavedChanges.
+  ///
+  /// In ja, this message translates to:
+  /// **'未保存の変更あり'**
+  String get unsavedChanges;
+
+  /// No description provided for @saveTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存 (Ctrl+S)'**
+  String get saveTooltip;
+
+  /// No description provided for @currentDisplayPrefix.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在のスライドの表示: '**
+  String get currentDisplayPrefix;
+
+  /// No description provided for @startOpenExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存の案件フォルダを開く…'**
+  String get startOpenExisting;
+
+  /// No description provided for @startCreateElsewhere.
+  ///
+  /// In ja, this message translates to:
+  /// **'作成先を変えて作成…'**
+  String get startCreateElsewhere;
+
+  /// No description provided for @startNotACaseFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'選んだフォルダに評価レポートが見つかりません'**
+  String get startNotACaseFolder;
+
+  /// No description provided for @startRecentTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'最近の案件'**
+  String get startRecentTitle;
+
+  /// No description provided for @startRecentMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'見つかりません'**
+  String get startRecentMissing;
+
+  /// No description provided for @startRecentRemove.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧から外す'**
+  String get startRecentRemove;
+
+  /// No description provided for @startRecentOpen.
+  ///
+  /// In ja, this message translates to:
+  /// **'最近の案件…'**
+  String get startRecentOpen;
+
+  /// No description provided for @documentsWriteTarget.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き込み先: {file}'**
+  String documentsWriteTarget(String file);
+
+  /// No description provided for @documentsEquipmentTarget.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リスト: {file}'**
+  String documentsEquipmentTarget(String file);
+
+  /// No description provided for @coverDateHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: 2026/12/14'**
+  String get coverDateHint;
+
+  /// No description provided for @layoutWriteAndNext.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き込んで次へ'**
+  String get layoutWriteAndNext;
+
+  /// No description provided for @busyElapsed.
+  ///
+  /// In ja, this message translates to:
+  /// **'経過 {seconds} 秒'**
+  String busyElapsed(int seconds);
+
+  /// No description provided for @busySlowHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像が多い・大きいと数分かかることがあります。そのままお待ちください'**
+  String get busySlowHint;
+
+  /// No description provided for @busyNearTimeout.
+  ///
+  /// In ja, this message translates to:
+  /// **'応答待ちの上限（3 分）が近づいています'**
+  String get busyNearTimeout;
+
+  /// No description provided for @textDeletedUndoHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'テキストを削除しました。元に戻すで戻せます'**
+  String get textDeletedUndoHint;
+
+  /// No description provided for @canvasZoomOut.
+  ///
+  /// In ja, this message translates to:
+  /// **'縮小 (Ctrl+-)'**
+  String get canvasZoomOut;
+
+  /// No description provided for @canvasZoomIn.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大 (Ctrl++)'**
+  String get canvasZoomIn;
+
+  /// No description provided for @canvasZoomFit.
+  ///
+  /// In ja, this message translates to:
+  /// **'全体表示 (Ctrl+0)'**
+  String get canvasZoomFit;
 }
 
 class _AppLocalizationsDelegate

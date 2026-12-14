@@ -4,7 +4,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
+import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/export_issue_list.dart';
 
 class SlideSummary {
   SlideSummary({
@@ -123,6 +127,20 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
                   ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
+                if (state.issueTotal > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      key: const Key('timeline-issue-summary'),
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                      ),
+                      label: Text(l10n.timelineIssueSummary(state.issueTotal)),
+                      onPressed: () => _openIssueDialog(context, state),
+                    ),
+                  ),
                 Text(
                   l10n.imageCount(slides.length),
                   style: Theme.of(context).textTheme.labelSmall,
@@ -162,6 +180,7 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
                               slide: slide,
                               thumb: _thumbs[slide.id],
                               selected: selected,
+                              issueCount: state.issueCountByPage[slide.id] ?? 0,
                               canMoveUp: index > 0,
                               canMoveDown: index < slides.length - 1,
                               canDelete: slides.length > 1,
@@ -183,6 +202,51 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
     );
   }
 
+  Future<void> _openIssueDialog(BuildContext context, AppState state) async {
+    final issues = [
+      for (final raw in state.exportIssues) ExportIssue.fromJson(raw),
+    ];
+    if (issues.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final service = AppScope.serviceOf(context);
+    final pages = state.projectJson == null
+        ? const <dynamic>[]
+        : parseReportPages(state.projectJson!).pages;
+    ExportIssue? picked;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.timelineIssueCount(issues.length)),
+        content: SizedBox(
+          width: 420,
+          child: ExportIssueList(
+            issues: issues,
+            onSelect: (issue) {
+              picked = issue;
+              Navigator.pop(dialogContext);
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.close),
+          ),
+        ],
+      ),
+    );
+    final issue = picked;
+    if (issue == null || !context.mounted) return;
+    final page = issue.page;
+    if (page > 0 && page <= pages.length) {
+      final id = pages[page - 1].id;
+      if (pages.length > 1) await service.activateSlide(id);
+      if (context.mounted) {
+        AppScope.stateOf(context).selectFrame(issue.elementId);
+      }
+    }
+  }
+
   Future<void> _run(
     BuildContext context,
     SlideMenuAction action,
@@ -202,26 +266,26 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
       case SlideMenuAction.addSection:
         await service.addSlideAfter(slide.id, 'section');
       case SlideMenuAction.delete:
-        final japanese = Localizations.localeOf(context).languageCode == 'ja';
         final confirmed = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(japanese ? 'ページを削除' : 'Delete page'),
-            content: Text(japanese
-                ? 'P. ${index + 1} を削除します。元に戻すで戻せます。'
-                : 'Delete page ${index + 1}. You can undo this.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(japanese ? 'キャンセル' : 'Cancel'),
-              ),
-              FilledButton(
-                key: const Key('timeline-delete-confirm'),
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(japanese ? '削除' : 'Delete'),
-              ),
-            ],
-          ),
+          builder: (context) {
+            final labels = AppLocalizations.of(context);
+            return AlertDialog(
+              title: Text(labels.deletePageTitle),
+              content: Text(labels.deletePageBody(index + 1)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(labels.cancel),
+                ),
+                FilledButton(
+                  key: const Key('timeline-delete-confirm'),
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(labels.deleteAction),
+                ),
+              ],
+            );
+          },
         );
         if (confirmed == true) await service.removeSlide(slide.id);
     }
@@ -283,6 +347,7 @@ class _SlideTile extends StatelessWidget {
     required this.slide,
     required this.thumb,
     required this.selected,
+    required this.issueCount,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.canDelete,
@@ -294,56 +359,57 @@ class _SlideTile extends StatelessWidget {
   final SlideSummary slide;
   final SlideThumb? thumb;
   final bool selected;
+  final int issueCount;
   final bool canMoveUp;
   final bool canMoveDown;
   final bool canDelete;
   final VoidCallback onTap;
   final ValueChanged<SlideMenuAction> onAction;
 
-  List<PopupMenuEntry<SlideMenuAction>> _items(bool japanese) => [
+  List<PopupMenuEntry<SlideMenuAction>> _items(AppLocalizations l10n) => [
         PopupMenuItem(
           value: SlideMenuAction.up,
           enabled: canMoveUp,
-          child: Text(japanese ? '上へ' : 'Move up'),
+          child: Text(l10n.slideMenuMoveUp),
         ),
         PopupMenuItem(
           value: SlideMenuAction.down,
           enabled: canMoveDown,
-          child: Text(japanese ? '下へ' : 'Move down'),
+          child: Text(l10n.slideMenuMoveDown),
         ),
         const PopupMenuDivider(),
         PopupMenuItem(
           key: Key('timeline-duplicate:${slide.id}'),
           value: SlideMenuAction.duplicate,
           enabled: slide.kind != 'section',
-          child: Text(japanese ? '複製' : 'Duplicate'),
+          child: Text(l10n.slideMenuDuplicate),
         ),
         PopupMenuItem(
           key: Key('timeline-add-empty:${slide.id}'),
           value: SlideMenuAction.addEmpty,
-          child: Text(japanese ? '後ろに空のページを追加' : 'Add empty page after'),
+          child: Text(l10n.slideMenuAddEmptyAfter),
         ),
         PopupMenuItem(
           key: Key('timeline-add-section:${slide.id}'),
           value: SlideMenuAction.addSection,
-          child: Text(japanese ? '後ろに区切りページを追加' : 'Add section page after'),
+          child: Text(l10n.slideMenuAddSectionAfter),
         ),
         const PopupMenuDivider(),
         PopupMenuItem(
           key: Key('timeline-delete:${slide.id}'),
           value: SlideMenuAction.delete,
           enabled: canDelete,
-          child: Text(japanese ? '削除' : 'Delete'),
+          child: Text(l10n.deleteAction),
         ),
       ];
 
   Future<void> _openMenuAt(BuildContext context, Offset position) async {
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final l10n = AppLocalizations.of(context);
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final action = await showMenu<SlideMenuAction>(
       context: context,
       position: RelativeRect.fromRect(position & const Size(1, 1), Offset.zero & overlay.size),
-      items: _items(japanese),
+      items: _items(l10n),
     );
     if (action != null) onAction(action);
   }
@@ -352,18 +418,28 @@ class _SlideTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
     final badge = switch (slide.kind) {
-      'manual' => japanese ? '手動' : 'Manual',
-      'section' => japanese ? '区切り' : 'Section',
+      'manual' => l10n.slideKindManual,
+      'section' => l10n.slideKindSection,
       _ => null,
     };
-    return Material(
-      color: selected
-          ? scheme.primaryContainer.withValues(alpha: 0.5)
-          : Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
+    final titleText = slide.title.isEmpty
+        ? localizeUiLabel(slide.name, l10n)
+        : slide.title;
+    var a11yLabel = l10n.timelineSlideA11y(index, titleText);
+    if (issueCount > 0) {
+      a11yLabel = '$a11yLabel. ${l10n.timelineIssueCount(issueCount)}';
+    }
+    return Semantics(
+      label: a11yLabel,
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? scheme.primaryContainer.withValues(alpha: 0.5)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
@@ -393,7 +469,7 @@ class _SlideTile extends StatelessWidget {
                       '$index',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 11,
+                        fontSize: AppTheme.badgeSize,
                         color: selected ? Colors.white : scheme.onSurfaceVariant,
                       ),
                     ),
@@ -404,6 +480,31 @@ class _SlideTile extends StatelessWidget {
               if (thumb != null) ...[
                 SizedBox(width: 72, child: _Thumbnail(thumb: thumb!, slideId: slide.id)),
                 const SizedBox(width: 8),
+              ],
+              if (issueCount > 0) ...[
+                Tooltip(
+                  message: l10n.timelineIssueCount(issueCount),
+                  child: Row(
+                    key: Key('timeline-issue:${slide.id}'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: scheme.error,
+                      ),
+                      Text(
+                        '$issueCount',
+                        style: TextStyle(
+                          fontSize: AppTheme.badgeSize,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.error,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
               ],
               Expanded(
                 child: Column(
@@ -420,12 +521,13 @@ class _SlideTile extends StatelessWidget {
                               : scheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: Text(badge, style: const TextStyle(fontSize: 10)),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(fontSize: AppTheme.badgeSize),
+                        ),
                       ),
                     Text(
-                      slide.title.isEmpty
-                          ? localizeUiLabel(slide.name, l10n)
-                          : slide.title,
+                      titleText,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -435,7 +537,7 @@ class _SlideTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppTheme.badgeSize,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -444,16 +546,17 @@ class _SlideTile extends StatelessWidget {
               ),
               PopupMenuButton<SlideMenuAction>(
                 key: Key('timeline-menu:${slide.id}'),
-                tooltip: japanese ? 'ページの操作' : 'Page actions',
+                tooltip: l10n.slideMenuActions,
                 icon: const Icon(Icons.more_vert, size: 18),
                 padding: EdgeInsets.zero,
                 onSelected: onAction,
-                itemBuilder: (context) => _items(japanese),
+                itemBuilder: (context) => _items(AppLocalizations.of(context)),
               ),
             ],
           ),
         ),
       ),
+    ),
     );
   }
 }

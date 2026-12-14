@@ -13,16 +13,15 @@ Future<bool> confirmUnsavedEdits(BuildContext context) async {
   if (state.busy || ModalRoute.of(context)?.isCurrent == false) return false;
   if (!state.hasOpenProject || (!reportSession.dirty && !state.hasPendingSlideEdit)) return true;
   final service = AppScope.serviceOf(context);
-  final japanese = Localizations.localeOf(context).languageCode == 'ja';
   final l10n = AppLocalizations.of(context);
   final save = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(japanese ? '未保存の編集があります' : 'You have unsaved changes'),
+      title: Text(l10n.unsavedEditsTitle),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.cancel)),
         TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(japanese ? '破棄して続ける' : 'Discard changes')),
+          child: Text(l10n.discardAndContinue)),
         FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(l10n.save)),
       ],
     ),
@@ -33,7 +32,7 @@ Future<bool> confirmUnsavedEdits(BuildContext context) async {
   return state.errorMessage == null && !reportSession.dirty && !state.hasPendingSlideEdit;
 }
 
-/// 画面上部の 3 ステップ進捗バー + タイトル + 右端のアクション。
+/// 画面上部の 5 ステップ進捗バー + タイトル + 右端のアクション。
 class StepHeader extends StatelessWidget {
   const StepHeader({super.key});
 
@@ -43,6 +42,8 @@ class StepHeader extends StatelessWidget {
     final service = AppScope.serviceOf(context);
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final dirty = reportSession.dirty || state.hasPendingSlideEdit;
+    final narrow = MediaQuery.sizeOf(context).width < 1100;
     return Container(
       height: AppDims.stepHeaderHeight,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -114,12 +115,52 @@ class StepHeader extends StatelessWidget {
                 label: Text(l10n.close),
               ),
             const SizedBox(width: 8),
-            FilledButton.icon(
-              key: const Key('header-save'),
-              onPressed: state.busy ? null : () => service.save(),
-              icon: Icon(reportSession.dirty || state.hasPendingSlideEdit
-                  ? Icons.save_as_outlined : Icons.save, size: 16),
-              label: Text(l10n.save),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              alignment: Alignment.centerRight,
+              child: dirty
+                  ? (narrow
+                        ? Tooltip(
+                            message: l10n.unsavedChanges,
+                            child: Icon(
+                              Icons.circle,
+                              size: 8,
+                              color: scheme.tertiary,
+                            ),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 8,
+                                color: scheme.tertiary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                l10n.unsavedChanges,
+                                key: const Key('header-dirty-label'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.tertiary,
+                                ),
+                              ),
+                            ],
+                          ))
+                  : const SizedBox.shrink(),
+            ),
+            if (dirty) const SizedBox(width: 8),
+            Tooltip(
+              message: l10n.saveTooltip,
+              child: FilledButton.icon(
+                key: const Key('header-save'),
+                onPressed: state.busy ? null : () => service.save(),
+                icon: Icon(
+                  dirty ? Icons.save_as_outlined : Icons.save,
+                  size: 16,
+                ),
+                label: Text(l10n.save),
+              ),
             ),
           ],
           const SizedBox(width: 8),
@@ -154,29 +195,36 @@ class _StepIndicator extends StatelessWidget {
       (WorkflowStep.master, '4', l10n.stepMaster),
       (WorkflowStep.expand, '5', l10n.stepExpand),
     ];
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (var i = 0; i < steps.length; i++) ...[
-          Flexible(
-            child: _StepDot(
-              number: steps[i].$2,
-              label: steps[i].$3,
-              active: steps[i].$1 == step,
-              completed: step.index > steps[i].$1.index,
-              enabled: state.canOpen(steps[i].$1),
-              onTap: () => _openStep(service, state, steps[i].$1),
-            ),
-          ),
-          if (i < steps.length - 1)
-            Container(
-              width: 16,
-              height: 1,
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-        ],
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compactLabels = constraints.maxWidth < 560;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < steps.length; i++) ...[
+              Flexible(
+                child: _StepDot(
+                  workflowStep: steps[i].$1,
+                  number: steps[i].$2,
+                  label: steps[i].$3,
+                  active: steps[i].$1 == step,
+                  completed: step.index > steps[i].$1.index,
+                  enabled: state.canOpen(steps[i].$1),
+                  showLabel: !compactLabels || steps[i].$1 == step,
+                  onTap: () => _openStep(service, state, steps[i].$1),
+                ),
+              ),
+              if (i < steps.length - 1)
+                Container(
+                  width: 16,
+                  height: 1,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -196,25 +244,46 @@ Future<void> _openStep(
   state.setStep(step);
 }
 
+String _stepTooltip(
+  AppLocalizations l10n,
+  WorkflowStep workflowStep,
+  bool enabled,
+  String label,
+) {
+  if (enabled) return label;
+  return switch (workflowStep) {
+    WorkflowStep.documents => l10n.stepLockedDocuments,
+    WorkflowStep.camera => l10n.stepLockedCamera,
+    WorkflowStep.master => l10n.stepLockedMaster,
+    WorkflowStep.expand => l10n.stepLockedExpand,
+    WorkflowStep.start => label,
+  };
+}
+
 class _StepDot extends StatelessWidget {
   const _StepDot({
+    required this.workflowStep,
     required this.number,
     required this.label,
     required this.active,
     required this.completed,
     required this.enabled,
+    required this.showLabel,
     required this.onTap,
   });
 
+  final WorkflowStep workflowStep;
   final String number;
   final String label;
   final bool active;
   final bool completed;
   final bool enabled;
+  final bool showLabel;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final fill = active
         ? scheme.primary
@@ -227,7 +296,10 @@ class _StepDot extends StatelessWidget {
         : completed
         ? scheme.primary
         : scheme.onSurfaceVariant;
+    final tooltip = _stepTooltip(l10n, workflowStep, enabled, label);
+    final a11yLabel = '$number $label';
     final dot = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 26,
@@ -249,27 +321,38 @@ class _StepDot extends StatelessWidget {
                   ),
                 ),
         ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: active ? scheme.primary : scheme.onSurfaceVariant,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 13,
+        if (showLabel) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? scheme.primary : scheme.onSurfaceVariant,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                fontSize: 13,
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
-    return Opacity(
-      opacity: enabled || active ? 1 : 0.45,
-      child: InkWell(
-        key: Key('step-$label'),
-        onTap: enabled ? onTap : null,
-        child: dot,
+    return Semantics(
+      button: true,
+      selected: active,
+      enabled: enabled,
+      label: a11yLabel,
+      child: Tooltip(
+        message: tooltip,
+        child: Opacity(
+          opacity: enabled || active ? 1 : 0.45,
+          child: InkWell(
+            key: Key('step-$label'),
+            onTap: enabled ? onTap : null,
+            child: dot,
+          ),
+        ),
       ),
     );
   }

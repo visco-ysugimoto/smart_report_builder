@@ -7,6 +7,8 @@ import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/roi_persist.dart' show reportSession;
+import 'package:smart_report_preview/widgets/disabled_reason.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 
 /// 機器リストから作ったカメラレイアウトを直し、スライドへ書き込む。
 class CameraLayoutScreen extends StatefulWidget {
@@ -200,7 +202,6 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final current = _spec;
     if (current == null || _writing || _invalidFields) return;
     final l10n = AppLocalizations.of(context);
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
     _debounce?.cancel();
     _applyFields();
     setState(() => _writing = true);
@@ -226,7 +227,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         builder: (context) => AlertDialog(
           title: Text(l10n.layoutReload),
           content: SingleChildScrollView(child: Text(changes.isEmpty
-              ? (japanese ? '機器構成に変更はありません。' : 'Equipment list is unchanged.')
+              ? l10n.equipmentUnchanged
               : changes.join('\n'))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
@@ -545,9 +546,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     await _saveAndPreview();
   }
 
-  Future<void> _writeSlides() async {
+  Future<bool> _writeSlides() async {
     final l10n = AppLocalizations.of(context);
-    if (_writing || _invalidFields) return;
+    if (_writing || _invalidFields) return false;
     _debounce?.cancel();
     setState(() {
       _writing = true;
@@ -573,20 +574,22 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               : result.stderr.trim(),
         );
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _filled = decodeFilledSlides(result.stdout);
         _writing = false;
       });
       widget.onWritten?.call();
+      return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _writing = false;
         _error = error is OpticalLayoutException
             ? error.message
             : error.toString();
       });
+      return false;
     }
   }
 
@@ -604,15 +607,37 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final body = _loading
           ? Center(child: Text(l10n.layoutLoading))
           : spec == null || spec.stages.isEmpty
-          ? _Message(
-              text: _error ?? l10n.layoutNoStages,
-              retryLabel: _error == null ? null : l10n.layoutReload,
-              onRetry: _error == null ? null : () => unawaited(_load()),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NoticeBanner(
+                      kind: _error != null ? NoticeKind.error : NoticeKind.info,
+                      message: _error ?? l10n.layoutNoStages,
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => unawaited(_load()),
+                        child: Text(l10n.layoutReload),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             )
           : Column(
               children: [
                 if (_error != null)
-                  _Banner(message: _error!, isError: true),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: NoticeBanner(
+                      kind: NoticeKind.error,
+                      message: _error!,
+                    ),
+                  ),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -646,37 +671,74 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
     final canEdit = !_writing && !_loading;
     final canWrite = canEdit && !_invalidFields && !_previewing && _preview != null;
+    final layoutWriteReason = () {
+      if (_writing || _loading) return null;
+      if (_previewing) return l10n.layoutWriteNeedsPreview;
+      if (_invalidFields) return l10n.layoutWriteInvalid;
+      if (_preview == null) return l10n.layoutWriteNoPreview;
+      return null;
+    }();
+    final nextEnabled =
+        canEdit && !widget.continuing && widget.canContinue;
+    final layoutNextReason = () {
+      if (_writing || _loading || widget.continuing) return null;
+      if (!canEdit) return null;
+      if (!widget.canContinue) return l10n.layoutNextNeedsWrite;
+      return null;
+    }();
+    final form = AbsorbPointer(
+      absorbing: !canEdit,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sectionCard(
+              child: _stageSettings(l10n, spec, stage, cameras),
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              title: l10n.layoutCameras,
+              child: _cameraTable(l10n, cameras),
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              title: l10n.layoutLights,
+              child: _lightTable(l10n, spec, stage.name, lights),
+            ),
+          ],
+        ),
+      ),
+    );
     return Column(
       children: [
         Expanded(
-          flex: 2,
-          child: AbsorbPointer(
-            absorbing: !canEdit,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide = constraints.maxWidth >= 1000;
+              if (sideBySide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 11, child: form),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      flex: 9,
+                      child: _previewPane(l10n, notesBelow: true),
+                    ),
+                  ],
+                );
+              }
+              return Column(
                 children: [
-                  _sectionCard(
-                    child: _stageSettings(l10n, spec, stage, cameras),
-                  ),
-                  const SizedBox(height: 12),
-                  _sectionCard(
-                    title: l10n.layoutCameras,
-                    child: _cameraTable(l10n, cameras),
-                  ),
-                  const SizedBox(height: 12),
-                  _sectionCard(
-                    title: l10n.layoutLights,
-                    child: _lightTable(l10n, spec, stage.name, lights),
-                  ),
+                  Expanded(flex: 2, child: form),
+                  const Divider(height: 1),
+                  Expanded(flex: 3, child: _previewPane(l10n)),
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
-        const Divider(height: 1),
-        Expanded(flex: 3, child: _previewPane(l10n)),
         Material(
           color: theme.colorScheme.surface,
           child: Padding(
@@ -703,23 +765,52 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   ),
-                FilledButton(
-                  key: const Key('layout-write'),
-                  onPressed: canWrite ? () => unawaited(_writeSlides()) : null,
-                  child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
+                withDisabledReason(
+                  enabled: canWrite,
+                  reason: layoutWriteReason,
+                  child: FilledButton(
+                    key: const Key('layout-write'),
+                    onPressed: canWrite
+                        ? () => unawaited(_writeSlides())
+                        : null,
+                    child: Text(
+                      _writing ? l10n.layoutWriting : l10n.layoutWrite,
+                    ),
+                  ),
                 ),
                 if (widget.onContinue != null) ...[
                   const SizedBox(width: 8),
-                  FilledButton.icon(
-                    key: const Key('layout-next'),
-                    onPressed: !canEdit || widget.continuing || !widget.canContinue
-                        ? null
-                        : () => unawaited(widget.onContinue!()),
-                    icon: const Icon(Icons.arrow_forward, size: 18),
-                    label: Text(
-                      widget.continuing
-                          ? l10n.openingResultEditor
-                          : l10n.stepNext,
+                  withDisabledReason(
+                    enabled: canWrite,
+                    reason: layoutWriteReason,
+                    child: OutlinedButton(
+                      key: const Key('layout-write-next'),
+                      onPressed: canWrite
+                          ? () async {
+                              final ok = await _writeSlides();
+                              if (ok && mounted) {
+                                await widget.onContinue!();
+                              }
+                            }
+                          : null,
+                      child: Text(l10n.layoutWriteAndNext),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  withDisabledReason(
+                    enabled: nextEnabled,
+                    reason: layoutNextReason,
+                    child: FilledButton.icon(
+                      key: const Key('layout-next'),
+                      onPressed: nextEnabled
+                          ? () => unawaited(widget.onContinue!())
+                          : null,
+                      icon: const Icon(Icons.arrow_forward, size: 18),
+                      label: Text(
+                        widget.continuing
+                            ? l10n.openingResultEditor
+                            : l10n.stepNext,
+                      ),
                     ),
                   ),
                 ],
@@ -871,14 +962,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
     return _scrollableLayoutTable(
       const {
+        // Yu Gothic UI などで入力装飾が狭幅列にはみ出さないよう余裕を取る。
         0: FixedColumnWidth(96),
         1: FixedColumnWidth(168),
-        2: FixedColumnWidth(128),
-        3: FixedColumnWidth(104),
-        4: FixedColumnWidth(104),
-        5: FixedColumnWidth(104),
-        6: FixedColumnWidth(120),
-        7: FixedColumnWidth(140),
+        2: FixedColumnWidth(132),
+        3: FixedColumnWidth(116),
+        4: FixedColumnWidth(116),
+        5: FixedColumnWidth(116),
+        6: FixedColumnWidth(156),
+        7: FixedColumnWidth(160),
       },
       [
         _headerCells([
@@ -920,7 +1012,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-orientation-${camera.id}'),
                 isExpanded: true,
                 initialValue: camera.orientation == 90 ? 90 : 0,
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   DropdownMenuItem(
                     value: 0,
@@ -963,12 +1059,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     return _scrollableLayoutTable(
       const {
         0: FixedColumnWidth(116),
-        1: FixedColumnWidth(140),
-        2: FixedColumnWidth(132),
-        3: FixedColumnWidth(132),
-        4: FixedColumnWidth(104),
-        5: FixedColumnWidth(104),
-        6: FixedColumnWidth(140),
+        1: FixedColumnWidth(148),
+        2: FixedColumnWidth(148),
+        3: FixedColumnWidth(140),
+        4: FixedColumnWidth(116),
+        5: FixedColumnWidth(116),
+        6: FixedColumnWidth(160),
       },
       [
         _headerCells([
@@ -990,7 +1086,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-base-${light.id}:${baseValue(light)}'),
                 isExpanded: true,
                 initialValue: baseValue(light),
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   for (final base in bases)
                     DropdownMenuItem(value: base, child: Text(base)),
@@ -1009,7 +1109,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-kind-${light.id}:${kindValue(light)}'),
                 isExpanded: true,
                 initialValue: kindValue(light),
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   DropdownMenuItem(
                     value: 'front',
@@ -1044,7 +1148,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     );
   }
 
-  Widget _previewPane(AppLocalizations l10n) {
+  Widget _previewPane(AppLocalizations l10n, {bool notesBelow = false}) {
     final theme = Theme.of(context);
     final notes = <String>[
       ...?_preview?.notes,
@@ -1055,12 +1159,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final rest = notes.where((note) => !isInterferenceNote(note)).toList();
     final png = _preview?.pngPath;
     final image = _previewImage;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Card(
+    final notesPanel = _layoutNotesPanel(
+      l10n,
+      theme,
+      interference,
+      rest,
+      compact: notesBelow,
+    );
+    final previewCard = Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1158,41 +1264,95 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+    if (notesBelow) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: previewCard),
+            const SizedBox(height: 8),
+            notesPanel,
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          Expanded(child: previewCard),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 280,
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: ListView(
-                key: const Key('layout-notes'),
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                children: [
-                  Text(
-                    l10n.layoutNotes,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final note in interference)
-                    _Banner(message: note, isError: false),
-                  for (final note in rest)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(note, style: theme.textTheme.bodySmall),
-                    ),
-                  for (final slide in _filled)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        _filledLine(slide),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                ],
+          SizedBox(width: 280, child: notesPanel),
+        ],
+      ),
+    );
+  }
+
+  Widget _layoutNotesPanel(
+    AppLocalizations l10n,
+    ThemeData theme,
+    List<String> interference,
+    List<String> rest, {
+    required bool compact,
+  }) {
+    final title =
+        interference.isEmpty
+            ? l10n.layoutNotes
+            : '${l10n.layoutNotes} (${interference.length})';
+    final body = <Widget>[
+      for (final note in interference)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: NoticeBanner(
+            kind: NoticeKind.warning,
+            message: note,
+            dense: true,
+          ),
+        ),
+      for (final note in rest)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(note, style: theme.textTheme.bodySmall),
+        ),
+      for (final slide in _filled)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            _filledLine(slide),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+    ];
+    if (compact) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          key: const Key('layout-notes'),
+          initiallyExpanded: interference.isNotEmpty,
+          title: Text(title, style: theme.textTheme.titleSmall),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: body,
               ),
             ),
-          ),
+          ],
+        ),
+      );
+    }
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        key: const Key('layout-notes'),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          ...body,
         ],
       ),
     );
@@ -1296,33 +1456,66 @@ Widget _scrollableLayoutTable(
   Map<int, TableColumnWidth> columns,
   List<List<Widget>> rows,
 ) {
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      var minWidth = 0.0;
-      for (final width in columns.values) {
-        if (width is FixedColumnWidth) {
-          minWidth += width.value;
+  return _HorizScrollTable(columns: columns, rows: rows);
+}
+
+class _HorizScrollTable extends StatefulWidget {
+  const _HorizScrollTable({required this.columns, required this.rows});
+
+  final Map<int, TableColumnWidth> columns;
+  final List<List<Widget>> rows;
+
+  @override
+  State<_HorizScrollTable> createState() => _HorizScrollTableState();
+}
+
+class _HorizScrollTableState extends State<_HorizScrollTable> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var minWidth = 0.0;
+        for (final width in widget.columns.values) {
+          if (width is FixedColumnWidth) {
+            minWidth += width.value;
+          }
         }
-      }
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: constraints.maxWidth > minWidth
-                ? constraints.maxWidth
-                : minWidth,
+        final needsScroll = minWidth > constraints.maxWidth;
+        return Scrollbar(
+          controller: _controller,
+          thumbVisibility: needsScroll,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: SingleChildScrollView(
+            key: const Key('layout-table-hscroll'),
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: constraints.maxWidth > minWidth
+                    ? constraints.maxWidth
+                    : minWidth,
+              ),
+              child: Table(
+                columnWidths: widget.columns,
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  for (final row in widget.rows) TableRow(children: row),
+                ],
+              ),
+            ),
           ),
-          child: Table(
-            columnWidths: columns,
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-            children: [
-              for (final row in rows) TableRow(children: row),
-            ],
-          ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 List<Widget> _headerCells(List<String> labels) {
@@ -1364,6 +1557,8 @@ Widget _inlineNumber(
       controller: controller,
       onChanged: onChanged,
       decoration: InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         hintText: hint,
         errorText: invalidOpticalNumber(controller.text)
             ? _numberError(context)
@@ -1373,59 +1568,5 @@ Widget _inlineNumber(
   );
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner({required this.message, required this.isError});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final background = isError
-        ? scheme.errorContainer
-        : scheme.tertiaryContainer;
-    final foreground =
-        isError ? scheme.onErrorContainer : scheme.onTertiaryContainer;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(message, style: TextStyle(color: foreground)),
-    );
-  }
-}
-
-class _Message extends StatelessWidget {
-  const _Message({required this.text, this.retryLabel, this.onRetry});
-
-  final String text;
-  final String? retryLabel;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(text),
-            if (onRetry != null && retryLabel != null) ...[
-              const SizedBox(height: 12),
-              FilledButton(onPressed: onRetry, child: Text(retryLabel!)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _numberError(BuildContext context) => Localizations.localeOf(context).languageCode == 'ja'
-    ? '数値を入力してください' : 'Enter a number';
+String _numberError(BuildContext context) =>
+    AppLocalizations.of(context).numberRequired;

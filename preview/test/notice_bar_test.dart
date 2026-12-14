@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/widgets/notice_bar.dart';
+
+Widget _app(Widget child) {
+  return MaterialApp(
+    locale: const Locale('ja'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: child),
+  );
+}
 
 void main() {
   testWidgets('shows a spinner while work is in progress', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: NoticeBar(
+      _app(
+        const NoticeBar(
             status: 'PPTX を書き出しています',
             error: null,
             busy: true,
           ),
-        ),
       ),
     );
 
@@ -24,13 +32,11 @@ void main() {
 
   testWidgets('shows an error icon when the message is an error', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: NoticeBar(
-            status: null,
-            error: '書き出せませんでした',
-            busy: false,
-          ),
+      _app(
+        const NoticeBar(
+          status: null,
+          error: '書き出せませんでした',
+          busy: false,
         ),
       ),
     );
@@ -42,14 +48,12 @@ void main() {
 
   testWidgets('message row sits above the content and keeps its height', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: NoticeOverlay(
-            status: 'プロジェクトを作成しました',
-            error: null,
-            busy: false,
-            child: Text('枠の設定', key: Key('frame-settings')),
-          ),
+      _app(
+        const NoticeOverlay(
+          status: 'プロジェクトを作成しました',
+          error: null,
+          busy: false,
+          child: Text('枠の設定', key: Key('frame-settings')),
         ),
       ),
     );

@@ -9,6 +9,8 @@ import 'package:smart_report_preview/roi_persist.dart'
     show pythonExecutableNearLayout, reportSession;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/state/error_text.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
 import 'package:smart_report_preview/widgets/cover_form_panel.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
@@ -24,12 +26,24 @@ class DocumentsScreen extends StatefulWidget {
 class _DocumentsScreenState extends State<DocumentsScreen> {
   bool _writing = false;
   String? _notice;
+  String? _noticeDetail;
   bool _noticeIsError = false;
   CoverFormValues? _coverValues;
   Future<Map<String, String>>? _initialCover;
+  Future<String?>? _equipmentXlsmFuture;
   String? _originalCover;
   String? _formCase;
   var _formKey = GlobalKey<CoverFormPanelState>();
+
+  Future<String?> _lookupEquipmentXlsm(
+    EvaluationCase evaluation,
+    String reportName,
+  ) {
+    return findEquipmentXlsm(
+      reportDirectory: evaluation.reportDirectory,
+      reportName: reportName,
+    );
+  }
 
   Future<void> _writeAndContinue() async {
     final state = AppScope.stateOf(context);
@@ -41,6 +55,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     setState(() {
       _writing = true;
       _notice = l10n.coverWriting;
+      _noticeDetail = null;
       _noticeIsError = false;
     });
     try {
@@ -70,15 +85,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       state.setStep(WorkflowStep.camera);
       setState(() {
         _notice = l10n.coverWritten;
+        _noticeDetail = null;
         _noticeIsError = false;
       });
     } catch (error) {
       if (!mounted) return;
-      final message = error is FormatException
-          ? error.message
-          : error.toString();
+      final humanized = humanizeError(error, generic: l10n.errorGeneric);
       setState(() {
-        _notice = message;
+        _notice = humanized.headline;
+        _noticeDetail = humanized.detail;
         _noticeIsError = true;
       });
     } finally {
@@ -94,6 +109,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (paper != 'portrait' && paper != 'landscape') {
       setState(() {
         _notice = l10n.evalChooseOrientation;
+        _noticeDetail = null;
         _noticeIsError = true;
       });
       return null;
@@ -118,6 +134,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (paper != 'portrait' && paper != 'landscape') {
       setState(() {
         _notice = l10n.evalChooseOrientation;
+        _noticeDetail = null;
         _noticeIsError = true;
       });
       return null;
@@ -134,12 +151,31 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       return reportName;
     } on EvaluationFolderException catch (error) {
       if (!mounted) return null;
+      final humanized = humanizeError(
+        _folderError(l10n, error),
+        generic: l10n.errorGeneric,
+      );
       setState(() {
-        _notice = _folderError(l10n, error);
+        _notice = humanized.headline;
+        _noticeDetail = humanized.detail;
         _noticeIsError = true;
       });
       return null;
     }
+  }
+
+  void _reloadCoverForm() {
+    final state = AppScope.stateOf(context);
+    final evaluation = state.evaluationCase;
+    if (evaluation == null) return;
+    final l10n = AppLocalizations.of(context);
+    final reportName =
+        evaluation.reportName ??
+        evaluation.request.reportNameFor(DateTime.now());
+    setState(() {
+      _formKey = GlobalKey<CoverFormPanelState>();
+      _initialCover = _readCover(evaluation, reportName, l10n);
+    });
   }
 
   Future<Map<String, String>> _readCover(
@@ -201,6 +237,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (xlsm == null) {
       setState(() {
         _notice = l10n.equipmentXlsmMissing;
+        _noticeDetail = null;
         _noticeIsError = true;
       });
       return;
@@ -229,8 +266,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       }
     } catch (error) {
       if (!mounted) return;
+      final humanized = humanizeError(
+        '${l10n.documentsOpenFailed}\n$error',
+        generic: l10n.errorGeneric,
+      );
       setState(() {
-        _notice = '${l10n.documentsOpenFailed}\n$error';
+        _notice = humanized.headline;
+        _noticeDetail = humanized.detail;
         _noticeIsError = true;
       });
     }
@@ -269,8 +311,14 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       _formKey = GlobalKey<CoverFormPanelState>();
       _coverValues = null;
       _originalCover = null;
-      _initialCover = evaluation == null || reportName == null ? null : _readCover(evaluation, reportName, l10n);
+      _initialCover = evaluation == null || reportName == null
+          ? null
+          : _readCover(evaluation, reportName, l10n);
+      _equipmentXlsmFuture = evaluation == null || reportName == null
+          ? null
+          : _lookupEquipmentXlsm(evaluation, reportName);
     }
+    final xlsmFuture = _equipmentXlsmFuture;
     return WorkflowPage(
       step: WorkflowStep.documents,
       child: Column(
@@ -292,7 +340,33 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               child: FutureBuilder<Map<String, String>>(
                 future: _initialCover,
                 builder: (context, snapshot) {
-                  if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
+                  if (snapshot.hasError) {
+                    final humanized = humanizeError(
+                      snapshot.error,
+                      generic: l10n.errorGeneric,
+                    );
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            NoticeBanner(
+                              kind: NoticeKind.error,
+                              message: humanized.headline,
+                              detail: humanized.detail,
+                              messageKey: const Key('documents-notice'),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton(
+                              onPressed: _reloadCoverForm,
+                              child: Text(l10n.layoutReload),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
                   return CoverFormPanel(
                     key: _formKey,
@@ -309,47 +383,87 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 },
               ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('documents-edit-equipment'),
-                  onPressed: busy
-                      ? null
-                      : () => unawaited(_openEquipmentList(evaluation)),
-                  icon: const Icon(Icons.table_chart_outlined, size: 18),
-                  label: Text(l10n.documentsEditEquipment),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('documents-open-folder'),
-                  onPressed: busy
-                      ? null
-                      : () => unawaited(_openCaseFolder(evaluation)),
-                  icon: const Icon(Icons.folder_open, size: 18),
-                  label: Text(l10n.documentsOpenFolder),
-                ),
-                FilledButton.icon(
-                  key: const Key('documents-next'),
-                  onPressed: busy ? null : () => unawaited(_writeAndContinue()),
-                  icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: Text(_writing ? l10n.coverWriting : l10n.stepNext),
-                ),
-              ],
-            ),
-          ],
-          if (_notice != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _notice!,
-              key: const Key('documents-notice'),
-              style: TextStyle(
-                color: _noticeIsError
-                    ? Theme.of(context).colorScheme.error
-                    : Theme.of(context).colorScheme.primary,
+            if (_notice != null) ...[
+              const SizedBox(height: 12),
+              NoticeBanner(
+                kind: _noticeIsError ? NoticeKind.error : NoticeKind.success,
+                message: _notice!,
+                detail: _noticeDetail,
+                messageKey: const Key('documents-notice'),
+                onDismiss: () => setState(() {
+                  _notice = null;
+                  _noticeDetail = null;
+                }),
+                autoDismiss: _noticeIsError
+                    ? null
+                    : const Duration(seconds: 6),
               ),
+            ],
+            const SizedBox(height: 12),
+            FutureBuilder<String?>(
+              future: xlsmFuture,
+              builder: (context, xlsmSnapshot) {
+                final scheme = Theme.of(context).colorScheme;
+                final xlsmPath = xlsmSnapshot.data;
+                final xlsmMissing =
+                    xlsmSnapshot.connectionState == ConnectionState.done &&
+                        xlsmPath == null;
+                final xlsmName = xlsmPath == null
+                    ? l10n.equipmentXlsmMissing
+                    : xlsmPath.split(Platform.pathSeparator).last;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.documentsWriteTarget('$reportName.pptx'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                      ),
+                    ),
+                    Text(
+                      l10n.documentsEquipmentTarget(xlsmName),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: xlsmMissing ? scheme.error : null,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const Key('documents-edit-equipment'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_openEquipmentList(evaluation)),
+                          icon: const Icon(Icons.table_chart_outlined, size: 18),
+                          label: Text(l10n.documentsEditEquipment),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('documents-open-folder'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_openCaseFolder(evaluation)),
+                          icon: const Icon(Icons.folder_open, size: 18),
+                          label: Text(l10n.documentsOpenFolder),
+                        ),
+                        FilledButton.icon(
+                          key: const Key('documents-next'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_writeAndContinue()),
+                          icon: const Icon(Icons.arrow_forward, size: 18),
+                          label: Text(
+                            _writing ? l10n.coverWriting : l10n.coverWrite,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ],

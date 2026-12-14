@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 
 /// 重い処理中に画面全体へ半透明の進行表示を重ねる。
-class BusyOverlay extends StatelessWidget {
+class BusyOverlay extends StatefulWidget {
   const BusyOverlay({
     super.key,
     required this.busy,
@@ -14,44 +17,121 @@ class BusyOverlay extends StatelessWidget {
   final Widget child;
 
   @override
+  State<BusyOverlay> createState() => _BusyOverlayState();
+}
+
+class _BusyOverlayState extends State<BusyOverlay> {
+  Timer? _timer;
+  int _elapsedSeconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.busy) _startTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant BusyOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.busy && !oldWidget.busy) {
+      _startTimer();
+    } else if (!widget.busy && oldWidget.busy) {
+      _stopTimer();
+    }
+  }
+
+  void _startTimer() {
+    _elapsedSeconds = 0;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _elapsedSeconds++);
+    });
+  }
+
+  @override
+  void dispose() {
+    _stopTimer();
+    super.dispose();
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+    _elapsedSeconds = 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Stack(
+    final l10n = AppLocalizations.of(context);
+    final message = widget.message;
+  return Stack(
       children: [
-        child,
-        if (busy)
+        widget.child,
+        if (widget.busy)
           Positioned.fill(
             child: AbsorbPointer(
               child: ColoredBox(
                 color: Colors.black.withValues(alpha: 0.28),
                 child: Center(
-                  child: Material(
-                    elevation: 8,
-                    borderRadius: BorderRadius.circular(12),
-                    color: Colors.white,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 28,
-                        vertical: 22,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 320),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 3),
-                            ),
-                            if (message != null && message!.isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              Text(
-                                message!,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodyMedium,
+                  child: Semantics(
+                    liveRegion: true,
+                    label: message ?? l10n.workingPleaseWait,
+                    child: Material(
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(12),
+                      color: Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 22,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(strokeWidth: 3),
                               ),
+                              if (message != null && message.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                Text(
+                                  message,
+                                  textAlign: TextAlign.center,
+                                  style:
+                                      Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              Text(
+                                l10n.busyElapsed(_elapsedSeconds),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(fontSize: 12),
+                              ),
+                              if (_elapsedSeconds >= 30) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _elapsedSeconds >= 150
+                                      ? l10n.busyNearTimeout
+                                      : l10n.busySlowHint,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        fontSize: 12,
+                                        height: 1.35,
+                                      ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),

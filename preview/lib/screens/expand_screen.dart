@@ -1,6 +1,10 @@
 import 'dart:io';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:smart_report_preview/app_shortcuts.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/roi_persist.dart'
@@ -9,7 +13,8 @@ import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
-import 'package:smart_report_preview/widgets/notice_bar.dart';
+import 'package:smart_report_preview/widgets/export_issue_list.dart';
+import 'package:smart_report_preview/widgets/work_notice_slot.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_inspector.dart';
 import 'package:smart_report_preview/widgets/source_tray.dart';
@@ -54,7 +59,50 @@ class ExpandScreen extends StatelessWidget {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
     final compact = MediaQuery.sizeOf(context).width < 1500;
-    return Column(
+    final l10n = AppLocalizations.of(context);
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.pageUp): ExpandPrevSlideIntent(),
+        SingleActivator(LogicalKeyboardKey.pageDown): ExpandNextSlideIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ExpandPrevSlideIntent: CallbackAction<ExpandPrevSlideIntent>(
+            onInvoke: (_) {
+              if (state.slideCount <= 1 ||
+                  state.busy ||
+                  isTextEditingFocused()) {
+                return null;
+              }
+              final json = state.projectJson;
+              if (json == null) return null;
+              final pages = parseReportPages(json).pages;
+              final current = state.selectedSlideId ?? pages.first.id;
+              final index = pages.indexWhere((p) => p.id == current);
+              if (index <= 0) return null;
+              unawaited(service.activateSlide(pages[index - 1].id));
+              return null;
+            },
+          ),
+          ExpandNextSlideIntent: CallbackAction<ExpandNextSlideIntent>(
+            onInvoke: (_) {
+              if (state.slideCount <= 1 ||
+                  state.busy ||
+                  isTextEditingFocused()) {
+                return null;
+              }
+              final json = state.projectJson;
+              if (json == null) return null;
+              final pages = parseReportPages(json).pages;
+              final current = state.selectedSlideId ?? pages.first.id;
+              final index = pages.indexWhere((p) => p.id == current);
+              if (index < 0 || index >= pages.length - 1) return null;
+              unawaited(service.activateSlide(pages[index + 1].id));
+              return null;
+            },
+          ),
+        },
+        child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _TopBar(
@@ -63,18 +111,12 @@ class ExpandScreen extends StatelessWidget {
           statusMessage: state.statusMessage,
           onBack: () => service.returnToMaster(),
           onReExpand: () async {
-            final japanese =
-                Localizations.localeOf(context).languageCode == 'ja';
             final labels = AppLocalizations.of(context);
             final confirmed = await showDialog<bool>(
               context: context,
               builder: (dialogContext) => AlertDialog(
                 title: Text(labels.reexpand),
-                content: Text(
-                  japanese
-                      ? '現在の ${state.slideCount} ページを保持し、未配置の素材を新しいページに追加します。'
-                      : 'Keep the current ${state.slideCount} pages and append pages for unassigned images.',
-                ),
+                content: Text(labels.reexpandKeepConfirm(state.slideCount)),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
@@ -82,7 +124,7 @@ class ExpandScreen extends StatelessWidget {
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext, false),
-                    child: Text(japanese ? '全体を揃える…' : 'Rebuild all…'),
+                    child: Text(labels.reexpandRebuildAll),
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(dialogContext, true),
@@ -132,36 +174,65 @@ class ExpandScreen extends StatelessWidget {
           },
         ),
         Expanded(
-          child: NoticeOverlay(
-            status: state.statusMessage,
-            error: state.errorMessage,
-            busy: state.busy,
-            child: ImageTrayLayout(
-              step: WorkflowStep.expand,
-              scope: 'expand',
-              trayKey: const Key('expand-source-tray'),
-              beside: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: compact ? 140 : AppDims.timelineWidth,
-                    child: ThumbnailStrip(),
-                  ),
-                  const SizedBox(width: AppDims.gutter),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const LayoutPresetBar(forSlide: true),
-                        const SizedBox(height: 12),
-                        Expanded(
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
+          child: ImageTrayLayout(
+            step: WorkflowStep.expand,
+            scope: 'expand',
+            trayKey: const Key('expand-source-tray'),
+            noticeStatus: state.statusMessage,
+            noticeError: state.errorMessage,
+            noticeErrorDetail: state.errorDetail,
+            noticeBusy: state.busy,
+            onDismissNoticeError: state.dismissError,
+            onDismissNoticeStatus: state.dismissStatus,
+            beside: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: compact ? 140 : AppDims.timelineWidth,
+                  child: ThumbnailStrip(),
+                ),
+                const SizedBox(width: AppDims.gutter),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Expanded(
+                            child: LayoutPresetBar(forSlide: true),
+                          ),
+                          const SizedBox(width: 8),
+                          WorkNoticeSlot(
+                            status: state.statusMessage,
+                            error: state.errorMessage,
+                            errorDetail: state.errorDetail,
+                            busy: state.busy,
+                            onDismissError: state.dismissError,
+                            onDismissStatus: state.dismissStatus,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
                               child: SlideCanvas(
                                 key: const Key('expand-canvas'),
                                 result: state.result,
+                                zoomResetId: state.selectedSlideId,
                                 selectedFrameId: state.selectedFrameId,
                                 selectedPart: state.selectedPart,
+                                textDeleteEnabled:
+                                    inspectorFocus(state) ==
+                                    InspectorFocus.text,
+                                onDeleteText: (id) async {
+                                  await service.deleteFreeText(
+                                    textId: id,
+                                    slideId: state.selectedSlideId,
+                                  );
+                                  state.setStatus(l10n.textDeletedUndoHint);
+                                },
                                 onSelectFrame: state.selectFrame,
                                 onDropLibraryImage: (frameId, image) async {
                                   await service.assignLibraryImage(
@@ -223,10 +294,11 @@ class ExpandScreen extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
           ),
         ),
       ],
+        ),
+      ),
     );
   }
 
@@ -239,7 +311,6 @@ class ExpandScreen extends StatelessWidget {
     if (issues.isEmpty) return true;
     final l10n = AppLocalizations.of(context);
     final blocked = issues.any((issue) => issue['code'] == 'missing_asset');
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
     final state = AppScope.stateOf(context);
     final pages = parseReportPages(state.projectJson!).pages;
     Map<String, dynamic>? selected;
@@ -249,20 +320,14 @@ class ExpandScreen extends StatelessWidget {
         title: Text(l10n.issueCount(issues.length)),
         content: SizedBox(
           width: 480,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final issue in issues)
-                ListTile(
-                  title: Text('P. ${issue['page']} · ${issue['elementId']}'),
-                  subtitle: Text('${issue['message']}'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    selected = issue;
-                    Navigator.pop(dialogContext, false);
-                  },
-                ),
+          child: ExportIssueList(
+            issues: [
+              for (final raw in issues) ExportIssue.fromJson(raw),
             ],
+            onSelect: (issue) {
+              selected = issue.toJson();
+              Navigator.pop(dialogContext, false);
+            },
           ),
         ),
         actions: [
@@ -273,7 +338,7 @@ class ExpandScreen extends StatelessWidget {
           if (!blocked)
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(japanese ? '警告を確認して出力' : 'Export with warnings'),
+              child: Text(l10n.exportWithWarnings),
             ),
         ],
       ),
@@ -303,8 +368,6 @@ class ExpandScreen extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         final l10n = AppLocalizations.of(dialogContext);
-        final japanese =
-            Localizations.localeOf(dialogContext).languageCode == 'ja';
         return AlertDialog(
           title: Text(l10n.exportTitle),
           content: SelectableText(existing),
@@ -315,12 +378,12 @@ class ExpandScreen extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(japanese ? '名前を付けて保存…' : 'Save as…'),
+              child: Text(l10n.saveAsEllipsis),
             ),
             FilledButton(
               key: const Key('export-confirm'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(japanese ? 'このファイルを更新' : 'Update this file'),
+              child: Text(l10n.updateThisFile),
             ),
           ],
         );
@@ -370,18 +433,18 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
     });
   }
 
-  static String _kind(String kind, bool japanese) {
+  static String _kind(String kind, AppLocalizations l10n) {
     switch (kind) {
       case 'title':
-        return japanese ? 'タイトル' : 'Title';
+        return l10n.kindTitle;
       case 'caption':
-        return japanese ? '見解' : 'Finding';
+        return l10n.kindFinding;
       case 'heading':
-        return japanese ? '見出し' : 'Heading';
+        return l10n.kindHeading;
       case 'roi':
-        return japanese ? '拡大範囲' : 'Zoom region';
+        return l10n.kindZoomRegion;
       case 'layout':
-        return japanese ? 'ページの並び' : 'Page layout';
+        return l10n.kindPageLayout;
       default:
         return kind;
     }
@@ -395,7 +458,6 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
   @override
   Widget build(BuildContext context) {
     final labels = AppLocalizations.of(context);
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
     final theme = Theme.of(context);
     final preview = _preview;
     final pages = (preview['changed'] as List? ?? const []).join(', ');
@@ -412,22 +474,17 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
     final displaced = (preview['displaced'] as List? ?? const [])
         .whereType<Map>()
         .toList();
+        final addedPages = '${preview['added'] ?? pages}';
+    final totalPages = '${preview['total']}';
+    final deletedPages = '${preview['deleted']}';
     final summary = widget.preserve
-        ? (japanese
-              ? '現在の ${widget.slideCount} ページを保持します。\n'
-                    '追加ページ　${preview['added'] ?? pages}\n'
-                    '展開後　${preview['total']} ページ'
-              : 'Keeping ${widget.slideCount} page(s).\n'
-                    'New pages: ${preview['added'] ?? pages}\n'
-                    'Final pages: ${preview['total']}')
-        : (japanese
-              ? '変更ページ　${pages.isEmpty ? 'なし' : pages}\n'
-                    '末尾から削除　${preview['deleted']} ページ\n'
-                    '展開後　${preview['total']} ページ'
-              : 'Changed pages: ${pages.isEmpty ? 'none' : pages}\n'
-                    'Removed from end: ${preview['deleted']}\n'
-                    'Final pages: ${preview['total']}');
-    final heading = theme.textTheme.labelLarge?.copyWith(
+        ? labels.reexpandKeepSummary(widget.slideCount, addedPages, totalPages)
+        : labels.reexpandResetSummary(
+            pages.isEmpty ? labels.reexpandNone : pages,
+            deletedPages,
+            totalPages,
+          );
+final heading = theme.textTheme.labelLarge?.copyWith(
       fontWeight: FontWeight.w700,
     );
     return AlertDialog(
@@ -443,24 +500,16 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
               if (!widget.preserve) ...[
                 const SizedBox(height: 12),
                 if (retitled > 0)
-                  Text(
-                    japanese
-                        ? '自動のタイトル・見解を書き直すページ　$retitled'
-                        : 'Pages with auto text rewritten: $retitled',
-                  ),
+                  Text(labels.reexpandRetitlePages(retitled)),
                 if (manual > 0)
                   Text(
-                    japanese
-                        ? '手動・区切りのページ　$manual（中身はそのまま残します）'
-                        : 'Manual / section pages: $manual (kept as they are)',
+                    labels.reexpandManualPages(manual),
                     key: const Key('reexpand-manual-count'),
                   ),
                 if (displaced.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    japanese
-                        ? '前にあったページが無くなるため末尾へ移すページ'
-                        : 'Moved to the end (their preceding page is gone)',
+                    labels.reexpandDisplacedHeading,
                     style: heading,
                   ),
                   for (final item in displaced)
@@ -469,32 +518,28 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
                 if (moved.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    japanese ? '手修正ごと移動するページ' : 'Pages moving with their edits',
+                    labels.reexpandMovedHeading,
                     style: heading,
                   ),
                   for (final item in moved)
                     Text(
-                      japanese
-                          ? '　P. ${item['from']} → P. ${item['to']}'
-                          : '  P. ${item['from']} -> P. ${item['to']}',
+                      labels.reexpandMovedItem('${item['from']}', '${item['to']}'),
                     ),
                 ],
                 const SizedBox(height: 8),
                 if (lost.isEmpty)
                   Text(
-                    japanese ? '手修正はすべて保たれます。' : 'All manual edits are kept.',
+                    labels.reexpandAllKept,
                     key: const Key('reexpand-nothing-lost'),
                   )
                 else ...[
                   Text(
-                    japanese
-                        ? '失われる手修正 ${lost.length} 件'
-                        : '${lost.length} manual edit(s) will be lost',
+                    labels.reexpandLostCount(lost.length),
                     style: heading?.copyWith(color: theme.colorScheme.error),
                   ),
                   for (final item in lost)
                     Text(
-                      '　P. ${item['page']}  ${_kind('${item['kind']}', japanese)}'
+                      '　P. ${item['page']}  ${_kind('${item['kind']}', labels)}'
                       '${'${item['text'] ?? ''}'.trim().isEmpty ? '' : '「${_excerpt('${item['text']}')}」'}',
                     ),
                 ],
@@ -507,11 +552,7 @@ class _ReexpandReviewState extends State<_ReexpandReview> {
                   onChanged: _loading
                       ? null
                       : (value) => _toggleReset(value ?? false),
-                  title: Text(
-                    japanese
-                        ? '手修正もすべてリセットする（テンプレートと 1 枚目に戻す）'
-                        : 'Also reset manual edits (back to templates and slide 1)',
-                  ),
+                  title: Text(labels.reexpandResetManual),
                 ),
                 if (_loading) const LinearProgressIndicator(),
               ],
@@ -583,11 +624,7 @@ class _TopBar extends StatelessWidget {
             key: const Key('expand-zoom-gallery'),
             onPressed: busy ? null : () => showZoomGallery(context),
             icon: const Icon(Icons.crop_free, size: 16),
-            label: Text(
-              Localizations.localeOf(context).languageCode == 'ja'
-                  ? '拡大範囲の一覧'
-                  : 'Zoom regions',
-            ),
+            label: Text(l10n.zoomRegionsTitle),
           ),
           const SizedBox(width: 8),
           OutlinedButton.icon(

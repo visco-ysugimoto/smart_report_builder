@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
 /// 1 ページ分の拡大範囲。座標は拡大元画像に対する 0〜1。
@@ -96,7 +98,17 @@ String? _resolve(String? path, String? base) {
 }
 
 Future<void> showZoomGallery(BuildContext context) {
-  return showDialog<void>(context: context, builder: (_) => const ZoomGalleryDialog());
+  // showDialog の builder は Navigator 配下のため、home 内の AppScope が届かない。
+  final state = AppScope.stateOf(context);
+  final service = AppScope.serviceOf(context);
+  return showDialog<void>(
+    context: context,
+    builder: (_) => AppScope(
+      state: state,
+      service: service,
+      child: const ZoomGalleryDialog(),
+    ),
+  );
 }
 
 /// 全ページの拡大範囲を並べ、ドラッグで合わせる。
@@ -114,18 +126,18 @@ class _ZoomGalleryDialogState extends State<ZoomGalleryDialog> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final l10n = AppLocalizations.of(context);
     final groups = zoomEntriesFromProject(state.projectJson, state.projectPath);
     final zoomId = groups.containsKey(_zoomId) ? _zoomId : (groups.keys.isEmpty ? null : groups.keys.first);
     final entries = zoomId == null ? const <ZoomEntry>[] : groups[zoomId]!;
     return AlertDialog(
-      title: Text(japanese ? '拡大範囲の一覧' : 'Zoom regions'),
+      title: Text(l10n.zoomRegionsTitle),
       content: SizedBox(
         width: 960,
         height: 620,
         child: entries.isEmpty
             ? Center(
-                child: Text(japanese ? '拡大範囲のあるページがありません。' : 'No page has a zoom region.'),
+                child: Text(l10n.zoomRegionsEmpty),
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,9 +157,7 @@ class _ZoomGalleryDialogState extends State<ZoomGalleryDialog> {
                     ),
                   const SizedBox(height: 8),
                   Text(
-                    japanese
-                        ? '枠をドラッグで移動、右下の角で大きさを変えます。「全ページへ」はそのページの範囲を同じ型の全ページに写します。'
-                        : 'Drag a region to move it, or its lower-right corner to resize. "All pages" copies that page\'s region to every page.',
+                    l10n.zoomRegionsHint,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
@@ -189,7 +199,7 @@ class _ZoomGalleryDialogState extends State<ZoomGalleryDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(japanese ? '閉じる' : 'Close'),
+          child: Text(l10n.close),
         ),
       ],
     );
@@ -239,7 +249,7 @@ class _ZoomTileState extends State<ZoomTile> {
   Widget build(BuildContext context) {
     final entry = widget.entry;
     final scheme = Theme.of(context).colorScheme;
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final l10n = AppLocalizations.of(context);
     final rect = _draft ?? entry.rect;
     return Card(
       margin: EdgeInsets.zero,
@@ -253,9 +263,9 @@ class _ZoomTileState extends State<ZoomTile> {
                 Text('P. ${entry.page}', style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(width: 6),
                 if (entry.stale)
-                  _Badge(label: japanese ? 'ずれ' : 'Stale', color: scheme.error)
+                  _Badge(label: l10n.zoomBadgeStale, color: scheme.error)
                 else if (entry.custom)
-                  _Badge(label: japanese ? '個別' : 'Custom', color: scheme.primary),
+                  _Badge(label: l10n.zoomBadgeCustom, color: scheme.primary),
                 const Spacer(),
                 TextButton(
                   key: Key('zoom-apply-all:${entry.slideId}'),
@@ -264,7 +274,10 @@ class _ZoomTileState extends State<ZoomTile> {
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                   ),
-                  child: Text(japanese ? '全ページへ' : 'All pages', style: const TextStyle(fontSize: 11)),
+                  child: Text(
+                    l10n.zoomApplyAllPages,
+                    style: const TextStyle(fontSize: AppTheme.badgeSize),
+                  ),
                 ),
               ],
             ),
@@ -367,7 +380,7 @@ class _Badge extends StatelessWidget {
         border: Border.all(color: color),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text(label, style: TextStyle(fontSize: 10, color: color)),
+      child: Text(label, style: TextStyle(fontSize: AppTheme.badgeSize, color: color)),
     );
   }
 }

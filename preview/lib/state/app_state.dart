@@ -5,6 +5,7 @@ import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/state/error_text.dart';
 
 /// レポートを作る順。先のタブは、手前が終わるまで開かない。
 enum WorkflowStep { start, documents, camera, master, expand }
@@ -78,6 +79,7 @@ class AppState extends ChangeNotifier {
   bool _canRedo = false;
   String? _statusMessage;
   String? _errorMessage;
+  String? _errorDetail;
   final List<LibrarySource> _librarySources = [];
   String? _selectedLibraryImageId;
   String? _selectedFrameId;
@@ -89,6 +91,9 @@ class AppState extends ChangeNotifier {
   String _currentPreset = 'horizontal-2';
   final Map<String, String> _slidePresets = {};
   bool _editAllSlides = false;
+  final Map<String, int> _issueCountByPage = {};
+  int _issueTotal = 0;
+  List<Map<String, dynamic>> _exportIssues = const [];
 
   WorkflowStep get step => _step;
 
@@ -125,6 +130,7 @@ class AppState extends ChangeNotifier {
   bool get canRedo => _canRedo;
   String? get statusMessage => _statusMessage;
   String? get errorMessage => _errorMessage;
+  String? get errorDetail => _errorDetail;
   List<LibrarySource> get librarySources => List.unmodifiable(_librarySources);
   String? get selectedLibraryImageId => _selectedLibraryImageId;
   String? get selectedFrameId => _selectedFrameId;
@@ -136,6 +142,30 @@ class AppState extends ChangeNotifier {
   String get titleTemplate => _titleTemplate;
   String get captionTemplate => _captionTemplate;
   String get currentPreset => _currentPreset;
+
+  Map<String, int> get issueCountByPage =>
+      Map<String, int>.unmodifiable(_issueCountByPage);
+  int get issueTotal => _issueTotal;
+  List<Map<String, dynamic>> get exportIssues =>
+      List<Map<String, dynamic>>.unmodifiable(_exportIssues);
+
+  void setIssueSummary({
+    required Map<String, int> byPage,
+    required int total,
+    required List<Map<String, dynamic>> issues,
+  }) {
+    if (mapEquals(_issueCountByPage, byPage) &&
+        _issueTotal == total &&
+        listEquals(_exportIssues, issues)) {
+      return;
+    }
+    _issueCountByPage
+      ..clear()
+      ..addAll(byPage);
+    _issueTotal = total;
+    _exportIssues = List<Map<String, dynamic>>.from(issues);
+    notifyListeners();
+  }
 
   /// 展開後にそのスライドだけ変えた並び。未設定なら 1 枚目の型に従う。
   String? slidePreset(String? slideId) {
@@ -211,6 +241,7 @@ class AppState extends ChangeNotifier {
       _statusMessage = status;
       _progressStatus = status;
       _errorMessage = null;
+      _errorDetail = null;
     } else if (!value) {
       if (_progressStatus != null && _statusMessage == _progressStatus) {
         _statusMessage = null;
@@ -221,7 +252,14 @@ class AppState extends ChangeNotifier {
   }
 
   void setError(String? message) {
-    _errorMessage = message;
+    if (message == null) {
+      _errorMessage = null;
+      _errorDetail = null;
+    } else {
+      final human = humanizeError(message);
+      _errorMessage = human.headline;
+      _errorDetail = human.detail;
+    }
     _busy = false;
     notifyListeners();
   }
@@ -231,11 +269,29 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void dismissError() {
+    if (_errorMessage == null && _errorDetail == null) return;
+    _errorMessage = null;
+    _errorDetail = null;
+    notifyListeners();
+  }
+
+  void dismissStatus() {
+    if (_statusMessage == null) return;
+    _statusMessage = null;
+    notifyListeners();
+  }
+
   /// 言語を切り替えたとき、前の言語のまま残る状態表示を消す。
   void clearMessages() {
-    if (_statusMessage == null && _errorMessage == null) return;
+    if (_statusMessage == null &&
+        _errorMessage == null &&
+        _errorDetail == null) {
+      return;
+    }
     _statusMessage = null;
     _errorMessage = null;
+    _errorDetail = null;
     notifyListeners();
   }
 
@@ -359,6 +415,7 @@ class AppState extends ChangeNotifier {
     _currentPreset = 'horizontal-2';
     _statusMessage = null;
     _errorMessage = null;
+    _errorDetail = null;
     _projectDirectory = null;
     _projectPath = null;
     _layoutPath = null;
@@ -372,6 +429,9 @@ class AppState extends ChangeNotifier {
     _slideCount = 1;
     _canUndo = false;
     _canRedo = false;
+    _issueCountByPage.clear();
+    _issueTotal = 0;
+    _exportIssues = const [];
     notifyListeners();
   }
 

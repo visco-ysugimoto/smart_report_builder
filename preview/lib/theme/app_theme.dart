@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// 新 UI 全体で使う色と型。白ベース + 青アクセントの Material 3。
 class AppTheme {
   static const Color seed = Color(0xFF2F6BFF);
   static const Color surfaceTint = Color(0xFFF5F8FF);
+  static const double captionSize = 12;
+  static const double badgeSize = 11;
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
@@ -16,6 +19,12 @@ class AppTheme {
       useMaterial3: true,
       scaffoldBackgroundColor: surfaceTint,
       visualDensity: VisualDensity.standard,
+      fontFamily: defaultTargetPlatform == TargetPlatform.windows
+          ? 'Yu Gothic UI'
+          : null,
+      fontFamilyFallback: defaultTargetPlatform == TargetPlatform.windows
+          ? const ['Meiryo UI', 'Segoe UI']
+          : null,
     );
     return base.copyWith(
       textTheme: base.textTheme.apply(
@@ -91,4 +100,6 @@ class AppDims {
   static const double timelineWidth = 220;
   static const double stepHeaderHeight = 72;
   static const double gutter = 16;
+  static const double presetBarHeight = 48;
+  static const double noticeSlotHeight = 36;
 }

@@ -33,7 +33,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get add => '追加';
 
   @override
-  String get undoTooltip => '元に戻す (Ctrl+Z)';
+  String get undoTooltip => '元に戻す (Ctrl+Z。入力欄の中では文字を戻します)';
 
   @override
   String get redoTooltip => 'やり直す (Ctrl+Y)';
@@ -670,6 +670,43 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get removeFromList => '一覧から削除';
+
+  @override
+  String get trayAddVtvTip => 'VTV のタスクから画像を取り込む（グループ・タスク番号を指定）';
+
+  @override
+  String get trayAddFolderTip => 'フォルダ内の画像をまとめて取り込む';
+
+  @override
+  String get trayAddFilesTip => '画像ファイルを選んで取り込む';
+
+  @override
+  String get trayAddTaskTip => 'タスクファイル（.ziq など）から画像を取り込む';
+
+  @override
+  String get trayAddTaskFile => 'タスクファイル';
+
+  @override
+  String trayRemovedNotice(String name) {
+    return '$name を一覧から外しました';
+  }
+
+  @override
+  String get stepLockedDocuments => '先に案件フォルダを作成してください';
+
+  @override
+  String get stepLockedCamera => '先に表紙・機器を書き込んでください';
+
+  @override
+  String get stepLockedMaster => '先にカメラ配置を書き込んでください';
+
+  @override
+  String get stepLockedExpand => '先に「この型でスライドを展開」を実行してください';
+
+  @override
+  String timelineSlideA11y(int page, String title) {
+    return 'ページ $page: $title';
+  }
 
   @override
   String get emptyTrayHint => '上のアイコンから\n画像を取り込みます';
@@ -1387,7 +1424,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get documentsOpenFailed => 'ファイルまたはフォルダを開けませんでした';
 
   @override
-  String get coverPreviewTitle => '表紙プレビュー';
+  String get coverPreviewTitle => '表紙のイメージ（実際のスライドとは異なります）';
 
   @override
   String get evalDestination => '保存先';
@@ -1668,4 +1705,332 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get layoutZoomFit => '全体表示';
+
+  @override
+  String get unsavedEditsTitle => '未保存の編集があります';
+
+  @override
+  String get discardAndContinue => '破棄して続ける';
+
+  @override
+  String get deleteAction => '削除';
+
+  @override
+  String get deletePageTitle => 'ページを削除';
+
+  @override
+  String deletePageBody(int page) {
+    return 'P. $page を削除します。元に戻すで戻せます。';
+  }
+
+  @override
+  String get slideMenuMoveUp => '上へ';
+
+  @override
+  String get slideMenuMoveDown => '下へ';
+
+  @override
+  String get slideMenuDuplicate => '複製';
+
+  @override
+  String get slideMenuAddEmptyAfter => '後ろに空のページを追加';
+
+  @override
+  String get slideMenuAddSectionAfter => '後ろに区切りページを追加';
+
+  @override
+  String get slideMenuActions => 'ページの操作';
+
+  @override
+  String get slideKindManual => '手動';
+
+  @override
+  String get slideKindSection => '区切り';
+
+  @override
+  String get inspectorScopeThisSlide => 'このスライドだけ';
+
+  @override
+  String get inspectorScopeAllSlides => '同じ型の全スライド';
+
+  @override
+  String get inspectorHeadingLocked => 'この枠の見出しは個別に固定';
+
+  @override
+  String get inspectorZoomLocked => '拡大範囲は個別に調整済み';
+
+  @override
+  String get inspectorMatchSlide1 => '1 枚目に合わせる';
+
+  @override
+  String get inspectorBackToAuto => '自動に戻す';
+
+  @override
+  String get inspectorLockedTooltip =>
+      '手で書いた内容です。再展開しても画像についていき、テンプレートで書き直しません。';
+
+  @override
+  String inspectorHelpAllSlides(String token) {
+    return 'タイトルと見解はテンプレートとして同じ型の全ページへ反映します。$token などの変数が使えます。手で固定したページは変わりません。見出し・拡大範囲・枠の大きさも全ページに書きます。';
+  }
+
+  @override
+  String get inspectorHelpShared =>
+      '全スライド共通: 画像枠の役割、説明枠の位置と縦幅、文字のサイズと色、追加テキストの位置。';
+
+  @override
+  String inspectorAllBanner(int count) {
+    return 'この型は $count ページに適用されます';
+  }
+
+  @override
+  String inspectorLockedPages(int count) {
+    return '手で固定したページ: $count 枚（テンプレート更新の対象外）';
+  }
+
+  @override
+  String get labelAllPages => '（全ページ）';
+
+  @override
+  String timelineIssueCount(int count) {
+    return '不足 $count 件';
+  }
+
+  @override
+  String timelineIssueSummary(int count) {
+    return '書き出し不足 $count';
+  }
+
+  @override
+  String timelineIssueItem(int page, String elementId) {
+    return 'P. $page · $elementId';
+  }
+
+  @override
+  String get zoomRegionsHint =>
+      '枠をドラッグで移動、右下の角で大きさを変えます。「全ページへ」はそのページの範囲を同じ型の全ページに写します。';
+
+  @override
+  String get zoomRegionsTitle => '拡大範囲の一覧';
+
+  @override
+  String get zoomRegionsEmpty => '拡大範囲のあるページがありません。';
+
+  @override
+  String get zoomBadgeStale => 'ずれ';
+
+  @override
+  String get zoomBadgeCustom => '個別';
+
+  @override
+  String get zoomApplyAllPages => '全ページへ';
+
+  @override
+  String get placeInSelectedFrame => '選択した枠に配置';
+
+  @override
+  String get numberRequired => '数値を入力してください';
+
+  @override
+  String get coverPreviewHeading => '評価レポート';
+
+  @override
+  String get coverPreviewEmptyResult => '（未記入）';
+
+  @override
+  String get coverPreviewEmptyOpinion => '（見解は未記入）';
+
+  @override
+  String reexpandKeepConfirm(int count) {
+    return '現在の $count ページを保持し、未配置の素材を新しいページに追加します。';
+  }
+
+  @override
+  String get reexpandRebuildAll => '全体を揃える…';
+
+  @override
+  String get exportWithWarnings => '警告を確認して出力';
+
+  @override
+  String get saveAsEllipsis => '名前を付けて保存…';
+
+  @override
+  String get updateThisFile => 'このファイルを更新';
+
+  @override
+  String get kindTitle => 'タイトル';
+
+  @override
+  String get kindFinding => '見解';
+
+  @override
+  String get kindHeading => '見出し';
+
+  @override
+  String get kindZoomRegion => '拡大範囲';
+
+  @override
+  String get kindPageLayout => 'ページの並び';
+
+  @override
+  String reexpandKeepSummary(int count, String added, String total) {
+    return '現在の $count ページを保持します。\n追加ページ　$added\n展開後　$total ページ';
+  }
+
+  @override
+  String reexpandResetSummary(String pages, String deleted, String total) {
+    return '変更ページ　$pages\n末尾から削除　$deleted ページ\n展開後　$total ページ';
+  }
+
+  @override
+  String get reexpandNone => 'なし';
+
+  @override
+  String reexpandRetitlePages(int count) {
+    return '自動のタイトル・見解を書き直すページ　$count';
+  }
+
+  @override
+  String reexpandManualPages(int count) {
+    return '手動・区切りのページ　$count（中身はそのまま残します）';
+  }
+
+  @override
+  String get reexpandDisplacedHeading => '前にあったページが無くなるため末尾へ移すページ';
+
+  @override
+  String get reexpandMovedHeading => '手修正ごと移動するページ';
+
+  @override
+  String reexpandMovedItem(String from, String to) {
+    return '　P. $from → P. $to';
+  }
+
+  @override
+  String get reexpandResetManual => '手修正もすべてリセットする（テンプレートと 1 枚目に戻す）';
+
+  @override
+  String get reexpandAllKept => '手修正はすべて保たれます。';
+
+  @override
+  String reexpandLostCount(int count) {
+    return '失われる手修正 $count 件';
+  }
+
+  @override
+  String get equipmentUnchanged => '機器構成に変更はありません。';
+
+  @override
+  String get noneLabel => 'なし';
+
+  @override
+  String get verdictLabel => '判定';
+
+  @override
+  String get verdictHold => '保留';
+
+  @override
+  String get noticeDetails => '詳細';
+
+  @override
+  String get noticeCopy => 'コピー';
+
+  @override
+  String get noticeDismiss => '閉じる';
+
+  @override
+  String get errorGeneric => '処理に失敗しました。詳細を確認してください';
+
+  @override
+  String get expandNeedsImages => '左の「画像ソース」から画像を取り込むと展開できます';
+
+  @override
+  String get expandNeedsProject => 'プロジェクトが開かれていません';
+
+  @override
+  String get expandNoneIncluded => '使う画像にチェックを入れてください';
+
+  @override
+  String get layoutWriteNeedsPreview => 'プレビューの更新が終わると書き込めます';
+
+  @override
+  String get layoutWriteInvalid => '数値に誤りがある欄を直してください';
+
+  @override
+  String get layoutWriteNoPreview => 'プレビューがまだありません。値を変更するか「再読み込み」を押してください';
+
+  @override
+  String get layoutNextNeedsWrite => '先に「スライドに書き込む」を実行してください';
+
+  @override
+  String get assignNeedsSelection => '先に左の画像を選び、右の枠をクリックしてください';
+
+  @override
+  String get unsavedChanges => '未保存の変更あり';
+
+  @override
+  String get saveTooltip => '保存 (Ctrl+S)';
+
+  @override
+  String get currentDisplayPrefix => '現在のスライドの表示: ';
+
+  @override
+  String get startOpenExisting => '既存の案件フォルダを開く…';
+
+  @override
+  String get startCreateElsewhere => '作成先を変えて作成…';
+
+  @override
+  String get startNotACaseFolder => '選んだフォルダに評価レポートが見つかりません';
+
+  @override
+  String get startRecentTitle => '最近の案件';
+
+  @override
+  String get startRecentMissing => '見つかりません';
+
+  @override
+  String get startRecentRemove => '一覧から外す';
+
+  @override
+  String get startRecentOpen => '最近の案件…';
+
+  @override
+  String documentsWriteTarget(String file) {
+    return '書き込み先: $file';
+  }
+
+  @override
+  String documentsEquipmentTarget(String file) {
+    return '機器リスト: $file';
+  }
+
+  @override
+  String get coverDateHint => '例: 2026/12/14';
+
+  @override
+  String get layoutWriteAndNext => '書き込んで次へ';
+
+  @override
+  String busyElapsed(int seconds) {
+    return '経過 $seconds 秒';
+  }
+
+  @override
+  String get busySlowHint => '画像が多い・大きいと数分かかることがあります。そのままお待ちください';
+
+  @override
+  String get busyNearTimeout => '応答待ちの上限（3 分）が近づいています';
+
+  @override
+  String get textDeletedUndoHint => 'テキストを削除しました。元に戻すで戻せます';
+
+  @override
+  String get canvasZoomOut => '縮小 (Ctrl+-)';
+
+  @override
+  String get canvasZoomIn => '拡大 (Ctrl++)';
+
+  @override
+  String get canvasZoomFit => '全体表示 (Ctrl+0)';
 }

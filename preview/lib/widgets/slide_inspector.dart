@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
+import 'package:smart_report_preview/widgets/token_chips.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
 /// Step 3 の右ペイン: 選択スライドのタイトルと見解を編集する。
@@ -18,12 +21,16 @@ class SlideInspector extends StatefulWidget {
 class _SlideInspectorState extends State<SlideInspector> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _finding = TextEditingController();
+  final FocusNode _titleFocus = FocusNode();
+  final FocusNode _findingFocus = FocusNode();
   Timer? _debounce;
   String? _appliedSlideId;
   String? _appliedProject;
   String? _modelTitle;
   String? _modelFinding;
   Future<void> Function()? _lastCommit;
+  static String? _lockedCacheJson;
+  static int _lockedCacheCount = 0;
 
   @override
   void didChangeDependencies() {
@@ -36,6 +43,8 @@ class _SlideInspectorState extends State<SlideInspector> {
     _debounce?.cancel();
     _title.dispose();
     _finding.dispose();
+    _titleFocus.dispose();
+    _findingFocus.dispose();
     super.dispose();
   }
 
@@ -83,8 +92,8 @@ class _SlideInspectorState extends State<SlideInspector> {
         ),
       );
     }
-    final scheme = Theme.of(context).colorScheme;
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final info = _findSlide(state.projectJson, slideId);
     final multi = state.slideCount > 1 && state.step == WorkflowStep.expand;
     final allSlides = multi && state.editAllSlides;
@@ -94,6 +103,19 @@ class _SlideInspectorState extends State<SlideInspector> {
     final showFinding =
         focus == InspectorFocus.template || focus == InspectorFocus.caption;
     final busy = state.busy;
+    final layoutScope = _layoutScopeCounts(state, slideId);
+    final lockedManual =
+        layoutScope == null ? 0 : _lockedManualCount(state.projectJson, layoutScope.layoutId);
+    final allFieldBorder = allSlides
+        ? OutlineInputBorder(
+            borderSide: BorderSide(color: scheme.primary, width: 2),
+          )
+        : null;
+    final fieldDecoration = InputDecoration(
+      enabledBorder: allFieldBorder,
+      focusedBorder: allFieldBorder,
+    );
+    final suffixAll = allSlides ? ' ${l10n.labelAllPages}' : '';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -104,16 +126,19 @@ class _SlideInspectorState extends State<SlideInspector> {
               SegmentedButton<bool>(
                 key: const Key('inspector-scope'),
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.standard,
+                ),
                 segments: [
                   ButtonSegment(
                     value: false,
-                    label: Text(japanese ? 'このスライドだけ' : 'This slide'),
+                    icon: const Icon(Icons.looks_one_outlined, size: 18),
+                    label: Text(l10n.inspectorScopeThisSlide),
                   ),
                   ButtonSegment(
                     value: true,
-                    label: Text(
-                      japanese ? '同じ型の全スライド' : 'All slides of this layout',
-                    ),
+                    icon: const Icon(Icons.layers_outlined, size: 18),
+                    label: Text(l10n.inspectorScopeAllSlides),
                   ),
                 ],
                 selected: {state.editAllSlides},
@@ -131,10 +156,42 @@ class _SlideInspectorState extends State<SlideInspector> {
                   context,
                 ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
+            if (allSlides && layoutScope != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('inspector-all-banner'),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.inspectorAllBanner(layoutScope.sameLayoutCount),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                    if (lockedManual > 0)
+                      Text(
+                        l10n.inspectorLockedPages(lockedManual),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (showTemplate) ...[
               const SizedBox(height: 14),
               _LabelRow(
-                label: l10n.pageTitle,
+                label: '${l10n.pageTitle}$suffixAll',
                 locked: !allSlides && (info?.titleLocked ?? false),
                 unlockKey: const Key('inspector-unlock-title'),
                 onUnlock: busy
@@ -148,14 +205,33 @@ class _SlideInspectorState extends State<SlideInspector> {
               TextField(
                 key: const Key('inspector-title'),
                 controller: _title,
+                focusNode: _titleFocus,
                 onChanged: (_) => _schedule(slideId),
-                decoration: const InputDecoration(),
+                decoration: fieldDecoration,
               ),
+              TokenChips(
+                controller: _title,
+                focusNode: _titleFocus,
+                tokens: titleTemplateTokens,
+                onInserted: () => _schedule(slideId),
+                l10n: l10n,
+              ),
+              if (info != null && info.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${info.title}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
             if (showFinding) ...[
               const SizedBox(height: 14),
               _LabelRow(
-                label: l10n.findingBody,
+                label: '${l10n.findingBody}$suffixAll',
                 locked: !allSlides && (info?.captionLocked ?? false),
                 unlockKey: const Key('inspector-unlock-caption'),
                 onUnlock: busy
@@ -170,13 +246,32 @@ class _SlideInspectorState extends State<SlideInspector> {
                 child: TextField(
                   key: const Key('inspector-finding'),
                   controller: _finding,
+                  focusNode: _findingFocus,
                   onChanged: (_) => _schedule(slideId),
                   maxLines: null,
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
-                  decoration: const InputDecoration(),
+                  decoration: fieldDecoration,
                 ),
               ),
+              TokenChips(
+                controller: _finding,
+                focusNode: _findingFocus,
+                tokens: captionTemplateTokens,
+                onInserted: () => _schedule(slideId),
+                l10n: l10n,
+              ),
+              if (info != null && info.caption.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${info.caption}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
@@ -214,9 +309,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                 (info?.headingLocked.contains(frameId) ?? false)) ...[
               const SizedBox(height: 8),
               _LabelRow(
-                label: japanese
-                    ? 'この枠の見出しは個別に固定'
-                    : 'Heading fixed on this slide',
+                label: l10n.inspectorHeadingLocked,
                 locked: true,
                 unlockKey: Key('inspector-unlock-heading:$frameId'),
                 onUnlock: busy
@@ -233,11 +326,9 @@ class _SlideInspectorState extends State<SlideInspector> {
                 (info?.customZooms.contains(frameId) ?? false)) ...[
               const SizedBox(height: 8),
               _LabelRow(
-                label: japanese
-                    ? '拡大範囲は個別に調整済み'
-                    : 'Zoom region adjusted on this slide',
+                label: l10n.inspectorZoomLocked,
                 locked: true,
-                unlockLabel: japanese ? '1 枚目に合わせる' : 'Match slide 1',
+                unlockLabel: l10n.inspectorMatchSlide1,
                 unlockKey: Key('inspector-unlock-zoom:$frameId'),
                 onUnlock: busy
                     ? null
@@ -251,21 +342,17 @@ class _SlideInspectorState extends State<SlideInspector> {
               const SizedBox(height: 8),
               Text(
                 allSlides
-                    ? (japanese
-                          ? 'タイトルと見解はテンプレートとして同じ型の全ページへ反映します。{comment} などの変数が使えます。手で固定したページは変わりません。見出し・拡大範囲・枠の大きさも全ページに書きます。'
-                          : 'Title and finding are saved as templates for every page of this layout. Variables such as {comment} work. Pages you fixed by hand keep their text. Headings, zoom regions and frame sizes apply to every page.')
+                    ? l10n.inspectorHelpAllSlides('{comment}')
                     : l10n.inspectorHelp,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
               if (multi) ...[
                 const SizedBox(height: 6),
                 Text(
                   key: const Key('inspector-shared-note'),
-                  japanese
-                      ? '全スライド共通: 画像枠の役割、説明枠の位置と縦幅、文字のサイズと色、追加テキストの位置。'
-                      : 'Shared by all slides: frame roles, caption position and height, text size and color, added text position.',
+                  l10n.inspectorHelpShared,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
@@ -331,6 +418,70 @@ class _SlideInspectorState extends State<SlideInspector> {
         // editSlide posts the error to AppState. The draft remains available.
       }
     });
+  }
+
+  ({String layoutId, int sameLayoutCount})? _layoutScopeCounts(
+    AppState state,
+    String slideId,
+  ) {
+    final json = state.projectJson;
+    if (json == null) return null;
+    try {
+      final parsed = parseReportPages(json);
+      var page;
+      for (final item in parsed.pages) {
+        if (item.id == slideId) {
+          page = item;
+          break;
+        }
+      }
+      if (page == null) return null;
+      final count = parsed.pages.where((p) => p.layoutId == page.layoutId).length;
+      return (layoutId: page.layoutId, sameLayoutCount: count);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  int _lockedManualCount(String? json, String layoutId) {
+    if (json == null) return 0;
+    if (_lockedCacheJson == json) return _lockedCacheCount;
+    var locked = 0;
+    try {
+      final parsed = parseReportPages(json);
+      final ids = parsed.pages
+          .where((p) => p.layoutId == layoutId)
+          .map((p) => p.id)
+          .toSet();
+      final decoded = jsonDecode(json);
+      if (decoded is Map && decoded['slides'] is List) {
+        for (final raw in decoded['slides']) {
+          if (raw is! Map) continue;
+          final id = '${raw['id']}';
+          if (!ids.contains(id)) continue;
+          final slide = raw['slide'];
+          if (slide is! Map) continue;
+          var pageLocked = slide['titleLocked'] == true;
+          final bindings = slide['bindings'];
+          if (bindings is List) {
+            for (final binding in bindings) {
+              if (binding is Map &&
+                  binding['elementId'] == 'text-caption' &&
+                  binding['textLocked'] == true) {
+                pageLocked = true;
+                break;
+              }
+            }
+          }
+          if (pageLocked) locked++;
+        }
+      }
+    } on FormatException {
+      locked = 0;
+    }
+    _lockedCacheJson = json;
+    _lockedCacheCount = locked;
+    return locked;
   }
 
   String? _firstSlideId(String? json) {
@@ -443,15 +594,13 @@ class _LabelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final l10n = AppLocalizations.of(context);
     return Row(
       children: [
         Expanded(child: Text(label, style: theme.textTheme.labelMedium)),
         if (locked) ...[
           Tooltip(
-            message: japanese
-                ? '手で書いた内容です。再展開しても画像についていき、テンプレートで書き直しません。'
-                : 'Edited by hand. Follows its image on re-expand and is not rewritten by templates.',
+            message: l10n.inspectorLockedTooltip,
             child: Icon(
               Icons.lock_outline,
               size: 14,
@@ -466,8 +615,8 @@ class _LabelRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
             ),
             child: Text(
-              unlockLabel ?? (japanese ? '自動に戻す' : 'Back to auto'),
-              style: const TextStyle(fontSize: 11),
+              unlockLabel ?? l10n.inspectorBackToAuto,
+              style: const TextStyle(fontSize: AppTheme.badgeSize),
             ),
           ),
         ],

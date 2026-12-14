@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:smart_report_preview/app_shortcuts.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
@@ -8,6 +12,7 @@ import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/image_facts.dart';
 
@@ -19,7 +24,7 @@ const _zoomColor = Color(0xFFFF0000);
 ///
 /// LayoutResult を縦横 fit で描画し、画像枠へのクリック選択とライブラリ画像の
 /// ドラッグドロップを受ける。右側の役割ドロップダウンは選択中の枠に対して表示する。
-class SlideCanvas extends StatelessWidget {
+class SlideCanvas extends StatefulWidget {
   const SlideCanvas({
     required this.result,
     this.selectedFrameId,
@@ -30,6 +35,9 @@ class SlideCanvas extends StatelessWidget {
     this.onMoveText,
     this.onCaptionHeight,
     this.onResizeFrame,
+    this.onDeleteText,
+    this.textDeleteEnabled = false,
+    this.zoomResetId,
     super.key,
   });
 
@@ -64,61 +72,52 @@ class SlideCanvas extends StatelessWidget {
     double height,
   )?
   onResizeFrame;
+  final Future<void> Function(String textId)? onDeleteText;
+  final bool textDeleteEnabled;
+  final Object? zoomResetId;
 
   @override
-  Widget build(BuildContext context) {
-    final current = result;
-    if (current == null) {
-      return Center(child: Text(_l.emptySlide, key: Key('canvas-placeholder')));
+  State<SlideCanvas> createState() => _SlideCanvasState();
+}
+
+class _SlideCanvasState extends State<SlideCanvas> {
+  static const _zoomStep = 1.25;
+  static const _minZoom = 1.0;
+  static const _maxZoom = 4.0;
+
+  final FocusNode _focusNode = FocusNode(debugLabel: 'slide-canvas');
+  final ScrollController _hScroll = ScrollController();
+  final ScrollController _vScroll = ScrollController();
+  double _zoom = 1.0;
+
+  @override
+  void didUpdateWidget(covariant SlideCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.zoomResetId != widget.zoomResetId) {
+      _zoom = 1.0;
+      if (_hScroll.hasClients) _hScroll.jumpTo(0);
+      if (_vScroll.hasClients) _vScroll.jumpTo(0);
     }
-    final scheme = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final slideSize = Size(current.slideWidthPt, current.slideHeightPt);
-        final scale = _fitScale(constraints.biggest, slideSize);
-        final scaledSize = Size(
-          slideSize.width * scale,
-          slideSize.height * scale,
-        );
-        return Stack(
-          children: [
-            Center(
-              child: SizedBox(
-                width: scaledSize.width,
-                height: scaledSize.height,
-                child: _SlideBoard(
-                  result: current,
-                  scale: scale,
-                  selectedFrameId: selectedFrameId,
-                  selectedPart: selectedPart,
-                  onSelectFrame:
-                      (id, {SelectedPart part = SelectedPart.frame}) {
-                        onSelectFrame?.call(id, part: part);
-                      },
-                  onDropLibraryImage: onDropLibraryImage,
-                  onMoveZoomRegion: onMoveZoomRegion,
-                  onMoveText: onMoveText,
-                  onCaptionHeight: onCaptionHeight,
-                  onResizeFrame: onResizeFrame,
-                ),
-              ),
-            ),
-            if (current.violations.isNotEmpty)
-              Positioned(
-                left: 8,
-                top: 8,
-                child: _ViolationBadge(
-                  violations: current.violations,
-                  elements: current.elements,
-                  color: scheme.error,
-                  onSelect: (id) => onSelectFrame?.call(id),
-                ),
-              ),
-          ],
-        );
-      },
-    );
   }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    _hScroll.dispose();
+    _vScroll.dispose();
+    super.dispose();
+  }
+
+  void _applyZoomStep(double factor) {
+    final next = (_zoom * factor).clamp(_minZoom, _maxZoom);
+    if ((next - _zoom).abs() < 0.001) return;
+    setState(() => _zoom = next);
+  }
+
+  void _resetZoom() => setState(() => _zoom = 1.0);
+
+  bool get _shortcutsEnabled =>
+      _focusNode.hasFocus && !isTextEditingFocused();
 
   double _fitScale(Size viewport, Size slide) {
     if (viewport.width <= 0 ||
@@ -131,6 +130,238 @@ class SlideCanvas extends StatelessWidget {
         .clamp(0.05, 4.0)
         .toDouble()
         .clamp(0.05, viewport.height / slide.height);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.result;
+    if (current == null) {
+      return Center(child: Text(_l.emptySlide, key: const Key('canvas-placeholder')));
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Shortcuts(
+      shortcuts: canvasShortcutMap(),
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          CanvasDeselectIntent: CallbackAction<CanvasDeselectIntent>(
+            onInvoke: (_) {
+              if (!_shortcutsEnabled) return null;
+              widget.onSelectFrame?.call(null);
+              return null;
+            },
+          ),
+          CanvasDeleteIntent: CallbackAction<CanvasDeleteIntent>(
+            onInvoke: (_) {
+              if (!_shortcutsEnabled ||
+                  !widget.textDeleteEnabled ||
+                  widget.onDeleteText == null) {
+                return null;
+              }
+              final id = widget.selectedFrameId;
+              if (id == null) return null;
+              unawaited(widget.onDeleteText!(id));
+              return null;
+            },
+          ),
+          CanvasZoomInIntent: CallbackAction<CanvasZoomInIntent>(
+            onInvoke: (_) {
+              if (!_shortcutsEnabled) return null;
+              _applyZoomStep(_zoomStep);
+              return null;
+            },
+          ),
+          CanvasZoomOutIntent: CallbackAction<CanvasZoomOutIntent>(
+            onInvoke: (_) {
+              if (!_shortcutsEnabled) return null;
+              _applyZoomStep(1 / _zoomStep);
+              return null;
+            },
+          ),
+          CanvasZoomFitIntent: CallbackAction<CanvasZoomFitIntent>(
+            onInvoke: (_) {
+              if (!_shortcutsEnabled) return null;
+              _resetZoom();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          focusNode: _focusNode,
+          child: Listener(
+            onPointerDown: (_) => _focusNode.requestFocus(),
+            onPointerSignal: (event) {
+              if (event is! PointerScrollEvent) return;
+              if (!HardwareKeyboard.instance.isControlPressed) return;
+              GestureBinding.instance.pointerSignalResolver.register(
+                event,
+                (pointerSignal) {
+                  if (pointerSignal is PointerScrollEvent) {
+                    if (pointerSignal.scrollDelta.dy > 0) {
+                      _applyZoomStep(1 / _zoomStep);
+                    } else if (pointerSignal.scrollDelta.dy < 0) {
+                      _applyZoomStep(_zoomStep);
+                    }
+                  }
+                },
+              );
+            },
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final slideSize = Size(
+                  current.slideWidthPt,
+                  current.slideHeightPt,
+                );
+                final fit = _fitScale(constraints.biggest, slideSize);
+                final scale = fit * _zoom;
+                final scaledSize = Size(
+                  slideSize.width * scale,
+                  slideSize.height * scale,
+                );
+                final board = SizedBox(
+                  width: scaledSize.width,
+                  height: scaledSize.height,
+                  child: _SlideBoard(
+                    result: current,
+                    scale: scale,
+                    selectedFrameId: widget.selectedFrameId,
+                    selectedPart: widget.selectedPart,
+                    onSelectFrame:
+                        (id, {SelectedPart part = SelectedPart.frame}) {
+                          widget.onSelectFrame?.call(id, part: part);
+                        },
+                    onDropLibraryImage: widget.onDropLibraryImage,
+                    onMoveZoomRegion: widget.onMoveZoomRegion,
+                    onMoveText: widget.onMoveText,
+                    onCaptionHeight: widget.onCaptionHeight,
+                    onResizeFrame: widget.onResizeFrame,
+                  ),
+                );
+                final percent = (100 * _zoom).round();
+                Widget canvasChild;
+                if (_zoom > 1.0) {
+                  // 入れ子の Scrollbar は ScrollController が無いとつまみが動かない。
+                  canvasChild = ScrollConfiguration(
+                    behavior: const MaterialScrollBehavior().copyWith(
+                      dragDevices: {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.trackpad,
+                        PointerDeviceKind.stylus,
+                      },
+                    ),
+                    child: Scrollbar(
+                      controller: _hScroll,
+                      thumbVisibility: true,
+                      notificationPredicate: (notification) =>
+                          notification.metrics.axis == Axis.horizontal,
+                      child: SingleChildScrollView(
+                        controller: _hScroll,
+                        scrollDirection: Axis.horizontal,
+                        child: Scrollbar(
+                          controller: _vScroll,
+                          thumbVisibility: true,
+                          notificationPredicate: (notification) =>
+                              notification.metrics.axis == Axis.vertical,
+                          child: SingleChildScrollView(
+                            controller: _vScroll,
+                            child: board,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                } else {
+                  canvasChild = Center(child: board);
+                }
+                return Stack(
+                  children: [
+                    Positioned.fill(child: canvasChild),
+                    if (current.violations.isNotEmpty)
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: _ViolationBadge(
+                          violations: current.violations,
+                          elements: current.elements,
+                          color: scheme.error,
+                          onSelect: (id) => widget.onSelectFrame?.call(id),
+                        ),
+                      ),
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: _ZoomToolbar(
+                        label: '$percent%',
+                        onZoomOut: () => _applyZoomStep(1 / _zoomStep),
+                        onZoomIn: () => _applyZoomStep(_zoomStep),
+                        onFit: _resetZoom,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ZoomToolbar extends StatelessWidget {
+  const _ZoomToolbar({
+    required this.label,
+    required this.onZoomOut,
+    required this.onZoomIn,
+    required this.onFit,
+  });
+
+  final String label;
+  final VoidCallback onZoomOut;
+  final VoidCallback onZoomIn;
+  final VoidCallback onFit;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = _l;
+    return Material(
+      elevation: 2,
+      borderRadius: BorderRadius.circular(8),
+      color: Colors.white.withValues(alpha: 0.94),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: const Key('canvas-zoom-out'),
+              tooltip: l10n.canvasZoomOut,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.remove, size: 18),
+              onPressed: onZoomOut,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(label, key: const Key('canvas-zoom-label')),
+            ),
+            IconButton(
+              key: const Key('canvas-zoom-in'),
+              tooltip: l10n.canvasZoomIn,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.add, size: 18),
+              onPressed: onZoomIn,
+            ),
+            IconButton(
+              key: const Key('canvas-zoom-fit'),
+              tooltip: l10n.canvasZoomFit,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.fit_screen, size: 18),
+              onPressed: onFit,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -340,7 +571,7 @@ class _SlideBoardState extends State<_SlideBoard> {
                                 : element.displayName,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppTheme.badgeSize,
                               color: scheme.onSurfaceVariant,
                             ),
                           ),
@@ -354,7 +585,13 @@ class _SlideBoardState extends State<_SlideBoard> {
     );
     final imageSelected = selected && selectedPart == SelectedPart.frame;
     final headingSelected = selected && selectedPart == SelectedPart.heading;
-    final widgets = <Widget>[_positioned(element.frame, child: child)];
+    final accessibleChild = Semantics(
+      label: element.displayName,
+      button: true,
+      selected: imageSelected,
+      child: child,
+    );
+    final widgets = <Widget>[_positioned(element.frame, child: accessibleChild)];
     if (hasImage) widgets.add(_picture(context, element, imageSelected));
     final label = _shownLabel(element);
     final heading = (element.renderedText ?? element.text ?? '').trim();
@@ -488,7 +725,15 @@ class _SlideBoardState extends State<_SlideBoard> {
             },
           )
         : picture;
-    return _positioned(_pictureBox(element), child: child);
+    return _positioned(
+      _pictureBox(element),
+      child: Semantics(
+        label: element.displayName,
+        button: true,
+        selected: selected,
+        child: child,
+      ),
+    );
   }
 
   SlideRect _pictureBox(PlacedElement element) {
@@ -932,7 +1177,7 @@ class _SlideBoardState extends State<_SlideBoard> {
                           padding: const EdgeInsets.all(2),
                           child: Text(
                             cell,
-                            style: TextStyle(fontSize: 10 * scale),
+                            style: TextStyle(fontSize: AppTheme.captionSize * scale),
                           ),
                         ),
                       ),
@@ -1483,7 +1728,7 @@ class FramePropertyPanel extends StatelessWidget {
             Text(
               '{page} {index} {n} {comment}',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: AppTheme.badgeSize,
                 height: 1.2,
                 color: scheme.onSurfaceVariant,
               ),
@@ -1569,7 +1814,7 @@ class FramePropertyPanel extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               _l.roiHint,
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
             ),
             if (linkedRoi != null) ...[
               const SizedBox(height: 10),
@@ -1593,7 +1838,7 @@ class FramePropertyPanel extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               _l.assignment(_fileName(frame.assetPath!)),
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1848,7 +2093,7 @@ class _TextInspector extends StatelessWidget {
         Text(
           _l.textDragHint,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: AppTheme.badgeSize,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
@@ -1969,7 +2214,10 @@ class _ViolationBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    return Semantics(
+      label: _l.issueCount(violations.length),
+      button: true,
+      child: Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
@@ -1989,12 +2237,13 @@ class _ViolationBadge extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 _l.issueCount(violations.length),
-                style: TextStyle(fontSize: 11, color: color),
+                style: TextStyle(fontSize: AppTheme.badgeSize, color: color),
               ),
             ],
           ),
         ),
       ),
+    ),
     );
   }
 

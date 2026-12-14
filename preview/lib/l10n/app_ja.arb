@@ -8,7 +8,7 @@
   "ok": "OK",
   "save": "保存",
   "add": "追加",
-  "undoTooltip": "元に戻す (Ctrl+Z)",
+  "undoTooltip": "元に戻す (Ctrl+Z。入力欄の中では文字を戻します)",
   "redoTooltip": "やり直す (Ctrl+Y)",
   "stepStart": "案件",
   "stepDocuments": "表紙・機器",
@@ -214,6 +214,24 @@
   "unusedImage": "{name}（使わない）",
   "@unusedImage": {"placeholders": {"name": {"type": "String"}}},
   "removeFromList": "一覧から削除",
+  "trayAddVtvTip": "VTV のタスクから画像を取り込む（グループ・タスク番号を指定）",
+  "trayAddFolderTip": "フォルダ内の画像をまとめて取り込む",
+  "trayAddFilesTip": "画像ファイルを選んで取り込む",
+  "trayAddTaskTip": "タスクファイル（.ziq など）から画像を取り込む",
+  "trayAddTaskFile": "タスクファイル",
+  "trayRemovedNotice": "{name} を一覧から外しました",
+  "@trayRemovedNotice": {"placeholders": {"name": {"type": "String"}}},
+  "stepLockedDocuments": "先に案件フォルダを作成してください",
+  "stepLockedCamera": "先に表紙・機器を書き込んでください",
+  "stepLockedMaster": "先にカメラ配置を書き込んでください",
+  "stepLockedExpand": "先に「この型でスライドを展開」を実行してください",
+  "timelineSlideA11y": "ページ {page}: {title}",
+  "@timelineSlideA11y": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "title": {"type": "String"}
+    }
+  },
   "emptyTrayHint": "上のアイコンから\n画像を取り込みます",
   "slides": "スライド",
   "notExpanded": "まだ展開していません",
@@ -454,7 +472,7 @@
   "documentsEditEquipment": "機器リストを編集",
   "documentsOpenFolder": "フォルダを開く",
   "documentsOpenFailed": "ファイルまたはフォルダを開けませんでした",
-  "coverPreviewTitle": "表紙プレビュー",
+  "coverPreviewTitle": "表紙のイメージ（実際のスライドとは異なります）",
   "evalDestination": "保存先",
   "settingsTooltip": "既定のフォルダとテンプレート",
   "settingsTitle": "既定の場所",
@@ -546,5 +564,177 @@
   "layoutSectionDisplay": "表示",
   "layoutZoomIn": "拡大",
   "layoutZoomOut": "縮小",
-  "layoutZoomFit": "全体表示"
+  "layoutZoomFit": "全体表示",
+  "unsavedEditsTitle": "未保存の編集があります",
+  "discardAndContinue": "破棄して続ける",
+  "deleteAction": "削除",
+  "deletePageTitle": "ページを削除",
+  "deletePageBody": "P. {page} を削除します。元に戻すで戻せます。",
+  "@deletePageBody": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "slideMenuMoveUp": "上へ",
+  "slideMenuMoveDown": "下へ",
+  "slideMenuDuplicate": "複製",
+  "slideMenuAddEmptyAfter": "後ろに空のページを追加",
+  "slideMenuAddSectionAfter": "後ろに区切りページを追加",
+  "slideMenuActions": "ページの操作",
+  "slideKindManual": "手動",
+  "slideKindSection": "区切り",
+  "inspectorScopeThisSlide": "このスライドだけ",
+  "inspectorScopeAllSlides": "同じ型の全スライド",
+  "inspectorHeadingLocked": "この枠の見出しは個別に固定",
+  "inspectorZoomLocked": "拡大範囲は個別に調整済み",
+  "inspectorMatchSlide1": "1 枚目に合わせる",
+  "inspectorBackToAuto": "自動に戻す",
+  "inspectorLockedTooltip": "手で書いた内容です。再展開しても画像についていき、テンプレートで書き直しません。",
+  "inspectorHelpAllSlides": "タイトルと見解はテンプレートとして同じ型の全ページへ反映します。{token} などの変数が使えます。手で固定したページは変わりません。見出し・拡大範囲・枠の大きさも全ページに書きます。",
+  "@inspectorHelpAllSlides": {
+    "placeholders": {
+      "token": {"type": "String", "example": "{comment}"}
+    }
+  },
+  "inspectorHelpShared": "全スライド共通: 画像枠の役割、説明枠の位置と縦幅、文字のサイズと色、追加テキストの位置。",
+  "inspectorAllBanner": "この型は {count} ページに適用されます",
+  "@inspectorAllBanner": {"placeholders": {"count": {"type": "int"}}},
+  "inspectorLockedPages": "手で固定したページ: {count} 枚（テンプレート更新の対象外）",
+  "@inspectorLockedPages": {"placeholders": {"count": {"type": "int"}}},
+  "labelAllPages": "（全ページ）",
+  "timelineIssueCount": "不足 {count} 件",
+  "@timelineIssueCount": {"placeholders": {"count": {"type": "int"}}},
+  "timelineIssueSummary": "書き出し不足 {count}",
+  "@timelineIssueSummary": {"placeholders": {"count": {"type": "int"}}},
+  "timelineIssueItem": "P. {page} · {elementId}",
+  "@timelineIssueItem": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "elementId": {"type": "String"}
+    }
+  },
+  "zoomRegionsHint": "枠をドラッグで移動、右下の角で大きさを変えます。「全ページへ」はそのページの範囲を同じ型の全ページに写します。",
+  "zoomRegionsTitle": "拡大範囲の一覧",
+  "zoomRegionsEmpty": "拡大範囲のあるページがありません。",
+  "zoomBadgeStale": "ずれ",
+  "zoomBadgeCustom": "個別",
+  "zoomApplyAllPages": "全ページへ",
+  "placeInSelectedFrame": "選択した枠に配置",
+  "numberRequired": "数値を入力してください",
+  "coverPreviewHeading": "評価レポート",
+  "coverPreviewEmptyResult": "（未記入）",
+  "coverPreviewEmptyOpinion": "（見解は未記入）",
+  "reexpandKeepConfirm": "現在の {count} ページを保持し、未配置の素材を新しいページに追加します。",
+  "@reexpandKeepConfirm": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandRebuildAll": "全体を揃える…",
+  "exportWithWarnings": "警告を確認して出力",
+  "saveAsEllipsis": "名前を付けて保存…",
+  "updateThisFile": "このファイルを更新",
+  "kindTitle": "タイトル",
+  "kindFinding": "見解",
+  "kindHeading": "見出し",
+  "kindZoomRegion": "拡大範囲",
+  "kindPageLayout": "ページの並び",
+  "reexpandKeepSummary": "現在の {count} ページを保持します。\n追加ページ　{added}\n展開後　{total} ページ",
+  "@reexpandKeepSummary": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "added": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "reexpandResetSummary": "変更ページ　{pages}\n末尾から削除　{deleted} ページ\n展開後　{total} ページ",
+  "@reexpandResetSummary": {
+    "placeholders": {
+      "pages": {"type": "String"},
+      "deleted": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "reexpandNone": "なし",
+  "reexpandRetitlePages": "自動のタイトル・見解を書き直すページ　{count}",
+  "@reexpandRetitlePages": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandManualPages": "手動・区切りのページ　{count}（中身はそのまま残します）",
+  "@reexpandManualPages": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandDisplacedHeading": "前にあったページが無くなるため末尾へ移すページ",
+  "reexpandMovedHeading": "手修正ごと移動するページ",
+  "reexpandMovedItem": "　P. {from} → P. {to}",
+  "@reexpandMovedItem": {
+    "placeholders": {
+      "from": {"type": "String"},
+      "to": {"type": "String"}
+    }
+  },
+  "reexpandResetManual": "手修正もすべてリセットする（テンプレートと 1 枚目に戻す）",
+  "reexpandAllKept": "手修正はすべて保たれます。",
+  "reexpandLostCount": "失われる手修正 {count} 件",
+  "@reexpandLostCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "equipmentUnchanged": "機器構成に変更はありません。",
+  "noneLabel": "なし",
+  "verdictLabel": "判定",
+  "verdictHold": "保留",
+  "noticeDetails": "詳細",
+  "noticeCopy": "コピー",
+  "noticeDismiss": "閉じる",
+  "errorGeneric": "処理に失敗しました。詳細を確認してください",
+  "expandNeedsImages": "左の「画像ソース」から画像を取り込むと展開できます",
+  "expandNeedsProject": "プロジェクトが開かれていません",
+  "expandNoneIncluded": "使う画像にチェックを入れてください",
+  "layoutWriteNeedsPreview": "プレビューの更新が終わると書き込めます",
+  "layoutWriteInvalid": "数値に誤りがある欄を直してください",
+  "layoutWriteNoPreview": "プレビューがまだありません。値を変更するか「再読み込み」を押してください",
+  "layoutNextNeedsWrite": "先に「スライドに書き込む」を実行してください",
+  "assignNeedsSelection": "先に左の画像を選び、右の枠をクリックしてください",
+  "unsavedChanges": "未保存の変更あり",
+  "saveTooltip": "保存 (Ctrl+S)",
+  "currentDisplayPrefix": "現在のスライドの表示: ",
+  "startOpenExisting": "既存の案件フォルダを開く…",
+  "startCreateElsewhere": "作成先を変えて作成…",
+  "startNotACaseFolder": "選んだフォルダに評価レポートが見つかりません",
+  "startRecentTitle": "最近の案件",
+  "startRecentMissing": "見つかりません",
+  "startRecentRemove": "一覧から外す",
+  "startRecentOpen": "最近の案件…",
+  "documentsWriteTarget": "書き込み先: {file}",
+  "@documentsWriteTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "documentsEquipmentTarget": "機器リスト: {file}",
+  "@documentsEquipmentTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "coverDateHint": "例: 2026/12/14",
+  "layoutWriteAndNext": "書き込んで次へ",
+  "busyElapsed": "経過 {seconds} 秒",
+  "@busyElapsed": {
+    "placeholders": {
+      "seconds": {"type": "int"}
+    }
+  },
+  "busySlowHint": "画像が多い・大きいと数分かかることがあります。そのままお待ちください",
+  "busyNearTimeout": "応答待ちの上限（3 分）が近づいています",
+  "textDeletedUndoHint": "テキストを削除しました。元に戻すで戻せます",
+  "canvasZoomOut": "縮小 (Ctrl+-)",
+  "canvasZoomIn": "拡大 (Ctrl++)",
+  "canvasZoomFit": "全体表示 (Ctrl+0)"
 }

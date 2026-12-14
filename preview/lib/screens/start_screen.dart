@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:smart_report_preview/widgets/step_header.dart' show confirmUnsavedEdits;
@@ -9,6 +10,11 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show pickFolder, reportSession;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/state/error_text.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
+import 'package:smart_report_preview/recent_cases.dart';
+import 'package:smart_report_preview/widgets/preset_thumbnail.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// Step 1: 評価案件フォルダを用意する入り口。
@@ -27,7 +33,33 @@ class _StartScreenState extends State<StartScreen> {
   EvaluationRequest? _request;
   EvaluationCase? _evaluationCase;
   String? _notice;
+  String? _noticeDetail;
   bool _noticeIsError = false;
+  List<RecentCase> _recentCases = [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRecent());
+  }
+
+  Future<void> _loadRecent() async {
+    final items = await RecentCases.load();
+    if (mounted) setState(() => _recentCases = items);
+  }
+
+  Future<void> _recordRecent(EvaluationCase evaluation) async {
+    await RecentCases.record(
+      RecentCase(
+        caseDirectory: evaluation.caseDirectory,
+        projectNo: evaluation.request.projectNo,
+        accountName: evaluation.request.accountName,
+        projectName: evaluation.request.projectName,
+        openedAt: DateTime.now(),
+      ),
+    );
+    await _loadRecent();
+  }
 
   Future<void> _runOnce(Future<void> Function() action) async {
     if (_choosing) return;
@@ -39,11 +71,21 @@ class _StartScreenState extends State<StartScreen> {
     }
   }
 
-  void _showNotice(String message, {required bool isError}) {
+  void _showNotice(String message, {required bool isError, String? detail}) {
     setState(() {
       _notice = message;
+      _noticeDetail = detail;
       _noticeIsError = isError;
     });
+  }
+
+  void _showErrorNotice(Object error, AppLocalizations l10n) {
+    final humanized = humanizeError(error, generic: l10n.errorGeneric);
+    _showNotice(
+      humanized.headline,
+      isError: true,
+      detail: humanized.detail,
+    );
   }
 
   Future<void> _readClipboard() async {
@@ -68,6 +110,7 @@ class _StartScreenState extends State<StartScreen> {
       _request = request;
       _evaluationCase = null;
       _notice = null;
+      _noticeDetail = null;
     });
   }
 
@@ -109,33 +152,97 @@ class _StartScreenState extends State<StartScreen> {
       return reportName;
     } on EvaluationFolderException catch (error) {
       if (!mounted) return null;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
       return null;
     } catch (error) {
       if (!mounted) return null;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
       return null;
     }
   }
 
-  /// 別フォルダを選ぶ: 作成先ルートにするか、既存の評価フォルダとして開く。
-  Future<void> _chooseOtherFolder() async {
+  Future<EvaluationRequest?> _readRequestFile(Directory caseDirectory) async {
+    final requestFile = File(
+      '${caseDirectory.path}${Platform.pathSeparator}評価依頼書.txt',
+    );
+    if (!await requestFile.exists()) return null;
+    return parseEvaluationRequest(
+      _decodeRequestText(await requestFile.readAsBytes()),
+    );
+  }
+
+  Future<void> _showRecentDialog(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.startRecentTitle),
+        content: SizedBox(
+          width: 420,
+          child: _RecentCaseList(
+            entries: _recentCases,
+            onOpen: (entry) {
+              Navigator.pop(dialogContext);
+              unawaited(_openRecent(entry));
+            },
+            onRemove: (entry) async {
+              await RecentCases.remove(entry.caseDirectory);
+              await _loadRecent();
+              if (dialogContext.mounted) {
+                Navigator.pop(dialogContext);
+                if (mounted) unawaited(_showRecentDialog(context));
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _startOpenExisting() async {
     final l10n = AppLocalizations.of(context);
     final path = await pickFolder();
     if (path == null || !mounted) return;
-    final asExisting = await _tryOpenExistingEvaluationFolder(path);
-    if (asExisting) return;
+    final opened = await _tryOpenExistingEvaluationFolder(path);
+    if (!opened) {
+      _showNotice(l10n.startNotACaseFolder, isError: true);
+    }
+  }
+
+  Future<void> _startCreateElsewhere() async {
     final request = _request;
+    if (request == null) return;
+    final path = await pickFolder();
+    if (path == null || !mounted) return;
+    await _createFolderAt(rootPath: path);
+  }
+
+  Future<void> _openRecent(RecentCase entry) async {
+    final l10n = AppLocalizations.of(context);
+    final dir = Directory(entry.caseDirectory);
+    if (!await dir.exists()) return;
+    final request = await _readRequestFile(dir);
     if (request == null) {
       _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
       return;
     }
-    await _createFolderAt(rootPath: path);
+    await _openExistingCase(dir, request);
   }
 
   /// 選んだ場所が既に評価フォルダなら、案件として読み込んで表紙へ進める。
   Future<bool> _tryOpenExistingEvaluationFolder(String path) async {
-    final l10n = AppLocalizations.of(context);
     final reportDir = Directory(reportDirectoryOf(Directory(path)));
     if (!await reportDir.exists()) return false;
     final hasPptx = await reportDir
@@ -148,14 +255,10 @@ class _StartScreenState extends State<StartScreen> {
     final caseDirectory = reportDir.path.endsWith('${Platform.pathSeparator}評価')
         ? reportDir.parent
         : Directory(path);
-    final requestFile = File('${caseDirectory.path}${Platform.pathSeparator}評価依頼書.txt');
-    if (await requestFile.exists()) {
-      request = parseEvaluationRequest(_decodeRequestText(await requestFile.readAsBytes()));
-    }
-    if (!mounted) return true;
+    request = await _readRequestFile(caseDirectory);
+    if (!mounted) return false;
     if (request == null) {
-      _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
-      return true;
+      return false;
     }
 
     await _openExistingCase(caseDirectory, request);
@@ -263,16 +366,23 @@ class _StartScreenState extends State<StartScreen> {
       appState.setReportPreset(_preset);
       appState.setEvaluationCase(named);
       appState.reach(WorkflowStep.documents);
+      await _recordRecent(named);
       _showNotice(
         overwrite ? l10n.evalFolderOverwritten : l10n.evalFilesRenamed,
         isError: false,
       );
     } on EvaluationFolderException catch (error) {
       if (!mounted) return;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
     } catch (error) {
       if (!mounted) return;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
@@ -339,13 +449,20 @@ class _StartScreenState extends State<StartScreen> {
       appState.setReportPreset(preset);
       appState.setEvaluationCase(named);
       appState.reach(WorkflowStep.documents);
+      await _recordRecent(named);
       _showNotice(l10n.evalFolderReused, isError: false);
     } on EvaluationFolderException catch (error) {
       if (!mounted) return;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
     } catch (error) {
       if (!mounted) return;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
@@ -361,43 +478,90 @@ class _StartScreenState extends State<StartScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: _NewProjectCard(
-                  paper: _paper,
-                  preset: _preset,
-                  busy: busy,
-                  request: _request,
-                  evaluationCase: state.evaluationCase == null ? null : _evaluationCase,
-                  onPaperChanged: (value) {
-                    setState(() => _paper = value);
-                    AppScope.stateOf(context).setPaper(value);
-                  },
-                  onPresetChanged: (value) {
-                    setState(() => _preset = value);
-                    AppScope.stateOf(context).setReportPreset(value);
-                  },
-                  onReadClipboard: _readClipboard,
-                  onCreateFolder: _createFolder,
-                  onNext: () {
-                    final appState = AppScope.stateOf(context);
-                    appState.setPaper(_paper);
-                    appState.setReportPreset(_preset);
-                    appState.setStep(WorkflowStep.documents);
-                  },
-                  onChooseFolder: () => _runOnce(_chooseOtherFolder),
-                ),
-              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 880;
+                final card = ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: _NewProjectCard(
+                    paper: _paper,
+                    preset: _preset,
+                    busy: busy,
+                    request: _request,
+                    evaluationCase: state.evaluationCase == null
+                        ? null
+                        : _evaluationCase,
+                    showRecentButton: !wide,
+                    onOpenRecent: () => _showRecentDialog(context),
+                    onPaperChanged: (value) {
+                      setState(() => _paper = value);
+                      AppScope.stateOf(context).setPaper(value);
+                    },
+                    onPresetChanged: (value) {
+                      setState(() => _preset = value);
+                      AppScope.stateOf(context).setReportPreset(value);
+                    },
+                    onReadClipboard: _readClipboard,
+                    onCreateFolder: _createFolder,
+                    onNext: () {
+                      final appState = AppScope.stateOf(context);
+                      appState.setPaper(_paper);
+                      appState.setReportPreset(_preset);
+                      appState.setStep(WorkflowStep.documents);
+                    },
+                    onOpenExisting: () => _runOnce(_startOpenExisting),
+                    onCreateElsewhere: () => _runOnce(_startCreateElsewhere),
+                  ),
+                );
+                if (!wide) {
+                  return Center(child: card);
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: Center(child: card)),
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: 300,
+                      child: _RecentCasesCard(
+                        entries: _recentCases,
+                        onOpen: (entry) => unawaited(_openRecent(entry)),
+                        onRemove: (entry) async {
+                          await RecentCases.remove(entry.caseDirectory);
+                          await _loadRecent();
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           if (_notice != null) ...[
             const SizedBox(height: 12),
-            _NoticeBanner(message: _notice!, isError: _noticeIsError),
+            NoticeBanner(
+              kind: _noticeIsError ? NoticeKind.error : NoticeKind.success,
+              message: _notice!,
+              detail: _noticeDetail,
+              messageKey: _noticeIsError ? const Key('start-error') : null,
+              onDismiss: () => setState(() {
+                _notice = null;
+                _noticeDetail = null;
+              }),
+              autoDismiss: _noticeIsError
+                  ? null
+                  : const Duration(seconds: 6),
+            ),
           ],
           if (state.errorMessage != null) ...[
             const SizedBox(height: 12),
-            _NoticeBanner(message: state.errorMessage!, isError: true),
+            NoticeBanner(
+              kind: NoticeKind.error,
+              message: state.errorMessage!,
+              detail: state.errorDetail,
+              messageKey: const Key('start-error'),
+              onDismiss: state.dismissError,
+            ),
           ],
         ],
       ),
@@ -412,12 +576,15 @@ class _NewProjectCard extends StatelessWidget {
     required this.busy,
     required this.request,
     required this.evaluationCase,
+    required this.showRecentButton,
+    required this.onOpenRecent,
     required this.onPaperChanged,
     required this.onPresetChanged,
     required this.onReadClipboard,
     required this.onCreateFolder,
     required this.onNext,
-    required this.onChooseFolder,
+    required this.onOpenExisting,
+    required this.onCreateElsewhere,
   });
 
   final String paper;
@@ -425,23 +592,56 @@ class _NewProjectCard extends StatelessWidget {
   final bool busy;
   final EvaluationRequest? request;
   final EvaluationCase? evaluationCase;
+  final bool showRecentButton;
+  final VoidCallback onOpenRecent;
   final ValueChanged<String> onPaperChanged;
   final ValueChanged<String> onPresetChanged;
   final VoidCallback onReadClipboard;
   final VoidCallback onCreateFolder;
   final VoidCallback onNext;
-  final VoidCallback onChooseFolder;
+  final VoidCallback onOpenExisting;
+  final VoidCallback onCreateElsewhere;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final prepared = evaluationCase != null;
+    final presetLabels = {
+      'horizontal-1': l10n.presetSingle,
+      'horizontal-2': l10n.presetHorizontal2,
+      'horizontal-3': l10n.presetHorizontal3,
+      'grid-2x2': l10n.presetGrid,
+      'overall-zoom': l10n.presetZoom,
+    };
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (showRecentButton) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: const Key('start-recent-open'),
+                  onPressed: busy ? null : onOpenRecent,
+                  icon: const Icon(Icons.history, size: 18),
+                  label: Text(l10n.startRecentOpen),
+                ),
+              ),
+            ],
+            Text(
+              l10n.startHeadline,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.startSubtitle,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 const Icon(Icons.add_circle_outline),
@@ -530,31 +730,20 @@ class _NewProjectCard extends StatelessWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _ChoiceChip(
-                          label: l10n.presetSingle,
-                          selected: preset == 'horizontal-1',
-                          onSelected: () => onPresetChanged('horizontal-1'),
-                        ),
-                        _ChoiceChip(
-                          label: l10n.presetHorizontal2,
-                          selected: preset == 'horizontal-2',
-                          onSelected: () => onPresetChanged('horizontal-2'),
-                        ),
-                        _ChoiceChip(
-                          label: l10n.presetHorizontal3,
-                          selected: preset == 'horizontal-3',
-                          onSelected: () => onPresetChanged('horizontal-3'),
-                        ),
-                        _ChoiceChip(
-                          label: l10n.presetGrid,
-                          selected: preset == 'grid-2x2',
-                          onSelected: () => onPresetChanged('grid-2x2'),
-                        ),
-                        _ChoiceChip(
-                          label: l10n.presetZoom,
-                          selected: preset == 'overall-zoom',
-                          onSelected: () => onPresetChanged('overall-zoom'),
-                        ),
+                        for (final id in [
+                          'horizontal-1',
+                          'horizontal-2',
+                          'horizontal-3',
+                          'grid-2x2',
+                          'overall-zoom',
+                        ])
+                          _StartPresetCard(
+                            key: Key('start-preset:$id'),
+                            presetId: id,
+                            label: presetLabels[id] ?? id,
+                            selected: preset == id,
+                            onTap: () => onPresetChanged(id),
+                          ),
                       ],
                     ),
                   ],
@@ -605,10 +794,17 @@ class _NewProjectCard extends StatelessWidget {
                   ),
                 OutlinedButton.icon(
                   key: const Key('start-choose-folder'),
-                  onPressed: busy ? null : onChooseFolder,
+                  onPressed: busy ? null : onOpenExisting,
                   icon: const Icon(Icons.folder_open, size: 18),
-                  label: Text(l10n.evalChooseOtherFolder),
+                  label: Text(l10n.startOpenExisting),
                 ),
+                if (request != null && !prepared)
+                  OutlinedButton.icon(
+                    key: const Key('start-choose-root'),
+                    onPressed: busy ? null : onCreateElsewhere,
+                    icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                    label: Text(l10n.startCreateElsewhere),
+                  ),
               ],
             ),
           ],
@@ -668,6 +864,154 @@ class _LabeledValue extends StatelessWidget {
   }
 }
 
+class _StartPresetCard extends StatelessWidget {
+  const _StartPresetCard({
+    super.key,
+    required this.presetId,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String presetId;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PresetThumbnail(
+                presetId: presetId,
+                selected: selected,
+                size: 44,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  fontWeight: selected ? FontWeight.w700 : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentCasesCard extends StatelessWidget {
+  const _RecentCasesCard({
+    required this.entries,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final List<RecentCase> entries;
+  final ValueChanged<RecentCase> onOpen;
+  final ValueChanged<RecentCase> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Card(
+      key: const Key('start-recent'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.startRecentTitle,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _RecentCaseList(
+                entries: entries,
+                onOpen: onOpen,
+                onRemove: onRemove,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentCaseList extends StatelessWidget {
+  const _RecentCaseList({
+    required this.entries,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final List<RecentCase> entries;
+  final ValueChanged<RecentCase> onOpen;
+  final ValueChanged<RecentCase> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (entries.isEmpty) {
+      return Center(
+        child: Text(
+          l10n.startRecentOpen,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: entries.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        final missing = !Directory(entry.caseDirectory).existsSync();
+        final subtitle =
+            '${entry.accountName} · ${entry.projectNo}\n${entry.openedAt.toLocal()}';
+        return ListTile(
+          enabled: !missing,
+          title: Text(
+            entry.projectName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            missing ? l10n.startRecentMissing : subtitle,
+            style: TextStyle(
+              fontSize: AppTheme.badgeSize,
+              color: missing
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+            ),
+          ),
+          onTap: missing ? null : () => onOpen(entry),
+          trailing: IconButton(
+            tooltip: l10n.startRecentRemove,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => onRemove(entry),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _ChoiceChip extends StatelessWidget {
   const _ChoiceChip({
     required this.label,
@@ -685,48 +1029,6 @@ class _ChoiceChip extends StatelessWidget {
       label: Text(label),
       selected: selected,
       onSelected: (_) => onSelected(),
-    );
-  }
-}
-
-class _NoticeBanner extends StatelessWidget {
-  const _NoticeBanner({required this.message, required this.isError});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = isError ? scheme.error : scheme.primary;
-    final background = isError
-        ? scheme.errorContainer.withValues(alpha: 0.4)
-        : scheme.primaryContainer.withValues(alpha: 0.5);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isError ? Icons.error_outline : Icons.check_circle_outline,
-            color: color,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              key: const Key('start-error'),
-              style: TextStyle(
-                color: isError ? scheme.onErrorContainer : scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

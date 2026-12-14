@@ -159,4 +159,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.edits.single[#allSlides], isTrue);
   });
+
+  testWidgets('showZoomGallery keeps AppScope when opened via dialog route', (tester) async {
+    final state = AppState();
+    _open(state);
+    final service = RecordingService();
+    // 本番と同じく AppScope を MaterialApp.home 配下に置く。
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AppScope(
+          state: state,
+          service: service,
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                key: const Key('open-zoom-gallery'),
+                onPressed: () => showZoomGallery(context),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-zoom-gallery')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('拡大範囲の一覧'), findsOneWidget);
+    expect(find.byKey(const Key('zoom-apply-all:slide-1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('zoom-apply-all:slide-1')));
+    await tester.pumpAndSettle();
+    expect(service.edits, hasLength(1));
+  });
 }
