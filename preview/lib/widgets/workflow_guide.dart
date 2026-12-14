@@ -179,7 +179,7 @@ class _TipRow extends StatelessWidget {
           child: Text(
             '$index',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: AppTheme.badgeSize,
               fontWeight: FontWeight.w700,
               color: scheme.onPrimaryContainer,
             ),
@@ -328,7 +328,9 @@ class WorkflowPage extends StatelessWidget {
         builder: (context, expanded, _) {
           final compact =
               MediaQuery.sizeOf(context).width < 1500 &&
-              (step == WorkflowStep.master || step == WorkflowStep.expand);
+              (step == WorkflowStep.master ||
+                  step == WorkflowStep.expand ||
+                  step == WorkflowStep.camera);
           final showGuide = expanded && !compact && !hideGuide;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,

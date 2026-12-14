@@ -13,6 +13,55 @@ class AppRedoIntent extends Intent {
   const AppRedoIntent();
 }
 
+class CanvasDeselectIntent extends Intent {
+  const CanvasDeselectIntent();
+}
+
+class CanvasDeleteIntent extends Intent {
+  const CanvasDeleteIntent();
+}
+
+class CanvasZoomInIntent extends Intent {
+  const CanvasZoomInIntent();
+}
+
+class CanvasZoomOutIntent extends Intent {
+  const CanvasZoomOutIntent();
+}
+
+class CanvasZoomFitIntent extends Intent {
+  const CanvasZoomFitIntent();
+}
+
+class ExpandPrevSlideIntent extends Intent {
+  const ExpandPrevSlideIntent();
+}
+
+class ExpandNextSlideIntent extends Intent {
+  const ExpandNextSlideIntent();
+}
+
+/// キャンバス／展開画面用のショートカット（フォーカスは各 Widget 側で判定）。
+Map<ShortcutActivator, Intent> canvasShortcutMap() {
+  return const {
+    SingleActivator(LogicalKeyboardKey.escape): CanvasDeselectIntent(),
+    SingleActivator(LogicalKeyboardKey.delete): CanvasDeleteIntent(),
+    SingleActivator(LogicalKeyboardKey.backspace): CanvasDeleteIntent(),
+    SingleActivator(LogicalKeyboardKey.equal, control: true):
+        CanvasZoomInIntent(),
+    SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
+        CanvasZoomInIntent(),
+    SingleActivator(LogicalKeyboardKey.minus, control: true):
+        CanvasZoomOutIntent(),
+    SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true):
+        CanvasZoomOutIntent(),
+    SingleActivator(LogicalKeyboardKey.digit0, control: true):
+        CanvasZoomFitIntent(),
+    SingleActivator(LogicalKeyboardKey.numpad0, control: true):
+        CanvasZoomFitIntent(),
+  };
+}
+
 /// テキスト入力欄にフォーカスがあるときは、アプリ全体の Undo/Redo を奪わない。
 bool isTextEditingFocused() {
   final focus = FocusManager.instance.primaryFocus;

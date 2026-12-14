@@ -201,6 +201,24 @@
   "deleteGroupMove": "Delete this group and move its images to Other",
   "unusedImage": "{name} (unused)",
   "removeFromList": "Remove from list",
+  "trayAddVtvTip": "Import images from a VTV task (specify group and task number)",
+  "trayAddFolderTip": "Import all images from a folder",
+  "trayAddFilesTip": "Pick image files to import",
+  "trayAddTaskTip": "Import images from a task file (.ziq, etc.)",
+  "trayAddTaskFile": "Task file",
+  "trayRemovedNotice": "Removed {name} from the list",
+  "@trayRemovedNotice": {"placeholders": {"name": {"type": "String"}}},
+  "stepLockedDocuments": "Create the case folder first",
+  "stepLockedCamera": "Write the cover and equipment slides first",
+  "stepLockedMaster": "Write the camera layout first",
+  "stepLockedExpand": "Run \"Expand slides with this template\" first",
+  "timelineSlideA11y": "Page {page}: {title}",
+  "@timelineSlideA11y": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "title": {"type": "String"}
+    }
+  },
   "emptyTrayHint": "Use the icons above\nto import images",
   "slides": "Slides",
   "notExpanded": "Not expanded yet",
@@ -425,7 +443,7 @@
   "documentsEditEquipment": "Edit equipment list",
   "documentsOpenFolder": "Open folder",
   "documentsOpenFailed": "Could not open the file or folder",
-  "coverPreviewTitle": "Cover preview",
+  "coverPreviewTitle": "Cover image (differs from the actual slide)",
   "evalDestination": "Destination",
   "settingsTooltip": "Default folders and templates",
   "settingsTitle": "Defaults",
@@ -655,5 +673,39 @@
   "layoutNextNeedsWrite": "Write to the slide first",
   "assignNeedsSelection": "Select an image on the left and a frame on the right first",
   "unsavedChanges": "Unsaved changes",
-  "saveTooltip": "Save (Ctrl+S)"
+  "saveTooltip": "Save (Ctrl+S)",
+  "currentDisplayPrefix": "Current slide display: ",
+  "startOpenExisting": "Open an existing case folder…",
+  "startCreateElsewhere": "Create in another folder…",
+  "startNotACaseFolder": "No evaluation report was found in the folder you chose",
+  "startRecentTitle": "Recent cases",
+  "startRecentMissing": "Not found",
+  "startRecentRemove": "Remove from list",
+  "startRecentOpen": "Recent cases…",
+  "documentsWriteTarget": "Write target: {file}",
+  "@documentsWriteTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "documentsEquipmentTarget": "Equipment list: {file}",
+  "@documentsEquipmentTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "coverDateHint": "Example: 2026/12/14",
+  "layoutWriteAndNext": "Write and continue",
+  "busyElapsed": "Elapsed {seconds}s",
+  "@busyElapsed": {
+    "placeholders": {
+      "seconds": {"type": "int"}
+    }
+  },
+  "busySlowHint": "Large or many images can take several minutes. Please wait.",
+  "busyNearTimeout": "The wait limit (3 minutes) is almost reached",
+  "textDeletedUndoHint": "Text deleted. Use Undo to restore it",
+  "canvasZoomOut": "Zoom out (Ctrl+-)",
+  "canvasZoomIn": "Zoom in (Ctrl++)",
+  "canvasZoomFit": "Fit to view (Ctrl+0)"
 }

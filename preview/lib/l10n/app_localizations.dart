@@ -1310,6 +1310,72 @@ abstract class AppLocalizations {
   /// **'一覧から削除'**
   String get removeFromList;
 
+  /// No description provided for @trayAddVtvTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'VTV のタスクから画像を取り込む（グループ・タスク番号を指定）'**
+  String get trayAddVtvTip;
+
+  /// No description provided for @trayAddFolderTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ内の画像をまとめて取り込む'**
+  String get trayAddFolderTip;
+
+  /// No description provided for @trayAddFilesTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像ファイルを選んで取り込む'**
+  String get trayAddFilesTip;
+
+  /// No description provided for @trayAddTaskTip.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル（.ziq など）から画像を取り込む'**
+  String get trayAddTaskTip;
+
+  /// No description provided for @trayAddTaskFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'タスクファイル'**
+  String get trayAddTaskFile;
+
+  /// No description provided for @trayRemovedNotice.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} を一覧から外しました'**
+  String trayRemovedNotice(String name);
+
+  /// No description provided for @stepLockedDocuments.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に案件フォルダを作成してください'**
+  String get stepLockedDocuments;
+
+  /// No description provided for @stepLockedCamera.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に表紙・機器を書き込んでください'**
+  String get stepLockedCamera;
+
+  /// No description provided for @stepLockedMaster.
+  ///
+  /// In ja, this message translates to:
+  /// **'先にカメラ配置を書き込んでください'**
+  String get stepLockedMaster;
+
+  /// No description provided for @stepLockedExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'先に「この型でスライドを展開」を実行してください'**
+  String get stepLockedExpand;
+
+  /// No description provided for @timelineSlideA11y.
+  ///
+  /// In ja, this message translates to:
+  /// **'ページ {page}: {title}'**
+  String timelineSlideA11y(int page, String title);
+
   /// No description provided for @emptyTrayHint.
   ///
   /// In ja, this message translates to:
@@ -2657,7 +2723,7 @@ abstract class AppLocalizations {
   /// No description provided for @coverPreviewTitle.
   ///
   /// In ja, this message translates to:
-  /// **'表紙プレビュー'**
+  /// **'表紙のイメージ（実際のスライドとは異なります）'**
   String get coverPreviewTitle;
 
   /// No description provided for @evalDestination.
@@ -3679,6 +3745,120 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'保存 (Ctrl+S)'**
   String get saveTooltip;
+
+  /// No description provided for @currentDisplayPrefix.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在のスライドの表示: '**
+  String get currentDisplayPrefix;
+
+  /// No description provided for @startOpenExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存の案件フォルダを開く…'**
+  String get startOpenExisting;
+
+  /// No description provided for @startCreateElsewhere.
+  ///
+  /// In ja, this message translates to:
+  /// **'作成先を変えて作成…'**
+  String get startCreateElsewhere;
+
+  /// No description provided for @startNotACaseFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'選んだフォルダに評価レポートが見つかりません'**
+  String get startNotACaseFolder;
+
+  /// No description provided for @startRecentTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'最近の案件'**
+  String get startRecentTitle;
+
+  /// No description provided for @startRecentMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'見つかりません'**
+  String get startRecentMissing;
+
+  /// No description provided for @startRecentRemove.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧から外す'**
+  String get startRecentRemove;
+
+  /// No description provided for @startRecentOpen.
+  ///
+  /// In ja, this message translates to:
+  /// **'最近の案件…'**
+  String get startRecentOpen;
+
+  /// No description provided for @documentsWriteTarget.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き込み先: {file}'**
+  String documentsWriteTarget(String file);
+
+  /// No description provided for @documentsEquipmentTarget.
+  ///
+  /// In ja, this message translates to:
+  /// **'機器リスト: {file}'**
+  String documentsEquipmentTarget(String file);
+
+  /// No description provided for @coverDateHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: 2026/12/14'**
+  String get coverDateHint;
+
+  /// No description provided for @layoutWriteAndNext.
+  ///
+  /// In ja, this message translates to:
+  /// **'書き込んで次へ'**
+  String get layoutWriteAndNext;
+
+  /// No description provided for @busyElapsed.
+  ///
+  /// In ja, this message translates to:
+  /// **'経過 {seconds} 秒'**
+  String busyElapsed(int seconds);
+
+  /// No description provided for @busySlowHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像が多い・大きいと数分かかることがあります。そのままお待ちください'**
+  String get busySlowHint;
+
+  /// No description provided for @busyNearTimeout.
+  ///
+  /// In ja, this message translates to:
+  /// **'応答待ちの上限（3 分）が近づいています'**
+  String get busyNearTimeout;
+
+  /// No description provided for @textDeletedUndoHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'テキストを削除しました。元に戻すで戻せます'**
+  String get textDeletedUndoHint;
+
+  /// No description provided for @canvasZoomOut.
+  ///
+  /// In ja, this message translates to:
+  /// **'縮小 (Ctrl+-)'**
+  String get canvasZoomOut;
+
+  /// No description provided for @canvasZoomIn.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大 (Ctrl++)'**
+  String get canvasZoomIn;
+
+  /// No description provided for @canvasZoomFit.
+  ///
+  /// In ja, this message translates to:
+  /// **'全体表示 (Ctrl+0)'**
+  String get canvasZoomFit;
 }
 
 class _AppLocalizationsDelegate

@@ -161,8 +161,20 @@ class CoverFormPanelState extends State<CoverFormPanel> {
                 _field(_contact, l10n.coverContact, const Key('cover-contact')),
                 _field(_project, l10n.coverProject, const Key('cover-project')),
                 _field(_edition, l10n.coverEdition, const Key('cover-edition')),
-                _field(_created, l10n.coverCreated, const Key('cover-created')),
-                _field(_updated, l10n.coverUpdated, const Key('cover-updated')),
+                _field(
+                  _created,
+                  l10n.coverCreated,
+                  const Key('cover-created'),
+                  datePickKey: const Key('cover-created-pick'),
+                  dateHint: l10n.coverDateHint,
+                ),
+                _field(
+                  _updated,
+                  l10n.coverUpdated,
+                  const Key('cover-updated'),
+                  datePickKey: const Key('cover-updated-pick'),
+                  dateHint: l10n.coverDateHint,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   l10n.coverSectionWork,
@@ -228,6 +240,8 @@ class CoverFormPanelState extends State<CoverFormPanel> {
     String label,
     Key key, {
     int lines = 1,
+    Key? datePickKey,
+    String? dateHint,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -243,13 +257,42 @@ class CoverFormPanelState extends State<CoverFormPanel> {
             : TextInputType.multiline,
         decoration: InputDecoration(
           labelText: label,
+          hintText: datePickKey != null ? dateHint : null,
           errorText: _requiredFields.containsKey(controller) && controller.text.trim().isEmpty ? _error : null,
           alignLabelWithHint: lines > 1,
           isDense: true,
           border: const OutlineInputBorder(),
+          suffixIcon: datePickKey == null
+              ? null
+              : IconButton(
+                  key: datePickKey,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  onPressed: () => _pickDate(controller),
+                ),
         ),
       ),
     );
+  }
+
+  Future<void> _pickDate(TextEditingController controller) async {
+    final match = RegExp(r'^(\d{4})/(\d{1,2})/(\d{1,2})$').firstMatch(
+      controller.text.trim(),
+    );
+    final initial = match == null
+        ? DateTime.now()
+        : DateTime(
+            int.parse(match.group(1)!),
+            int.parse(match.group(2)!),
+            int.parse(match.group(3)!),
+          );
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+    controller.text = formatCoverDate(picked);
   }
 }
 

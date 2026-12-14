@@ -1,6 +1,10 @@
 import 'dart:io';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:smart_report_preview/app_shortcuts.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/roi_persist.dart'
@@ -55,7 +59,50 @@ class ExpandScreen extends StatelessWidget {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
     final compact = MediaQuery.sizeOf(context).width < 1500;
-    return Column(
+    final l10n = AppLocalizations.of(context);
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.pageUp): ExpandPrevSlideIntent(),
+        SingleActivator(LogicalKeyboardKey.pageDown): ExpandNextSlideIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ExpandPrevSlideIntent: CallbackAction<ExpandPrevSlideIntent>(
+            onInvoke: (_) {
+              if (state.slideCount <= 1 ||
+                  state.busy ||
+                  isTextEditingFocused()) {
+                return null;
+              }
+              final json = state.projectJson;
+              if (json == null) return null;
+              final pages = parseReportPages(json).pages;
+              final current = state.selectedSlideId ?? pages.first.id;
+              final index = pages.indexWhere((p) => p.id == current);
+              if (index <= 0) return null;
+              unawaited(service.activateSlide(pages[index - 1].id));
+              return null;
+            },
+          ),
+          ExpandNextSlideIntent: CallbackAction<ExpandNextSlideIntent>(
+            onInvoke: (_) {
+              if (state.slideCount <= 1 ||
+                  state.busy ||
+                  isTextEditingFocused()) {
+                return null;
+              }
+              final json = state.projectJson;
+              if (json == null) return null;
+              final pages = parseReportPages(json).pages;
+              final current = state.selectedSlideId ?? pages.first.id;
+              final index = pages.indexWhere((p) => p.id == current);
+              if (index < 0 || index >= pages.length - 1) return null;
+              unawaited(service.activateSlide(pages[index + 1].id));
+              return null;
+            },
+          ),
+        },
+        child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _TopBar(
@@ -173,8 +220,19 @@ class ExpandScreen extends StatelessWidget {
                               child: SlideCanvas(
                                 key: const Key('expand-canvas'),
                                 result: state.result,
+                                zoomResetId: state.selectedSlideId,
                                 selectedFrameId: state.selectedFrameId,
                                 selectedPart: state.selectedPart,
+                                textDeleteEnabled:
+                                    inspectorFocus(state) ==
+                                    InspectorFocus.text,
+                                onDeleteText: (id) async {
+                                  await service.deleteFreeText(
+                                    textId: id,
+                                    slideId: state.selectedSlideId,
+                                  );
+                                  state.setStatus(l10n.textDeletedUndoHint);
+                                },
                                 onSelectFrame: state.selectFrame,
                                 onDropLibraryImage: (frameId, image) async {
                                   await service.assignLibraryImage(
@@ -239,6 +297,8 @@ class ExpandScreen extends StatelessWidget {
           ),
         ),
       ],
+        ),
+      ),
     );
   }
 

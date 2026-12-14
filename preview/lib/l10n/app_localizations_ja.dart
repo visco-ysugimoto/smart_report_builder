@@ -672,6 +672,43 @@ class AppLocalizationsJa extends AppLocalizations {
   String get removeFromList => '一覧から削除';
 
   @override
+  String get trayAddVtvTip => 'VTV のタスクから画像を取り込む（グループ・タスク番号を指定）';
+
+  @override
+  String get trayAddFolderTip => 'フォルダ内の画像をまとめて取り込む';
+
+  @override
+  String get trayAddFilesTip => '画像ファイルを選んで取り込む';
+
+  @override
+  String get trayAddTaskTip => 'タスクファイル（.ziq など）から画像を取り込む';
+
+  @override
+  String get trayAddTaskFile => 'タスクファイル';
+
+  @override
+  String trayRemovedNotice(String name) {
+    return '$name を一覧から外しました';
+  }
+
+  @override
+  String get stepLockedDocuments => '先に案件フォルダを作成してください';
+
+  @override
+  String get stepLockedCamera => '先に表紙・機器を書き込んでください';
+
+  @override
+  String get stepLockedMaster => '先にカメラ配置を書き込んでください';
+
+  @override
+  String get stepLockedExpand => '先に「この型でスライドを展開」を実行してください';
+
+  @override
+  String timelineSlideA11y(int page, String title) {
+    return 'ページ $page: $title';
+  }
+
+  @override
   String get emptyTrayHint => '上のアイコンから\n画像を取り込みます';
 
   @override
@@ -1387,7 +1424,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get documentsOpenFailed => 'ファイルまたはフォルダを開けませんでした';
 
   @override
-  String get coverPreviewTitle => '表紙プレビュー';
+  String get coverPreviewTitle => '表紙のイメージ（実際のスライドとは異なります）';
 
   @override
   String get evalDestination => '保存先';
@@ -1933,4 +1970,67 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get saveTooltip => '保存 (Ctrl+S)';
+
+  @override
+  String get currentDisplayPrefix => '現在のスライドの表示: ';
+
+  @override
+  String get startOpenExisting => '既存の案件フォルダを開く…';
+
+  @override
+  String get startCreateElsewhere => '作成先を変えて作成…';
+
+  @override
+  String get startNotACaseFolder => '選んだフォルダに評価レポートが見つかりません';
+
+  @override
+  String get startRecentTitle => '最近の案件';
+
+  @override
+  String get startRecentMissing => '見つかりません';
+
+  @override
+  String get startRecentRemove => '一覧から外す';
+
+  @override
+  String get startRecentOpen => '最近の案件…';
+
+  @override
+  String documentsWriteTarget(String file) {
+    return '書き込み先: $file';
+  }
+
+  @override
+  String documentsEquipmentTarget(String file) {
+    return '機器リスト: $file';
+  }
+
+  @override
+  String get coverDateHint => '例: 2026/12/14';
+
+  @override
+  String get layoutWriteAndNext => '書き込んで次へ';
+
+  @override
+  String busyElapsed(int seconds) {
+    return '経過 $seconds 秒';
+  }
+
+  @override
+  String get busySlowHint => '画像が多い・大きいと数分かかることがあります。そのままお待ちください';
+
+  @override
+  String get busyNearTimeout => '応答待ちの上限（3 分）が近づいています';
+
+  @override
+  String get textDeletedUndoHint => 'テキストを削除しました。元に戻すで戻せます';
+
+  @override
+  String get canvasZoomOut => '縮小 (Ctrl+-)';
+
+  @override
+  String get canvasZoomIn => '拡大 (Ctrl++)';
+
+  @override
+  String get canvasZoomFit => '全体表示 (Ctrl+0)';
 }

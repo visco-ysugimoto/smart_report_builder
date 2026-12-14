@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
@@ -116,7 +117,7 @@ class ImageMarkOverlay extends StatelessWidget {
               verdict.$1,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 10,
+                fontSize: AppTheme.badgeSize,
                 fontWeight: FontWeight.w700,
               ),
             ),

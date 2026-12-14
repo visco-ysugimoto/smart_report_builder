@@ -64,8 +64,21 @@ class MasterSlideScreen extends StatelessWidget {
                               child: SlideCanvas(
                                 key: const Key('master-canvas'),
                                 result: state.result,
+                                zoomResetId: state.selectedSlideId ?? 'master',
                                 selectedFrameId: state.selectedFrameId,
                                 selectedPart: state.selectedPart,
+                                textDeleteEnabled:
+                                    inspectorFocus(state) ==
+                                    InspectorFocus.text,
+                                onDeleteText: (id) async {
+                                  await service.deleteFreeText(textId: id);
+                                  if (context.mounted) {
+                                    state.setStatus(
+                                      AppLocalizations.of(context)
+                                          .textDeletedUndoHint,
+                                    );
+                                  }
+                                },
                                 onSelectFrame: state.selectFrame,
                                 onDropLibraryImage: (frameId, image) async {
                                   await service.assignLibraryImage(

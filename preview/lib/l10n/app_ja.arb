@@ -214,6 +214,24 @@
   "unusedImage": "{name}（使わない）",
   "@unusedImage": {"placeholders": {"name": {"type": "String"}}},
   "removeFromList": "一覧から削除",
+  "trayAddVtvTip": "VTV のタスクから画像を取り込む（グループ・タスク番号を指定）",
+  "trayAddFolderTip": "フォルダ内の画像をまとめて取り込む",
+  "trayAddFilesTip": "画像ファイルを選んで取り込む",
+  "trayAddTaskTip": "タスクファイル（.ziq など）から画像を取り込む",
+  "trayAddTaskFile": "タスクファイル",
+  "trayRemovedNotice": "{name} を一覧から外しました",
+  "@trayRemovedNotice": {"placeholders": {"name": {"type": "String"}}},
+  "stepLockedDocuments": "先に案件フォルダを作成してください",
+  "stepLockedCamera": "先に表紙・機器を書き込んでください",
+  "stepLockedMaster": "先にカメラ配置を書き込んでください",
+  "stepLockedExpand": "先に「この型でスライドを展開」を実行してください",
+  "timelineSlideA11y": "ページ {page}: {title}",
+  "@timelineSlideA11y": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "title": {"type": "String"}
+    }
+  },
   "emptyTrayHint": "上のアイコンから\n画像を取り込みます",
   "slides": "スライド",
   "notExpanded": "まだ展開していません",
@@ -454,7 +472,7 @@
   "documentsEditEquipment": "機器リストを編集",
   "documentsOpenFolder": "フォルダを開く",
   "documentsOpenFailed": "ファイルまたはフォルダを開けませんでした",
-  "coverPreviewTitle": "表紙プレビュー",
+  "coverPreviewTitle": "表紙のイメージ（実際のスライドとは異なります）",
   "evalDestination": "保存先",
   "settingsTooltip": "既定のフォルダとテンプレート",
   "settingsTitle": "既定の場所",
@@ -684,5 +702,39 @@
   "layoutNextNeedsWrite": "先に「スライドに書き込む」を実行してください",
   "assignNeedsSelection": "先に左の画像を選び、右の枠をクリックしてください",
   "unsavedChanges": "未保存の変更あり",
-  "saveTooltip": "保存 (Ctrl+S)"
+  "saveTooltip": "保存 (Ctrl+S)",
+  "currentDisplayPrefix": "現在のスライドの表示: ",
+  "startOpenExisting": "既存の案件フォルダを開く…",
+  "startCreateElsewhere": "作成先を変えて作成…",
+  "startNotACaseFolder": "選んだフォルダに評価レポートが見つかりません",
+  "startRecentTitle": "最近の案件",
+  "startRecentMissing": "見つかりません",
+  "startRecentRemove": "一覧から外す",
+  "startRecentOpen": "最近の案件…",
+  "documentsWriteTarget": "書き込み先: {file}",
+  "@documentsWriteTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "documentsEquipmentTarget": "機器リスト: {file}",
+  "@documentsEquipmentTarget": {
+    "placeholders": {
+      "file": {"type": "String"}
+    }
+  },
+  "coverDateHint": "例: 2026/12/14",
+  "layoutWriteAndNext": "書き込んで次へ",
+  "busyElapsed": "経過 {seconds} 秒",
+  "@busyElapsed": {
+    "placeholders": {
+      "seconds": {"type": "int"}
+    }
+  },
+  "busySlowHint": "画像が多い・大きいと数分かかることがあります。そのままお待ちください",
+  "busyNearTimeout": "応答待ちの上限（3 分）が近づいています",
+  "textDeletedUndoHint": "テキストを削除しました。元に戻すで戻せます",
+  "canvasZoomOut": "縮小 (Ctrl+-)",
+  "canvasZoomIn": "拡大 (Ctrl++)",
+  "canvasZoomFit": "全体表示 (Ctrl+0)"
 }

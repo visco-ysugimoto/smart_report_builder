@@ -30,9 +30,20 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   bool _noticeIsError = false;
   CoverFormValues? _coverValues;
   Future<Map<String, String>>? _initialCover;
+  Future<String?>? _equipmentXlsmFuture;
   String? _originalCover;
   String? _formCase;
   var _formKey = GlobalKey<CoverFormPanelState>();
+
+  Future<String?> _lookupEquipmentXlsm(
+    EvaluationCase evaluation,
+    String reportName,
+  ) {
+    return findEquipmentXlsm(
+      reportDirectory: evaluation.reportDirectory,
+      reportName: reportName,
+    );
+  }
 
   Future<void> _writeAndContinue() async {
     final state = AppScope.stateOf(context);
@@ -300,8 +311,14 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       _formKey = GlobalKey<CoverFormPanelState>();
       _coverValues = null;
       _originalCover = null;
-      _initialCover = evaluation == null || reportName == null ? null : _readCover(evaluation, reportName, l10n);
+      _initialCover = evaluation == null || reportName == null
+          ? null
+          : _readCover(evaluation, reportName, l10n);
+      _equipmentXlsmFuture = evaluation == null || reportName == null
+          ? null
+          : _lookupEquipmentXlsm(evaluation, reportName);
     }
+    final xlsmFuture = _equipmentXlsmFuture;
     return WorkflowPage(
       step: WorkflowStep.documents,
       child: Column(
@@ -383,34 +400,70 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               ),
             ],
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('documents-edit-equipment'),
-                  onPressed: busy
-                      ? null
-                      : () => unawaited(_openEquipmentList(evaluation)),
-                  icon: const Icon(Icons.table_chart_outlined, size: 18),
-                  label: Text(l10n.documentsEditEquipment),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('documents-open-folder'),
-                  onPressed: busy
-                      ? null
-                      : () => unawaited(_openCaseFolder(evaluation)),
-                  icon: const Icon(Icons.folder_open, size: 18),
-                  label: Text(l10n.documentsOpenFolder),
-                ),
-                FilledButton.icon(
-                  key: const Key('documents-next'),
-                  onPressed: busy ? null : () => unawaited(_writeAndContinue()),
-                  icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: Text(_writing ? l10n.coverWriting : l10n.stepNext),
-                ),
-              ],
+            FutureBuilder<String?>(
+              future: xlsmFuture,
+              builder: (context, xlsmSnapshot) {
+                final scheme = Theme.of(context).colorScheme;
+                final xlsmPath = xlsmSnapshot.data;
+                final xlsmMissing =
+                    xlsmSnapshot.connectionState == ConnectionState.done &&
+                        xlsmPath == null;
+                final xlsmName = xlsmPath == null
+                    ? l10n.equipmentXlsmMissing
+                    : xlsmPath.split(Platform.pathSeparator).last;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.documentsWriteTarget('$reportName.pptx'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                      ),
+                    ),
+                    Text(
+                      l10n.documentsEquipmentTarget(xlsmName),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: xlsmMissing ? scheme.error : null,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const Key('documents-edit-equipment'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_openEquipmentList(evaluation)),
+                          icon: const Icon(Icons.table_chart_outlined, size: 18),
+                          label: Text(l10n.documentsEditEquipment),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('documents-open-folder'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_openCaseFolder(evaluation)),
+                          icon: const Icon(Icons.folder_open, size: 18),
+                          label: Text(l10n.documentsOpenFolder),
+                        ),
+                        FilledButton.icon(
+                          key: const Key('documents-next'),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_writeAndContinue()),
+                          icon: const Icon(Icons.arrow_forward, size: 18),
+                          label: Text(
+                            _writing ? l10n.coverWriting : l10n.coverWrite,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ],

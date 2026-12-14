@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
+import 'package:smart_report_preview/widgets/slide_project.dart';
+import 'package:smart_report_preview/widgets/token_chips.dart';
 
 /// 右ペイン: 展開時の差し込みテンプレ（タイトル / 見解）。
 ///
@@ -38,6 +41,8 @@ class FindingEditor extends StatefulWidget {
 class _FindingEditorState extends State<FindingEditor> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _caption = TextEditingController();
+  final FocusNode _titleFocus = FocusNode();
+  final FocusNode _captionFocus = FocusNode();
   Timer? _debounce;
   AppState? _state;
   String _seenTitle = '';
@@ -64,6 +69,8 @@ class _FindingEditorState extends State<FindingEditor> {
     _debounce?.cancel();
     _title.dispose();
     _caption.dispose();
+    _titleFocus.dispose();
+    _captionFocus.dispose();
     super.dispose();
   }
 
@@ -74,6 +81,9 @@ class _FindingEditorState extends State<FindingEditor> {
     final service = AppScope.serviceOf(context);
     final l10n = AppLocalizations.of(context);
     final caption = _captionStyle(state.projectJson);
+    final slideId =
+        state.selectedSlideId ?? firstSlideIdInProject(state.projectJson);
+    final display = slideProjectValues(state.projectJson, slideId);
     final focus = inspectorFocus(state);
     final showTemplate = focus == InspectorFocus.template;
     final showCaption =
@@ -121,7 +131,7 @@ class _FindingEditorState extends State<FindingEditor> {
                       child: Text(
                         findingTokenHelpText(l10n),
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: AppTheme.badgeSize,
                           height: 1.35,
                           color: scheme.onSurfaceVariant,
                         ),
@@ -138,6 +148,7 @@ class _FindingEditorState extends State<FindingEditor> {
               TextField(
                 key: const Key('finding-title'),
                 controller: _title,
+                focusNode: _titleFocus,
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: slideTitleHintText(l10n),
@@ -148,6 +159,24 @@ class _FindingEditorState extends State<FindingEditor> {
                 ),
                 onChanged: (_) => _schedule(),
               ),
+              TokenChips(
+                controller: _title,
+                focusNode: _titleFocus,
+                tokens: titleTemplateTokens,
+                onInserted: _schedule,
+                l10n: l10n,
+              ),
+              if (display != null && display.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${display.title}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
@@ -197,6 +226,7 @@ class _FindingEditorState extends State<FindingEditor> {
                 child: TextField(
                   key: const Key('finding-caption'),
                   controller: _caption,
+                  focusNode: _captionFocus,
                   maxLines: null,
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
@@ -204,6 +234,24 @@ class _FindingEditorState extends State<FindingEditor> {
                   onChanged: (_) => _schedule(),
                 ),
               ),
+              TokenChips(
+                controller: _caption,
+                focusNode: _captionFocus,
+                tokens: captionTemplateTokens,
+                onInserted: _schedule,
+                l10n: l10n,
+              ),
+              if (display != null && display.caption.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${display.caption}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 6),
               Text(
                 l10n.captionPlace,
@@ -316,7 +364,7 @@ class _FindingEditorState extends State<FindingEditor> {
               const SizedBox(height: 4),
               Text(
                 l10n.autosaveHint,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
               ),
             ],
           ],

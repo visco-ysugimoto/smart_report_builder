@@ -541,10 +541,15 @@ class _SourceTrayState extends State<SourceTray> {
                             onTap: () => state.selectLibraryImage(image.id),
                             onIncluded: (included) => state
                                 .setLibraryImageIncluded(image.id, included),
-                            onDelete: () {
-                              AppScope.serviceOf(
+                            onDelete: () async {
+                              final name = image.name;
+                              await AppScope.serviceOf(
                                 context,
                               ).removeLibraryImage(image.id);
+                              if (!context.mounted) return;
+                              AppScope.stateOf(context).setStatus(
+                                _l.trayRemovedNotice(name),
+                              );
                             },
                             source: source,
                             highlighted: candidate.isNotEmpty,
@@ -1139,31 +1144,43 @@ class _ActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _IconAction(
-          key: const Key('tray-add-vtv'),
-          icon: Icons.memory,
-          label: 'VTV',
-          onPressed: loading ? null : onVtv,
+        Expanded(
+          child: _IconAction(
+            key: const Key('tray-add-vtv'),
+            icon: Icons.memory,
+            label: 'VTV',
+            tooltip: _l.trayAddVtvTip,
+            onPressed: loading ? null : onVtv,
+          ),
         ),
-        _IconAction(
-          key: const Key('tray-add-folder'),
-          icon: Icons.folder_outlined,
-          label: _l.folder,
-          onPressed: loading ? null : onFolder,
+        Expanded(
+          child: _IconAction(
+            key: const Key('tray-add-folder'),
+            icon: Icons.folder_outlined,
+            label: _l.folder,
+            tooltip: _l.trayAddFolderTip,
+            onPressed: loading ? null : onFolder,
+          ),
         ),
-        _IconAction(
-          key: const Key('tray-add-files'),
-          icon: Icons.image_outlined,
-          label: _l.file,
-          onPressed: loading ? null : onFiles,
+        Expanded(
+          child: _IconAction(
+            key: const Key('tray-add-files'),
+            icon: Icons.image_outlined,
+            label: _l.file,
+            tooltip: _l.trayAddFilesTip,
+            onPressed: loading ? null : onFiles,
+          ),
         ),
-        _IconAction(
-          key: const Key('tray-add-task'),
-          icon: Icons.archive_outlined,
-          label: _l.taskLabel,
-          onPressed: loading ? null : onTaskFile,
+        Expanded(
+          child: _IconAction(
+            key: const Key('tray-add-task'),
+            icon: Icons.archive_outlined,
+            label: _l.trayAddTaskFile,
+            tooltip: _l.trayAddTaskTip,
+            minWidth: 72,
+            onPressed: loading ? null : onTaskFile,
+          ),
         ),
       ],
     );
@@ -1175,38 +1192,53 @@ class _IconAction extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
+    required this.tooltip,
     required this.onPressed,
+    this.minWidth = 60,
   });
 
   final IconData icon;
   final String label;
+  final String tooltip;
   final VoidCallback? onPressed;
+  final double minWidth;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 60,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              size: 22,
-              color: enabled ? scheme.primary : scheme.outline,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            constraints: BoxConstraints(minWidth: minWidth),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              children: [
+                Icon(
+                  icon,
+                  size: 22,
+                  color: enabled ? scheme.primary : scheme.outline,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: enabled ? scheme.onSurface : scheme.outline,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: enabled ? scheme.onSurface : scheme.outline,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1819,8 +1851,15 @@ class _Thumbnail extends StatelessWidget {
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.4, child: thumb),
-      child: GestureDetector(
-        onTap: onTap,
+      child: FocusableActionDetector(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap();
+              return null;
+            },
+          ),
+        },
         child: Tooltip(
           message: image.included ? image.name : _l.unusedImage(image.name),
           child: Stack(
@@ -1855,7 +1894,7 @@ class _Thumbnail extends StatelessWidget {
                       customBorder: const CircleBorder(),
                       onTap: onDelete,
                       child: const Padding(
-                        padding: EdgeInsets.all(2),
+                        padding: EdgeInsets.all(5),
                         child: Icon(Icons.close, size: 14),
                       ),
                     ),

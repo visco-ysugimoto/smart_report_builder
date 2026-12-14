@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
+import 'package:smart_report_preview/widgets/token_chips.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
 /// Step 3 の右ペイン: 選択スライドのタイトルと見解を編集する。
@@ -19,6 +21,8 @@ class SlideInspector extends StatefulWidget {
 class _SlideInspectorState extends State<SlideInspector> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _finding = TextEditingController();
+  final FocusNode _titleFocus = FocusNode();
+  final FocusNode _findingFocus = FocusNode();
   Timer? _debounce;
   String? _appliedSlideId;
   String? _appliedProject;
@@ -39,6 +43,8 @@ class _SlideInspectorState extends State<SlideInspector> {
     _debounce?.cancel();
     _title.dispose();
     _finding.dispose();
+    _titleFocus.dispose();
+    _findingFocus.dispose();
     super.dispose();
   }
 
@@ -199,9 +205,28 @@ class _SlideInspectorState extends State<SlideInspector> {
               TextField(
                 key: const Key('inspector-title'),
                 controller: _title,
+                focusNode: _titleFocus,
                 onChanged: (_) => _schedule(slideId),
                 decoration: fieldDecoration,
               ),
+              TokenChips(
+                controller: _title,
+                focusNode: _titleFocus,
+                tokens: titleTemplateTokens,
+                onInserted: () => _schedule(slideId),
+                l10n: l10n,
+              ),
+              if (info != null && info.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${info.title}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
             if (showFinding) ...[
               const SizedBox(height: 14),
@@ -221,6 +246,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                 child: TextField(
                   key: const Key('inspector-finding'),
                   controller: _finding,
+                  focusNode: _findingFocus,
                   onChanged: (_) => _schedule(slideId),
                   maxLines: null,
                   expands: true,
@@ -228,6 +254,24 @@ class _SlideInspectorState extends State<SlideInspector> {
                   decoration: fieldDecoration,
                 ),
               ),
+              TokenChips(
+                controller: _finding,
+                focusNode: _findingFocus,
+                tokens: captionTemplateTokens,
+                onInserted: () => _schedule(slideId),
+                l10n: l10n,
+              ),
+              if (info != null && info.caption.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${l10n.currentDisplayPrefix}${info.caption}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
@@ -572,7 +616,7 @@ class _LabelRow extends StatelessWidget {
             ),
             child: Text(
               unlockLabel ?? l10n.inspectorBackToAuto,
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: AppTheme.badgeSize),
             ),
           ),
         ],

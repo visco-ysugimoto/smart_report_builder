@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
@@ -263,7 +264,10 @@ class _ZoomTileState extends State<ZoomTile> {
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                   ),
-                  child: Text(l10n.zoomApplyAllPages, style: const TextStyle(fontSize: 11)),
+                  child: Text(
+                    l10n.zoomApplyAllPages,
+                    style: const TextStyle(fontSize: AppTheme.badgeSize),
+                  ),
                 ),
               ],
             ),
@@ -366,7 +370,7 @@ class _Badge extends StatelessWidget {
         border: Border.all(color: color),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text(label, style: TextStyle(fontSize: 10, color: color)),
+      child: Text(label, style: TextStyle(fontSize: AppTheme.badgeSize, color: color)),
     );
   }
 }

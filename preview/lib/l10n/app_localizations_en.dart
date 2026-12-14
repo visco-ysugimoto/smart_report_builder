@@ -684,6 +684,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get removeFromList => 'Remove from list';
 
   @override
+  String get trayAddVtvTip =>
+      'Import images from a VTV task (specify group and task number)';
+
+  @override
+  String get trayAddFolderTip => 'Import all images from a folder';
+
+  @override
+  String get trayAddFilesTip => 'Pick image files to import';
+
+  @override
+  String get trayAddTaskTip => 'Import images from a task file (.ziq, etc.)';
+
+  @override
+  String get trayAddTaskFile => 'Task file';
+
+  @override
+  String trayRemovedNotice(String name) {
+    return 'Removed $name from the list';
+  }
+
+  @override
+  String get stepLockedDocuments => 'Create the case folder first';
+
+  @override
+  String get stepLockedCamera => 'Write the cover and equipment slides first';
+
+  @override
+  String get stepLockedMaster => 'Write the camera layout first';
+
+  @override
+  String get stepLockedExpand =>
+      'Run \"Expand slides with this template\" first';
+
+  @override
+  String timelineSlideA11y(int page, String title) {
+    return 'Page $page: $title';
+  }
+
+  @override
   String get emptyTrayHint => 'Use the icons above\nto import images';
 
   @override
@@ -1415,7 +1454,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get documentsOpenFailed => 'Could not open the file or folder';
 
   @override
-  String get coverPreviewTitle => 'Cover preview';
+  String get coverPreviewTitle => 'Cover image (differs from the actual slide)';
 
   @override
   String get evalDestination => 'Destination';
@@ -1972,4 +2011,69 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get saveTooltip => 'Save (Ctrl+S)';
+
+  @override
+  String get currentDisplayPrefix => 'Current slide display: ';
+
+  @override
+  String get startOpenExisting => 'Open an existing case folder…';
+
+  @override
+  String get startCreateElsewhere => 'Create in another folder…';
+
+  @override
+  String get startNotACaseFolder =>
+      'No evaluation report was found in the folder you chose';
+
+  @override
+  String get startRecentTitle => 'Recent cases';
+
+  @override
+  String get startRecentMissing => 'Not found';
+
+  @override
+  String get startRecentRemove => 'Remove from list';
+
+  @override
+  String get startRecentOpen => 'Recent cases…';
+
+  @override
+  String documentsWriteTarget(String file) {
+    return 'Write target: $file';
+  }
+
+  @override
+  String documentsEquipmentTarget(String file) {
+    return 'Equipment list: $file';
+  }
+
+  @override
+  String get coverDateHint => 'Example: 2026/12/14';
+
+  @override
+  String get layoutWriteAndNext => 'Write and continue';
+
+  @override
+  String busyElapsed(int seconds) {
+    return 'Elapsed ${seconds}s';
+  }
+
+  @override
+  String get busySlowHint =>
+      'Large or many images can take several minutes. Please wait.';
+
+  @override
+  String get busyNearTimeout => 'The wait limit (3 minutes) is almost reached';
+
+  @override
+  String get textDeletedUndoHint => 'Text deleted. Use Undo to restore it';
+
+  @override
+  String get canvasZoomOut => 'Zoom out (Ctrl+-)';
+
+  @override
+  String get canvasZoomIn => 'Zoom in (Ctrl++)';
+
+  @override
+  String get canvasZoomFit => 'Fit to view (Ctrl+0)';
 }

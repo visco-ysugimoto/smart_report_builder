@@ -7,6 +7,7 @@ import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/export_issue_list.dart';
 
 class SlideSummary {
@@ -422,12 +423,23 @@ class _SlideTile extends StatelessWidget {
       'section' => l10n.slideKindSection,
       _ => null,
     };
-    return Material(
-      color: selected
-          ? scheme.primaryContainer.withValues(alpha: 0.5)
-          : Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
+    final titleText = slide.title.isEmpty
+        ? localizeUiLabel(slide.name, l10n)
+        : slide.title;
+    var a11yLabel = l10n.timelineSlideA11y(index, titleText);
+    if (issueCount > 0) {
+      a11yLabel = '$a11yLabel. ${l10n.timelineIssueCount(issueCount)}';
+    }
+    return Semantics(
+      label: a11yLabel,
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? scheme.primaryContainer.withValues(alpha: 0.5)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
@@ -457,7 +469,7 @@ class _SlideTile extends StatelessWidget {
                       '$index',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 11,
+                        fontSize: AppTheme.badgeSize,
                         color: selected ? Colors.white : scheme.onSurfaceVariant,
                       ),
                     ),
@@ -484,7 +496,7 @@ class _SlideTile extends StatelessWidget {
                       Text(
                         '$issueCount',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: AppTheme.badgeSize,
                           fontWeight: FontWeight.w700,
                           color: scheme.error,
                         ),
@@ -509,12 +521,13 @@ class _SlideTile extends StatelessWidget {
                               : scheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: Text(badge, style: const TextStyle(fontSize: 10)),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(fontSize: AppTheme.badgeSize),
+                        ),
                       ),
                     Text(
-                      slide.title.isEmpty
-                          ? localizeUiLabel(slide.name, l10n)
-                          : slide.title,
+                      titleText,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -524,7 +537,7 @@ class _SlideTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppTheme.badgeSize,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -543,6 +556,7 @@ class _SlideTile extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

@@ -546,9 +546,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     await _saveAndPreview();
   }
 
-  Future<void> _writeSlides() async {
+  Future<bool> _writeSlides() async {
     final l10n = AppLocalizations.of(context);
-    if (_writing || _invalidFields) return;
+    if (_writing || _invalidFields) return false;
     _debounce?.cancel();
     setState(() {
       _writing = true;
@@ -574,20 +574,22 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               : result.stderr.trim(),
         );
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _filled = decodeFilledSlides(result.stdout);
         _writing = false;
       });
       widget.onWritten?.call();
+      return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _writing = false;
         _error = error is OpticalLayoutException
             ? error.message
             : error.toString();
       });
+      return false;
     }
   }
 
@@ -684,37 +686,59 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       if (!widget.canContinue) return l10n.layoutNextNeedsWrite;
       return null;
     }();
+    final form = AbsorbPointer(
+      absorbing: !canEdit,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sectionCard(
+              child: _stageSettings(l10n, spec, stage, cameras),
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              title: l10n.layoutCameras,
+              child: _cameraTable(l10n, cameras),
+            ),
+            const SizedBox(height: 12),
+            _sectionCard(
+              title: l10n.layoutLights,
+              child: _lightTable(l10n, spec, stage.name, lights),
+            ),
+          ],
+        ),
+      ),
+    );
     return Column(
       children: [
         Expanded(
-          flex: 2,
-          child: AbsorbPointer(
-            absorbing: !canEdit,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide = constraints.maxWidth >= 1000;
+              if (sideBySide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 11, child: form),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      flex: 9,
+                      child: _previewPane(l10n, notesBelow: true),
+                    ),
+                  ],
+                );
+              }
+              return Column(
                 children: [
-                  _sectionCard(
-                    child: _stageSettings(l10n, spec, stage, cameras),
-                  ),
-                  const SizedBox(height: 12),
-                  _sectionCard(
-                    title: l10n.layoutCameras,
-                    child: _cameraTable(l10n, cameras),
-                  ),
-                  const SizedBox(height: 12),
-                  _sectionCard(
-                    title: l10n.layoutLights,
-                    child: _lightTable(l10n, spec, stage.name, lights),
-                  ),
+                  Expanded(flex: 2, child: form),
+                  const Divider(height: 1),
+                  Expanded(flex: 3, child: _previewPane(l10n)),
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
-        const Divider(height: 1),
-        Expanded(flex: 3, child: _previewPane(l10n)),
         Material(
           color: theme.colorScheme.surface,
           child: Padding(
@@ -746,14 +770,32 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                   reason: layoutWriteReason,
                   child: FilledButton(
                     key: const Key('layout-write'),
-                    onPressed:
-                        canWrite ? () => unawaited(_writeSlides()) : null,
+                    onPressed: canWrite
+                        ? () => unawaited(_writeSlides())
+                        : null,
                     child: Text(
                       _writing ? l10n.layoutWriting : l10n.layoutWrite,
                     ),
                   ),
                 ),
                 if (widget.onContinue != null) ...[
+                  const SizedBox(width: 8),
+                  withDisabledReason(
+                    enabled: canWrite,
+                    reason: layoutWriteReason,
+                    child: OutlinedButton(
+                      key: const Key('layout-write-next'),
+                      onPressed: canWrite
+                          ? () async {
+                              final ok = await _writeSlides();
+                              if (ok && mounted) {
+                                await widget.onContinue!();
+                              }
+                            }
+                          : null,
+                      child: Text(l10n.layoutWriteAndNext),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   withDisabledReason(
                     enabled: nextEnabled,
@@ -1093,7 +1135,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     );
   }
 
-  Widget _previewPane(AppLocalizations l10n) {
+  Widget _previewPane(AppLocalizations l10n, {bool notesBelow = false}) {
     final theme = Theme.of(context);
     final notes = <String>[
       ...?_preview?.notes,
@@ -1104,12 +1146,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final rest = notes.where((note) => !isInterferenceNote(note)).toList();
     final png = _preview?.pngPath;
     final image = _previewImage;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Card(
+    final notesPanel = _layoutNotesPanel(
+      l10n,
+      theme,
+      interference,
+      rest,
+      compact: notesBelow,
+    );
+    final previewCard = Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1207,48 +1251,95 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+    if (notesBelow) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: previewCard),
+            const SizedBox(height: 8),
+            notesPanel,
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          Expanded(child: previewCard),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 280,
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: ListView(
-                key: const Key('layout-notes'),
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                children: [
-                  Text(
-                    l10n.layoutNotes,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final note in interference)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: NoticeBanner(
-                        kind: NoticeKind.warning,
-                        message: note,
-                        dense: true,
-                      ),
-                    ),
-                  for (final note in rest)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(note, style: theme.textTheme.bodySmall),
-                    ),
-                  for (final slide in _filled)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        _filledLine(slide),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                ],
+          SizedBox(width: 280, child: notesPanel),
+        ],
+      ),
+    );
+  }
+
+  Widget _layoutNotesPanel(
+    AppLocalizations l10n,
+    ThemeData theme,
+    List<String> interference,
+    List<String> rest, {
+    required bool compact,
+  }) {
+    final title =
+        interference.isEmpty
+            ? l10n.layoutNotes
+            : '${l10n.layoutNotes} (${interference.length})';
+    final body = <Widget>[
+      for (final note in interference)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: NoticeBanner(
+            kind: NoticeKind.warning,
+            message: note,
+            dense: true,
+          ),
+        ),
+      for (final note in rest)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(note, style: theme.textTheme.bodySmall),
+        ),
+      for (final slide in _filled)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            _filledLine(slide),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+    ];
+    if (compact) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          key: const Key('layout-notes'),
+          initiallyExpanded: interference.isNotEmpty,
+          title: Text(title, style: theme.textTheme.titleSmall),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: body,
               ),
             ),
-          ),
+          ],
+        ),
+      );
+    }
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        key: const Key('layout-notes'),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          ...body,
         ],
       ),
     );
