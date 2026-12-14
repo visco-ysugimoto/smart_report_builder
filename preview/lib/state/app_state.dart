@@ -9,6 +9,9 @@ import 'package:smart_report_preview/layout_result.dart';
 /// レポートを作る順。先のタブは、手前が終わるまで開かない。
 enum WorkflowStep { start, documents, camera, master, expand }
 
+/// 画像枠を選んだとき、画像本体かその見出しか。
+enum SelectedPart { frame, heading }
+
 /// プロジェクトの状態を 1 箇所に集める ChangeNotifier。
 ///
 /// 画面間で同じ状態を共有し、Python IPC の結果を反映する。
@@ -26,7 +29,8 @@ class AppState extends ChangeNotifier {
 
   Future<void>? _committingSlideEdit;
 
-  bool get hasPendingSlideEdit => pendingSlideEdit != null || _committingSlideEdit != null;
+  bool get hasPendingSlideEdit =>
+      pendingSlideEdit != null || _committingSlideEdit != null;
 
   Future<void> flushSlideEdit() async {
     while (true) {
@@ -77,14 +81,24 @@ class AppState extends ChangeNotifier {
   final List<LibrarySource> _librarySources = [];
   String? _selectedLibraryImageId;
   String? _selectedFrameId;
+  SelectedPart _selectedPart = SelectedPart.frame;
   String? _selectedSlideId;
   int _slideCount = 1;
   String _titleTemplate = '';
   String _captionTemplate = '';
   String _currentPreset = 'horizontal-2';
   final Map<String, String> _slidePresets = {};
+  bool _editAllSlides = false;
 
   WorkflowStep get step => _step;
+
+  /// 展開後の編集を、同じ型の全スライドへ書くか。false はこのスライドだけ。
+  bool get editAllSlides => _editAllSlides;
+  set editAllSlides(bool value) {
+    if (_editAllSlides == value) return;
+    _editAllSlides = value;
+    notifyListeners();
+  }
 
   /// ここまで進んでよい最後のタブ。
   WorkflowStep get reached => _reached;
@@ -114,6 +128,9 @@ class AppState extends ChangeNotifier {
   List<LibrarySource> get librarySources => List.unmodifiable(_librarySources);
   String? get selectedLibraryImageId => _selectedLibraryImageId;
   String? get selectedFrameId => _selectedFrameId;
+
+  /// 同じ枠の、画像本体か見出しのどちらを選んでいるか。
+  SelectedPart get selectedPart => _selectedPart;
   String? get selectedSlideId => _selectedSlideId;
   int get slideCount => _slideCount;
   String get titleTemplate => _titleTemplate;
@@ -185,11 +202,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 作業中に出した状態表示。完了メッセージへ置き換わっていなければ、作業終了で消す。
+  String? _progressStatus;
+
   void setBusy(bool value, {String? status}) {
     _busy = value;
-    if (status != null) {
+    if (value && status != null) {
       _statusMessage = status;
+      _progressStatus = status;
       _errorMessage = null;
+    } else if (!value) {
+      if (_progressStatus != null && _statusMessage == _progressStatus) {
+        _statusMessage = null;
+      }
+      _progressStatus = null;
     }
     notifyListeners();
   }
@@ -224,6 +250,7 @@ class AppState extends ChangeNotifier {
     _layoutPath = layoutPath;
     _pptxPath = pptxPath;
     _selectedFrameId = null;
+    _selectedPart = SelectedPart.frame;
     _selectedSlideId = null;
     notifyListeners();
   }
@@ -340,6 +367,7 @@ class AppState extends ChangeNotifier {
     _projectJson = null;
     _step = WorkflowStep.start;
     _selectedFrameId = null;
+    _selectedPart = SelectedPart.frame;
     _selectedSlideId = null;
     _slideCount = 1;
     _canUndo = false;
@@ -794,8 +822,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void selectFrame(String? id) {
+  void selectFrame(String? id, {SelectedPart part = SelectedPart.frame}) {
     _selectedFrameId = id;
+    _selectedPart = id == null ? SelectedPart.frame : part;
     notifyListeners();
   }
 

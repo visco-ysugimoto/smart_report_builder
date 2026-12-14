@@ -583,7 +583,52 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get cloudClassifyHelp =>
-      '普段使っているチャットAIに、下の文を貼り付けてください。返ってきた文章を貼ると、この一覧の分類に反映します。文に入るのはファイル名だけです。';
+      'コピーした文をチャットAIに貼ってください。画像は渡しません。返ってきた番号と分類名を下へ貼ると、この一覧へ反映します。';
+
+  @override
+  String cloudPromptCount(int count) {
+    return '$count 件のファイル名が入ります。分類名は番号で返してもらいます。';
+  }
+
+  @override
+  String get classifyChipPrefix => '先頭の記号';
+
+  @override
+  String get classifyChipPrefixInstruction =>
+      '先頭の _ より前だけを分類名にする。_ が無ければ、拡張子を除いた名前にする。';
+
+  @override
+  String get classifyChipWord => '共通する語';
+
+  @override
+  String get classifyChipWordInstruction =>
+      '多くのファイル名に共通する短い語を分類名にする。連番や拡張子は分類名にしない。';
+
+  @override
+  String get classifyChipExisting => '今ある分類';
+
+  @override
+  String get classifyChipExistingInstruction =>
+      '既存の分類名だけを使う。どれにも合わなければ その他。新しい分類名は作らない。';
+
+  @override
+  String get classifyChipComment => 'コメント';
+
+  @override
+  String get classifyChipCommentInstruction =>
+      '付いているコメントのまとまりで分ける。同じコメントは同じ分類名にする。分類名はコメントの中の短い語にし、コメント全文は使わない。コメントが無いファイルは その他。';
+
+  @override
+  String get widenTray => '一覧を広げる';
+
+  @override
+  String get restoreTrayWidth => '一覧の幅を戻す';
+
+  @override
+  String get trayFullscreen => '一覧を全画面にする';
+
+  @override
+  String get trayExitFullscreen => '全画面を閉じる';
 
   @override
   String get copied => 'コピーしました';
@@ -1493,6 +1538,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutViewTop => '平面図（上から）';
 
   @override
+  String get layoutViewRear => '背面図';
+
+  @override
   String get layoutShowLwd => 'LWD を表示';
 
   @override
@@ -1524,6 +1572,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get layoutOffsetX => '位置X mm';
+
+  @override
+  String get layoutOrientation => '向き';
+
+  @override
+  String get layoutOrientationNormal => '通常';
+
+  @override
+  String get layoutOrientationRot90 => '90°';
 
   @override
   String get layoutFlags => '注意';
@@ -1596,4 +1653,19 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get layoutAutoHint => '空欄は自動';
+
+  @override
+  String get layoutSectionPlacement => '配置';
+
+  @override
+  String get layoutSectionDisplay => '表示';
+
+  @override
+  String get layoutZoomIn => '拡大';
+
+  @override
+  String get layoutZoomOut => '縮小';
+
+  @override
+  String get layoutZoomFit => '全体表示';
 }

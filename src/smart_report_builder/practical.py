@@ -684,9 +684,11 @@ def set_slide_finding(project: Project, text: str, element_id: str | None = None
     if len(matches) > 1:
         raise ValueError("この文章枠の割当が競合しているため変更しません")
     if len(matches) == 1:
-        matches[0].text = text
+        if matches[0].text != text:
+            matches[0].text = text
+            matches[0].text_locked = True
     else:
-        project.slide.bindings.append(Binding(element_id=node.id, text=text))
+        project.slide.bindings.append(Binding(element_id=node.id, text=text, text_locked=True))
     return node.id
 
 

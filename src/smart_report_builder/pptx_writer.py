@@ -30,10 +30,16 @@ from smart_report_builder.imaging_template import (
     replace_shape_text,
     set_slide_c_name,
 )
+from smart_report_builder.image_marks import VERDICT_LABELS
 from smart_report_builder.models import LayoutResult, PlacedElement, Rect
 from smart_report_builder.units import pt_to_emu
 
 _ROI_COLOR = RGBColor(0xFF, 0x00, 0x00)
+_VERDICT_COLOR = {
+    "OK": RGBColor(0x1B, 0x7F, 0x3A),
+    "NG": RGBColor(0xC6, 0x28, 0x28),
+    "hold": RGBColor(0xE6, 0x51, 0x00),
+}
 _FONT_NAME = "Yu Gothic"
 _FONT_SIZE_PT = 16
 
@@ -191,6 +197,51 @@ def _add_picture(slide, element: PlacedElement, prefix: str) -> None:
         picture.crop_top = element.crop.y
         picture.crop_right = 1 - element.crop.x - element.crop.width
         picture.crop_bottom = 1 - element.crop.y - element.crop.height
+    _add_image_marks(slide, element, prefix)
+
+
+def _add_image_marks(slide, element: PlacedElement, prefix: str) -> None:
+    """判定を画像の左上に描く。"""
+    content = element.content_rect
+    if content is None or content.width < 24 or content.height < 24:
+        return
+    label = VERDICT_LABELS.get(element.verdict or "")
+    if label:
+        _add_mark_text(
+            slide,
+            Rect(content.x + 3, content.y + 3, min(48, content.width * 0.4), 14),
+            label,
+            prefix,
+            f"{element.display_name}（判定）",
+            color=_VERDICT_COLOR.get(element.verdict or "", RGBColor(0, 0, 0)),
+            bold=True,
+        )
+
+
+def _add_mark_text(
+    slide,
+    rect: Rect,
+    text: str,
+    prefix: str,
+    name: str,
+    *,
+    color: RGBColor,
+    bold: bool = False,
+) -> None:
+    if not _positive(rect):
+        return
+    shape = slide.shapes.add_textbox(*_emu_box(rect))
+    shape.name = _shape_name(prefix, name)
+    frame = shape.text_frame
+    frame.word_wrap = False
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    paragraph = frame.paragraphs[0]
+    run = paragraph.add_run()
+    run.text = text
+    run.font.size = Pt(9)
+    run.font.bold = bold
+    run.font.color.rgb = color
+    run.font.name = _FONT_NAME
 
 
 def _stroke_rgb(element: PlacedElement, default: RGBColor = _ROI_COLOR) -> RGBColor:

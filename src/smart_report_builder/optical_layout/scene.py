@@ -13,6 +13,7 @@ from .geometry import StageLayout, ang, norm_deg
 from .labels import (TagPlacer, camera_label_point, drawing_top, camera_label_text, fmt_signed, light_label_text, text_box_size,
                      text_width)
 from .library import Part, PartLibrary
+from .rearview import REAR_GAP, rear_bbox, rear_items
 from .theme import DEFAULT_THEME, LayoutTheme
 from .topview import top_bbox, top_items
 
@@ -149,6 +150,7 @@ class Scene:
     notes: list[str] = field(default_factory=list)
     front_origin: tuple[float, float] = (0.0, 0.0)
     top_origin: tuple[float, float] | None = None
+    rear_origin: tuple[float, float] | None = None
     arrangement: str = "stack"     # stack = 正面図の下に平面図 / columns = 右に正面図、左に平面図
     regions: dict = field(default_factory=dict)
 
@@ -319,7 +321,8 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         views = list(views or layout.stage.views or ["front"])
         do_front = "front" in views
         do_top = "top" in views
-        if not do_front and not do_top:
+        do_rear = "rear" in views
+        if not do_front and not do_top and not do_rear:
             do_front = True
         L, T, W, H = area
         if arrangement is None:
@@ -337,7 +340,10 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
                 d.update(stage_wd_dims(layout, d, sc_hint))
             return d
 
+        ctx.do_rear = do_rear
         ctx.tops = top_items(lib, layout, notes) if do_top else []
+        ctx.rears = rear_items(lib, layout, notes) if do_rear else []
+        ctx.rbox = rear_bbox(ctx.rears)
         sl = settings_lines(layout, do_top) if show_settings else []
         sl += [n for n in notes if n not in sl]
         ctx.settings = sl
@@ -381,6 +387,37 @@ class _Ctx:
     settings: list = field(default_factory=list)
     fbox: tuple = (0.0, 0.0, 0.0, 0.0)
     tbox: tuple = (0.0, 0.0, 0.0)
+    do_rear: bool = False
+    rears: list = field(default_factory=list)
+    rbox: tuple = (0.0, 0.0, 0.0)
+
+    @property
+    def n_views(self) -> int:
+        return int(self.do_front) + int(self.do_top) + int(self.do_rear)
+
+    @property
+    def below_fixed_h(self) -> float:
+        """平面図・背面図の見出しとラベルの高さ(縮尺によらない分。平面図と背面図の間の隙間も含む)。"""
+        cap = CAPTION_H if self.n_views > 1 else 0.0
+        h = 0.0
+        if self.do_top:
+            h += cap + self.top_label_h
+        if self.do_rear:
+            h += cap + TOP_LABEL_H + (VIEW_GAP if self.do_top else 0.0)
+        return h
+
+    @property
+    def below_mm_h(self) -> float:
+        """平面図・背面図の図の高さ(mm)の合計。"""
+        return (self.th if self.do_top else 0.0) + (self.rh if self.do_rear else 0.0)
+
+    @property
+    def rw(self):
+        return self.rbox[1] - self.rbox[0]
+
+    @property
+    def rh(self):
+        return self.rbox[2]
 
     @property
     def top_label_h(self) -> float:
@@ -409,7 +446,8 @@ class _Ctx:
         return self.tbox[2]
 
     def new_scene(self, s: float, arrangement: str) -> Scene:
-        views = (["front"] if self.do_front else []) + (["top"] if self.do_top else [])
+        views = (["front"] if self.do_front else []) + (["top"] if self.do_top else []) + \
+            (["rear"] if self.do_rear else [])
         sc = Scene(self.layout.stage.name, self.slide_w, self.slide_h, self.area, s, views)
         sc.arrangement = arrangement
         return sc
@@ -522,13 +560,15 @@ def _stack(ctx: _Ctx) -> Scene:
     hs, ssize, sl = 0.0, SETTINGS_SIZE, ctx.settings
     if sl:
         sl, ssize, hs = fit_settings(sl, W, H * 0.35)
-    two = ctx.do_front and ctx.do_top
-    top_extra = (lambda s: (s * ctx.th + ctx.top_label_h + CAPTION_H + VIEW_GAP if two else s * ctx.th + ctx.top_label_h)) \
-        if ctx.do_top else None
+    multi = ctx.n_views > 1
+    below = ctx.do_top or ctx.do_rear
+    top_extra = (lambda s: s * ctx.below_mm_h + ctx.below_fixed_h + VIEW_GAP) if below else None
     s_cap = 1.0
     if ctx.do_top and ctx.tw > 0:
         s_cap = min(s_cap, W / ctx.tw)
-    cap_h = CAPTION_H if two else 0.0
+    if ctx.do_rear and ctx.rw > 0:
+        s_cap = min(s_cap, W / ctx.rw)
+    cap_h = CAPTION_H if ctx.do_front and multi else 0.0
     region = Region(L, T + cap_h, W, H - hs - cap_h)
     blocks = []
 
@@ -544,7 +584,7 @@ def _stack(ctx: _Ctx) -> Scene:
         # 設定一覧が左下の一部(文字の幅)で済むなら、図は範囲の下端まで使う(設定一覧の横に図がはみ出してよい)。
         # 図・ラベルが設定一覧に重ならない最大の縮尺を探し、2% 以上大きくなるときだけ採用(平面図ありは対象外)
         ws = (max(text_width(t, ssize) for t in sl) + 8) if sl else 0.0
-        if sl and not ctx.do_top and not ctx.fixed and ws <= W * 0.45:
+        if sl and not below and not ctx.fixed and ws <= W * 0.45:
             sbox = (L, T + H - hs, ws, hs)
             full = Region(L, T, W, H)
             def factory2():
@@ -568,13 +608,14 @@ def _stack(ctx: _Ctx) -> Scene:
                 s, ox, oy, items, placer, _ = best
                 settings_box = (L, T + H - hs, ws, hs)
     else:
-        s = ctx.fixed or _floor(min(1.0, W / max(ctx.tw, 1e-6), (H - hs - ctx.top_label_h) / max(ctx.th, 1e-6)))
+        bw = max(ctx.tw if ctx.do_top else 0.0, ctx.rw if ctx.do_rear else 0.0)
+        s = ctx.fixed or _floor(min(1.0, W / max(bw, 1e-6), (H - hs - ctx.below_fixed_h) / max(ctx.below_mm_h, 1e-6)))
         items, placer, ox, oy = [], factory(), 0.0, region.y
     sc = ctx.new_scene(s, "stack")
     P = ctx.P
     y = region.y
     if ctx.do_front:
-        if two:
+        if multi:
             fy_top = oy + s * ctx.fbox[1]
             sc.items.append(Text(P + "caption_front", "正面図(横から)", L, fy_top - CAPTION_H, 120, CAPTION_H, 9,
                                  _caption(), kind="caption"))
@@ -586,8 +627,9 @@ def _stack(ctx: _Ctx) -> Scene:
         y = max(y, cb[3])
     if ctx.do_top:
         tx0, tx1, th = ctx.tbox
-        if two:
-            y += VIEW_GAP
+        if multi:
+            if ctx.do_front:
+                y += VIEW_GAP
             sc.items.append(Text(P + "caption_top", "平面図(上から)", L, y, 120, CAPTION_H, 9, _caption(),
                                  kind="caption"))
             y += CAPTION_H
@@ -596,7 +638,18 @@ def _stack(ctx: _Ctx) -> Scene:
             tox = L + W / 2 - s * (tx0 + tx1) / 2
         toy = y + s * th / 2
         sc.top_origin = (tox, toy)
+        n0 = len(sc.items)
         _top(sc, ctx.layout, ctx.tops, s, tox, toy, placer, P)
+        boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
+        y = max([toy + s * th / 2 + ctx.top_label_h] + [b[3] for b in boxes])
+    if ctx.do_rear:
+        if multi:
+            if ctx.do_front or ctx.do_top:
+                y += VIEW_GAP
+            sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", L, y, 120, CAPTION_H, 9, _caption(),
+                                 kind="caption"))
+            y += CAPTION_H
+        y = _place_rear(sc, ctx, s, L, L + W, y)
     if sl:
         sc.items.append(Text(P + "settings", "\n".join(sl), settings_box[0], settings_box[1], settings_box[2],
                              settings_box[3], ssize, _note(), wrap=True, kind="settings"))
@@ -643,7 +696,7 @@ def _portrait(ctx: _Ctx) -> Scene:
     finally:
         ctx.area, ctx.obstacles = full_area, full_obst
     a.area = full_area
-    if ctx.fixed or ctx.do_top or not ctx.do_front or ty <= T + 1:
+    if ctx.fixed or ctx.do_top or ctx.do_rear or not ctx.do_front or ty <= T + 1:
         return a
     sl, ssize, hs = ctx.settings, SETTINGS_SIZE, 0.0
     if sl:
@@ -771,10 +824,10 @@ def _columns(ctx: _Ctx) -> Scene:
     gap = COLUMN_GAP
     tall = ctx.do_front and ctx.fh > 1.25 * max(ctx.fw, 1.0)
     # 縦長(1 カメラ含む)は視野テキスト下に落とさず、右ペイン全面を使う
-    if tall and not ctx.do_top:
+    if tall and not ctx.do_top and not ctx.do_rear:
         return _columns_tall_right(ctx)
     # 左の列に何も置かないなら、境目は文字の右端(または範囲の左端)
-    left_needed = bool(sl0) or ctx.do_top or not ctx.do_front
+    left_needed = bool(sl0) or ctx.do_top or ctx.do_rear or not ctx.do_front
     cands: list[float] = []
     lo = L + (MIN_LEFT_W if left_needed else 0.0)
     for k in range(0, 41):
@@ -840,7 +893,9 @@ def _columns(ctx: _Ctx) -> Scene:
         return _stack(ctx)
     ranked.sort(key=lambda r: -r[0])
     right, left, s_cap, sl, ssize, hs = best[1]
-    two = ctx.do_front and ctx.do_top
+    two = ctx.do_front and (ctx.do_top or ctx.do_rear)
+    multi = ctx.n_views > 1
+    left_views = ctx.do_top or ctx.do_rear
     P = ctx.P
     cap = CAPTION_H if two else 0.0
     blocks = [(o[0], o[1], o[2] - o[0], o[3] - o[1]) for o in obst]
@@ -894,7 +949,7 @@ def _columns(ctx: _Ctx) -> Scene:
     if ctx.do_top:
         tx0, tx1, th = ctx.tbox
         y = left.y
-        if two:
+        if multi:
             sc.items.append(Text(P + "caption_top", "平面図(上から)", left.x, y, 120, CAPTION_H, 9, _caption(),
                                  kind="caption"))
             y += CAPTION_H
@@ -908,12 +963,19 @@ def _columns(ctx: _Ctx) -> Scene:
         _top(sc, ctx.layout, ctx.tops, s, tox, toy, tp, P)
         boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
         top_h = max([y + s * th] + [b[3] for b in boxes]) - left.y
+    if ctx.do_rear:
+        y = left.y + top_h + (VIEW_GAP if ctx.do_top else 0.0)
+        if multi:
+            sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", left.x, y, 120, CAPTION_H, 9, _caption(),
+                                 kind="caption"))
+            y += CAPTION_H
+        top_h = _place_rear(sc, ctx, s, left.x, left.x1, y) - left.y
     if sl:
         LB = left.y1 if left.h > 0 else B           # 左の列の下端(注釈の上)
-        sy = left.y + top_h + 6 if ctx.do_top else LB - hs
-        if ctx.do_top and LB - sy < hs:         # 平面図のラベルの下に入るように、設定一覧を詰め直す
+        sy = left.y + top_h + 6 if left_views else LB - hs
+        if left_views and LB - sy < hs:         # 平面図・背面図のラベルの下に入るように、設定一覧を詰め直す
             sl, ssize, hs = fit_settings(ctx.settings, left.w, max(LB - sy, 20))
-        sy = max(sy, LB - hs) if not ctx.do_top else sy
+        sy = max(sy, LB - hs) if not left_views else sy
         sc.items.append(Text(P + "settings", "\n".join(sl), left.x, sy, left.w, min(hs, LB - sy), ssize, _note(),
                              wrap=True, kind="settings"))
     return sc
@@ -921,7 +983,8 @@ def _columns(ctx: _Ctx) -> Scene:
 
 def _columns_plan(ctx: _Ctx, right: Region, left: Region, margins=(0.0, 0.0, 0.0, 0.0)):
     """右の列と左の列の大きさから、縮尺の見込みと設定一覧の大きさを決める。点数 = 縮尺(設定一覧を省けば減点)。"""
-    two = ctx.do_front and ctx.do_top
+    two = ctx.do_front and (ctx.do_top or ctx.do_rear)
+    left_views = ctx.do_top or ctx.do_rear
     cap = CAPTION_H if two else 0.0
     s = 1.0
     if ctx.do_front:
@@ -937,16 +1000,18 @@ def _columns_plan(ctx: _Ctx, right: Region, left: Region, margins=(0.0, 0.0, 0.0
     truncated = False
     if ctx.do_top:
         s = min(s, left.w / max(ctx.tw, 1e-6))
+    if ctx.do_rear:
+        s = min(s, left.w / max(ctx.rw, 1e-6))
     if sl:
-        max_h = left.h - (cap + ctx.top_label_h + 20 if ctx.do_top else 0)
-        if ctx.do_top:
-            max_h = min(max_h, left.h * 0.55)    # 平面図を優先(残りは「…ほか N 行」)
+        max_h = left.h - (ctx.below_fixed_h + 20 if left_views else 0)
+        if left_views:
+            max_h = min(max_h, left.h * 0.55)    # 平面図・背面図を優先(残りは「…ほか N 行」)
         sl2, ssize, hs = fit_settings(sl, left.w, max(max_h, 20))
         truncated = len(sl2) != len(sl) or sl2[-1] != sl[-1]
         sl = sl2
-    if ctx.do_top:
-        avail = left.h - hs - cap - ctx.top_label_h - 4
-        s = min(s, max(avail, 5) / max(ctx.th, 1e-6))
+    if left_views:
+        avail = left.h - hs - ctx.below_fixed_h - 4
+        s = min(s, max(avail, 5) / max(ctx.below_mm_h, 1e-6))
     if ctx.fixed:
         s = ctx.fixed
     score = s * (0.9 if truncated else 1.0) - (0.02 if ssize < SETTINGS_SIZE else 0.0)
@@ -1097,6 +1162,45 @@ def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, 
             tag = placer.place(ox + s * c.rear[0], oy + s * hmax + 2, 2, f"{c.id} {fmt_signed(c.tilt)}°", _axis(), 10,
                                f"{P}平面_{c.id}_ラベル", dy=1)
             it.append(_tag_text(tag))
+
+
+REAR_LABEL_SIZE = 10.0
+
+
+def _rear_label(t) -> str:
+    return f"{t.owner} (90°)" if t.rot else t.owner
+
+
+def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float) -> float:
+    """背面図を x0〜x1 の中央、y から下に横一列で置く(縮尺は正面図と同じ)。
+    図の間隔はラベルが重ならない幅にする。戻り値 = 置いたもの(ラベルを含む)の下端。"""
+    rears = ctx.rears
+    rh = ctx.rbox[2]
+    if not rears:
+        return y
+    gap = max(s * REAR_GAP, 8.0)
+    slots = []
+    for t in rears:
+        x_lo, x_hi, _ = t.extent()
+        slots.append(max(s * (x_hi - x_lo), text_width(_rear_label(t), REAR_LABEL_SIZE) + 4))
+    total = sum(slots) + gap * (len(slots) - 1)
+    left = max(x0, (x0 + x1) / 2 - total / 2)
+    cy = y + s * rh / 2
+    sc.rear_origin = (left, cy)
+    label_y = y + s * rh + 2
+    P = ctx.P
+    for t, w in zip(rears, slots):
+        x_lo, x_hi, _ = t.extent()
+        cx = left + w / 2
+        # extent は図の見える範囲。その中心を枠の中心に合わせる
+        px = cx - s * ((x_lo + x_hi) / 2 - t.x)
+        sc.items.append(cropped_pic(P + "背面_" + t.name, t.part, px, cy + s * t.y, s * t.w, s * t.h, t.rot))
+        text = _rear_label(t)
+        tw = text_width(text, REAR_LABEL_SIZE) + 4
+        sc.items.append(Text(f"{P}背面_{t.owner}_ラベル", text, cx - tw / 2, label_y, tw, TOP_LABEL_H - 2,
+                             REAR_LABEL_SIZE, _axis(), 2))
+        left += w + gap
+    return label_y + TOP_LABEL_H - 2
 
 
 def _tag_text(tag) -> Text:

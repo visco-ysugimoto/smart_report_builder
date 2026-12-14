@@ -7,6 +7,7 @@ import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
+import 'package:smart_report_preview/widgets/slide_canvas.dart';
 
 /// 右ペイン: 展開時の差し込みテンプレ（タイトル / 見解）。
 ///
@@ -73,183 +74,251 @@ class _FindingEditorState extends State<FindingEditor> {
     final service = AppScope.serviceOf(context);
     final l10n = AppLocalizations.of(context);
     final caption = _captionStyle(state.projectJson);
+    final focus = inspectorFocus(state);
+    final showTemplate = focus == InspectorFocus.template;
+    final showCaption =
+        focus == InspectorFocus.template || focus == InspectorFocus.caption;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.edit_note_outlined, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.findingTemplates,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                key: const Key('finding-tokens'),
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 8),
-                title: Text(
-                  findingTokenLine(l10n),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+            if (showTemplate) ...[
+              Row(
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      findingTokenHelpText(l10n),
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.35,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                  const Icon(Icons.edit_note_outlined, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    l10n.findingTemplates,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
               ),
-            ),
-            Text(
-              l10n.slideTitle,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 4),
-            TextField(
-              key: const Key('finding-title'),
-              controller: _title,
-              decoration: InputDecoration(hintText: slideTitleHintText(l10n)),
-              onChanged: (_) => _schedule(),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.captionLabel,
-                    style: Theme.of(context).textTheme.labelMedium,
+              const SizedBox(height: 4),
+              Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  key: const Key('finding-tokens'),
+                  tilePadding: EdgeInsets.zero,
+                  minTileHeight: 32,
+                  visualDensity: VisualDensity.compact,
+                  childrenPadding: const EdgeInsets.only(bottom: 4),
+                  title: Text(
+                    findingTokenLine(l10n),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        findingTokenHelpText(l10n),
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                l10n.slideTitle,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('finding-title'),
+                controller: _title,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: slideTitleHintText(l10n),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
                 ),
-                Text(
-                  l10n.useCaption,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                Switch(
-                  key: const Key('caption-shown'),
-                  value: caption.shown,
-                  onChanged: state.busy
-                      ? null
-                      : (value) => service.setCaptionShown(value),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Expanded(
-              child: TextField(
-                key: const Key('finding-caption'),
-                controller: _caption,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                decoration: InputDecoration(hintText: captionHintText(l10n)),
                 onChanged: (_) => _schedule(),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              l10n.captionPlace,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 4),
-            SegmentedButton<String>(
-              key: const Key('caption-place'),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: 'below', label: Text(l10n.belowImage)),
-                ButtonSegment(value: 'above', label: Text(l10n.aboveImage)),
-              ],
-              selected: {caption.place},
-              onSelectionChanged: state.busy
-                  ? null
-                  : (value) {
-                      final next = value.first;
-                      if (next != caption.place) {
-                        service.setCaptionPlace(next);
-                      }
-                    },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.captionSize,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 4),
-            DropdownButtonFormField<int>(
-              key: Key('caption-size:${caption.fontPt}'),
-              initialValue: caption.fontPt,
-              decoration: const InputDecoration(isDense: true),
-              items: const [
-                DropdownMenuItem(value: 9, child: Text('9 pt')),
-                DropdownMenuItem(value: 10, child: Text('10 pt')),
-                DropdownMenuItem(value: 11, child: Text('11 pt')),
-                DropdownMenuItem(value: 12, child: Text('12 pt')),
-                DropdownMenuItem(value: 14, child: Text('14 pt')),
-                DropdownMenuItem(value: 16, child: Text('16 pt')),
-                DropdownMenuItem(value: 18, child: Text('18 pt')),
-                DropdownMenuItem(value: 22, child: Text('22 pt')),
-                DropdownMenuItem(value: 28, child: Text('28 pt')),
-                DropdownMenuItem(value: 36, child: Text('36 pt')),
-              ],
-              onChanged: state.busy
-                  ? null
-                  : (value) {
-                      if (value != null && value != caption.fontPt) {
-                        service.setTextSize(
-                          textId: caption.id,
-                          size: value.toDouble(),
-                        );
-                      }
-                    },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.boxBorderColor,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 4),
-            IgnorePointer(
-              ignoring: state.busy,
-              child: Opacity(
-                opacity: state.busy ? 0.5 : 1,
-                child: ColorChoiceField(
-                  fieldKey: Key('caption-border:${caption.borderColor}'),
-                  value: caption.borderColor,
-                  allowNone: true,
-                  onChanged: (value) {
-                    if (value != caption.borderColor) {
-                      service.setTextBorder(textId: caption.id, color: value);
-                    }
-                  },
+            ],
+            if (focus == InspectorFocus.image ||
+                focus == InspectorFocus.heading)
+              Expanded(
+                child: ListView(
+                  primary: false,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    SelectedFrameProperties(
+                      part: focus == InspectorFocus.heading
+                          ? SelectedPart.heading
+                          : SelectedPart.frame,
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.autosaveHint,
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-            ),
+            if (focus == InspectorFocus.text)
+              const Expanded(
+                child: SingleChildScrollView(child: SelectedTextProperties()),
+              ),
+            if (showCaption) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.captionLabel,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                  Text(
+                    l10n.useCaption,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                  Switch(
+                    key: const Key('caption-shown'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    value: caption.shown,
+                    onChanged: state.busy
+                        ? null
+                        : (value) => service.setCaptionShown(value),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Expanded(
+                child: TextField(
+                  key: const Key('finding-caption'),
+                  controller: _caption,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  decoration: InputDecoration(hintText: captionHintText(l10n)),
+                  onChanged: (_) => _schedule(),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.captionPlace,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 2),
+              SegmentedButton<String>(
+                key: const Key('caption-place'),
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: [
+                  ButtonSegment(value: 'below', label: Text(l10n.belowImage)),
+                  ButtonSegment(value: 'above', label: Text(l10n.aboveImage)),
+                ],
+                selected: {caption.place},
+                onSelectionChanged: state.busy
+                    ? null
+                    : (value) {
+                        final next = value.first;
+                        if (next != caption.place) {
+                          service.setCaptionPlace(next);
+                        }
+                      },
+              ),
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          l10n.captionSize,
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        DropdownButtonFormField<int>(
+                          key: Key('caption-size:${caption.fontPt}'),
+                          initialValue: caption.fontPt,
+                          isExpanded: true,
+                          isDense: true,
+                          decoration: const InputDecoration(isDense: true),
+                          items: const [
+                            DropdownMenuItem(value: 9, child: Text('9 pt')),
+                            DropdownMenuItem(value: 10, child: Text('10 pt')),
+                            DropdownMenuItem(value: 11, child: Text('11 pt')),
+                            DropdownMenuItem(value: 12, child: Text('12 pt')),
+                            DropdownMenuItem(value: 14, child: Text('14 pt')),
+                            DropdownMenuItem(value: 16, child: Text('16 pt')),
+                            DropdownMenuItem(value: 18, child: Text('18 pt')),
+                            DropdownMenuItem(value: 22, child: Text('22 pt')),
+                            DropdownMenuItem(value: 28, child: Text('28 pt')),
+                            DropdownMenuItem(value: 36, child: Text('36 pt')),
+                          ],
+                          onChanged: state.busy
+                              ? null
+                              : (value) {
+                                  if (value != null &&
+                                      value != caption.fontPt) {
+                                    service.setTextSize(
+                                      textId: caption.id,
+                                      size: value.toDouble(),
+                                    );
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          l10n.boxBorderColor,
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        IgnorePointer(
+                          ignoring: state.busy,
+                          child: Opacity(
+                            opacity: state.busy ? 0.5 : 1,
+                            child: ColorChoiceField(
+                              fieldKey: Key(
+                                'caption-border:${caption.borderColor}',
+                              ),
+                              value: caption.borderColor,
+                              allowNone: true,
+                              onChanged: (value) {
+                                if (value != caption.borderColor) {
+                                  service.setTextBorder(
+                                    textId: caption.id,
+                                    color: value,
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                l10n.autosaveHint,
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
+            ],
           ],
         ),
       ),

@@ -1491,13 +1491,37 @@ LibraryImage _orderedImage({
   return (groups: groups, truncated: truncated);
 }
 
+/// 全角の英数字を半角にする。グループ番号とタスク番号の照合に使う。
+String foldTaskToken(String raw) {
+  final buffer = StringBuffer();
+  for (final rune in raw.runes) {
+    if (rune == 0x3000) continue;
+    if (rune >= 0xFF01 && rune <= 0xFF5E) {
+      buffer.writeCharCode(rune - 0xFEE0);
+      continue;
+    }
+    buffer.writeCharCode(rune);
+  }
+  return buffer.toString().trim();
+}
+
+/// 入力欄に残す番号。全角数字は半角にし、数字以外は捨てる。
+String taskNumberFieldText(String raw) {
+  final buffer = StringBuffer();
+  for (final rune in foldTaskToken(raw).runes) {
+    if (rune >= 0x30 && rune <= 0x39) buffer.writeCharCode(rune);
+  }
+  return buffer.toString();
+}
+
 Directory? _matchNumberedDirectory(
   Directory parent,
   String number, {
   required String prefix,
 }) {
-  final wanted = int.tryParse(number.trim());
-  if (wanted == null && number.trim().isEmpty) {
+  final folded = foldTaskToken(number);
+  final wanted = int.tryParse(folded);
+  if (wanted == null && folded.isEmpty) {
     return null;
   }
   for (final child in _childDirs(parent)) {
@@ -1512,7 +1536,7 @@ Directory? _matchNumberedDirectory(
         return child;
       }
     }
-    if (name.toLowerCase() == '$prefix${number.trim()}'.toLowerCase()) {
+    if (name.toLowerCase() == '$prefix$folded'.toLowerCase()) {
       return child;
     }
   }
@@ -1541,7 +1565,10 @@ bool _sameTaskNumber(String left, String right) {
 }
 
 int? _taskInt(String raw) {
-  final text = raw.trim().replaceFirst(RegExp(r'^g', caseSensitive: false), '');
+  final text = foldTaskToken(raw).replaceFirst(
+    RegExp(r'^g', caseSensitive: false),
+    '',
+  );
   if (text.isEmpty) {
     return null;
   }

@@ -3,6 +3,7 @@
 座標: x = 正面図と同じ(右 +)、y = 奥行き(0 = 正面図の面、下 +)。奥行きの位置はすべて 0。
   傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
+    取り付け向き 90° のカメラは背面図を 90° 回す。
   照明: 図 2(発光面の目印がない図)の横幅を |発光の向きの y 成分| 倍。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
@@ -90,15 +91,15 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
                 d = 2 * max(lp.r_pos, lp.r_neg)
             items.append(TopItem("ellipse", f"{c.id}_レンズ", c.tip[0], 0, d * cs, d, 0, -c.tip[1], color=LENS_COLOR,
                                  owner=c.id))
-            rear = None
-            for f in range(8, 1, -1):
-                p = lib.part(c.spec.camera_model, f)
-                if p is not None and not p.has(JOIN):
-                    rear = p
-                    break
+            rear = lib.rear_part(c.spec.camera_model)
             if rear is not None:
-                items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w * cs, rear.h, 0, -c.rear[1],
-                                     rear, owner=c.id))
+                if c.spec.orientation == 90:
+                    # 回すと図の高さが左右(x)になるので、縮めるのは高さの方
+                    items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w, rear.h * cs, 90,
+                                         -c.rear[1], rear, owner=c.id))
+                else:
+                    items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w * cs, rear.h, 0,
+                                         -c.rear[1], rear, owner=c.id))
             else:
                 notes.append(f"{c.id}: カメラ背面の図がないため、平面図ではカメラを省略")
     for l in layout.lights:

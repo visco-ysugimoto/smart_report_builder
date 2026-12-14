@@ -244,6 +244,8 @@ class Asset:
     list_index: int | None = None
     file_name: str | None = None
     note: str = ""
+    # 画像ごとの判定。OK / NG / hold。展開ルールから参照できる属性。
+    verdict: str | None = None
 
 
 @dataclass
@@ -257,6 +259,8 @@ class Binding:
     font_pt: float | None = None
     # 展開後にそのスライドだけ見出しを変えた印。True のとき再展開でも 1 枚目で上書きしない。
     heading_locked: bool = False
+    # 見解や追加テキストの本文を手で書いた印。True のとき再展開のテンプレートで書き直さない。
+    text_locked: bool = False
 
 
 @dataclass
@@ -289,6 +293,8 @@ class Roi:
     custom: bool = False
     # 拡大枠の線色。"#RRGGBB"。未指定は赤。
     line_color: str | None = None
+    # 範囲を決めたときの拡大元の素材。画像を差し替えた後のずれの警告に使う。
+    source_asset_id: str | None = None
 
 
 @dataclass
@@ -342,6 +348,8 @@ class SlideInstance:
     bindings: list[Binding] = field(default_factory=list)
     rois: list[Roi] = field(default_factory=list)
     title: str = ""
+    # タイトルを手で書いた印。True のとき再展開のテンプレートで書き直さない。
+    title_locked: bool = False
 
 
 @dataclass
@@ -353,14 +361,24 @@ class LayoutDefinition:
     content_master: ContentMaster
 
 
+SLIDE_KINDS = ("auto", "manual", "section")
+
+
 @dataclass
 class ReportSlide:
-    """報告の1枚。使うレイアウトと、その枚だけの画像・ROI・タイトルを持つ。"""
+    """報告の1枚。使うレイアウトと、その枚だけの画像・ROI・タイトルを持つ。
+
+    ``kind``:
+    - ``auto``: 展開で画像を割り当てるページ
+    - ``manual``: 一覧から複製・追加したページ。再展開でも中身と位置を保ち、画像を消費しない
+    - ``section``: タイトルだけの区切りページ。``manual`` と同じく再展開で保つ
+    """
 
     id: str
     name: str
     layout_id: str
     slide: SlideInstance
+    kind: str = "auto"
 
 
 @dataclass
@@ -424,6 +442,8 @@ class PlacedElement:
     stroke_color: str | None = None
     # 文字色。"#RRGGBB"。未指定は黒。
     font_color: str | None = None
+    # 画像に載せる判定。素材の属性を配置結果へ写したもの。
+    verdict: str | None = None
 
 
 @dataclass(frozen=True)
@@ -577,6 +597,8 @@ def _placed_to_dict(element: PlacedElement) -> dict[str, Any]:
         payload["strokeColor"] = element.stroke_color
     if element.font_color is not None:
         payload["fontColor"] = element.font_color
+    if element.verdict in {"OK", "NG", "hold"}:
+        payload["verdict"] = element.verdict
     return payload
 
 
@@ -611,6 +633,7 @@ def _placed_from_dict(data: dict[str, Any]) -> PlacedElement:
         rendered_text=None if data.get("renderedText") is None else str(data["renderedText"]),
         stroke_color=_optional_str(data, "strokeColor"),
         font_color=_optional_str(data, "fontColor"),
+        verdict=data.get("verdict") if data.get("verdict") in {"OK", "NG", "hold"} else None,
     )
 
 
@@ -673,20 +696,25 @@ def _layout_from_dict(data: dict[str, Any]) -> LayoutDefinition:
 
 
 def _report_slide_to_dict(item: ReportSlide) -> dict[str, Any]:
-    return {
+    payload = {
         "id": item.id,
         "name": item.name,
         "layoutId": item.layout_id,
         "slide": _slide_to_dict(item.slide),
     }
+    if item.kind != "auto":
+        payload["kind"] = item.kind
+    return payload
 
 
 def _report_slide_from_dict(data: dict[str, Any]) -> ReportSlide:
+    kind = data.get("kind")
     return ReportSlide(
         id=str(_required(data, "id")),
         name=str(_required(data, "name")),
         layout_id=str(_required(data, "layoutId")),
         slide=_slide_from_dict(_required(data, "slide")),
+        kind=kind if kind in SLIDE_KINDS else "auto",
     )
 
 
@@ -917,6 +945,8 @@ def _asset_to_dict(asset: Asset) -> dict[str, Any]:
         payload["note"] = asset.note
     if asset.list_index is not None:
         payload["listIndex"] = asset.list_index
+    if asset.verdict in {"OK", "NG", "hold"}:
+        payload["verdict"] = asset.verdict
     return payload
 
 
@@ -939,6 +969,7 @@ def _asset_from_dict(data: dict[str, Any]) -> Asset:
         list_index=None if data.get("listIndex") is None else int(data["listIndex"]),
         file_name=_optional_str(data, "fileName"),
         note=str(data.get("note") or ""),
+        verdict=data.get("verdict") if data.get("verdict") in {"OK", "NG", "hold"} else None,
     )
 
 
@@ -954,6 +985,8 @@ def _binding_to_dict(binding: Binding) -> dict[str, Any]:
         payload["headingSize"] = binding.font_pt
     if binding.heading_locked:
         payload["headingLocked"] = True
+    if binding.text_locked:
+        payload["textLocked"] = True
     return payload
 
 
@@ -969,6 +1002,8 @@ def _slide_to_dict(slide: SlideInstance) -> dict[str, Any]:
     }
     if slide.title:
         payload["title"] = slide.title
+    if slide.title_locked:
+        payload["titleLocked"] = True
     return payload
 
 
@@ -985,6 +1020,7 @@ def _slide_from_dict(data: dict[str, Any]) -> SlideInstance:
                 else str(item["headingPlace"]),
                 font_pt=None if item.get("headingSize") is None else float(item["headingSize"]),
                 heading_locked=item.get("headingLocked") is True,
+                text_locked=item.get("textLocked") is True,
             )
         )
     rois: list[Roi] = []
@@ -996,6 +1032,7 @@ def _slide_from_dict(data: dict[str, Any]) -> SlideInstance:
         bindings=bindings,
         rois=rois,
         title=str(data.get("title") or ""),
+        title_locked=data.get("titleLocked") is True,
     )
 
 
@@ -1021,6 +1058,8 @@ def _roi_to_dict(roi: Roi) -> dict[str, Any]:
         payload["custom"] = True
     if roi.line_color:
         payload["lineColor"] = roi.line_color
+    if roi.source_asset_id:
+        payload["sourceAssetId"] = roi.source_asset_id
     if roi.inheritance != Inheritance.DETACHED:
         payload["inheritance"] = roi.inheritance.value
         payload["dx"] = roi.dx
@@ -1053,6 +1092,7 @@ def _roi_from_dict(data: dict[str, Any]) -> Roi:
         dh=float(data.get("dh", 0.0)),
         custom=data.get("custom") is True,
         line_color=_optional_str(data, "lineColor"),
+        source_asset_id=_optional_str(data, "sourceAssetId"),
     )
 
 

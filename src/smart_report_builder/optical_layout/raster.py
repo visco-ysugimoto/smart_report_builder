@@ -2,12 +2,15 @@
 
 用途: (1) PowerPoint 2016 より前の環境向けの PNG の代わりの画像、(2) アプリのプレビュー PNG。
 対応: g / rect / path(M L H V C S Q T A Z、相対座標も)/ circle / ellipse / line / polyline / polygon、
-transform、fill・stroke・stroke-width・opacity・fill-opacity・style 属性、グラデーションは平均の色。
-対応しないもの(use / image / text / clipPath / パターン)は描かない。図面の確認用として十分な精度。
+transform、fill・stroke・stroke-width・opacity・fill-opacity・style 属性、グラデーションは平均の色、
+data: URI の image(と、それを指す use)。
+対応しないもの(text / clipPath / パターン)は描かない。図面の確認用として十分な精度。
 """
 
 from __future__ import annotations
 
+import base64
+import io
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -236,6 +239,7 @@ class SvgPainter:
     def __init__(self, svg_text: str):
         self.root = ET.fromstring(svg_text)
         self.grads = {}
+        self.ids = {el.get("id"): el for el in self.root.iter() if el.get("id")}
         for el in self.root.iter():
             if _local(el.tag) in ("linearGradient", "radialGradient"):
                 cols = [_color(_style(s).get("stop-color"), {}) for s in el if _local(s.tag) == "stop"]
@@ -253,8 +257,11 @@ class SvgPainter:
 
     def _walk(self, img, el, m, inh, alpha):
         name = _local(el.tag)
+        if name in ("image", "use"):
+            self._picture(img, el, m, alpha)
+            return
         if name in ("defs", "clipPath", "linearGradient", "radialGradient", "pattern", "mask", "symbol", "text",
-                    "image", "use", "style", "title", "desc", "metadata"):
+                    "style", "title", "desc", "metadata"):
             return
         st = _style(el)
         cur = dict(inh)
@@ -300,6 +307,47 @@ class SvgPainter:
             width = max(1, round(sw * sc))
             sa = a * float(cur.get("stroke-opacity", 1) or 1)
             self._stroke(img, tsubs, stroke, width, sa)
+
+    def _picture(self, img, el, m, alpha):
+        """data: URI の画像(image、または defs の image を指す use)を貼る。clipPath は無視する。"""
+        st = _style(el)
+        num = lambda k: float((_NUM.findall(st.get(k, "0") or "0") or ["0"])[0])
+        mm = _mul(m, parse_transform(st.get("transform", ""))) if "transform" in st else m
+        if _local(el.tag) == "use":
+            href = el.get("{http://www.w3.org/1999/xlink}href") or el.get("href") or ""
+            target = self.ids.get(href.lstrip("#"))
+            if target is None or _local(target.tag) != "image":
+                return
+            mm = _mul(mm, (1, 0, 0, 1, num("x"), num("y")))
+            self._picture(img, target, mm, alpha)
+            return
+        href = el.get("{http://www.w3.org/1999/xlink}href") or el.get("href") or ""
+        if not href.startswith("data:") or "," not in href:
+            return
+        try:
+            src = Image.open(io.BytesIO(base64.b64decode(href.split(",", 1)[1]))).convert("RGBA")
+        except (ValueError, OSError):
+            return
+        iw, ih = src.size
+        w, h = num("width") or iw, num("height") or ih
+        a = _mul(mm, (w / iw, 0, 0, h / ih, num("x"), num("y")))     # 画像の px → 描画先の px
+        det = a[0] * a[3] - a[1] * a[2]
+        if abs(det) < 1e-12:
+            return
+        corners = [_ap(a, u, v) for u in (0, iw) for v in (0, ih)]
+        x0, y0 = max(0, int(min(p[0] for p in corners))), max(0, int(min(p[1] for p in corners)))
+        x1 = min(img.width, int(math.ceil(max(p[0] for p in corners))))
+        y1 = min(img.height, int(math.ceil(max(p[1] for p in corners))))
+        if x1 <= x0 or y1 <= y0:
+            return
+        # Image.transform は描画先 → 元画像の対応を使う
+        ia, ib, ic, id_ = a[3] / det, -a[2] / det, -a[1] / det, a[0] / det
+        coeffs = (ia, ib, ia * (x0 - a[4]) + ib * (y0 - a[5]),
+                  ic, id_, ic * (x0 - a[4]) + id_ * (y0 - a[5]))
+        out = src.transform((x1 - x0, y1 - y0), Image.AFFINE, coeffs, resample=Image.BILINEAR)
+        if alpha < 1:
+            out.putalpha(out.getchannel("A").point(lambda v: int(v * alpha)))
+        img.alpha_composite(out, (x0, y0))
 
     @staticmethod
     def _bbox(tsubs, img, pad=2):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import sys
@@ -33,7 +34,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("project")
     parser.add_argument("--range-to", type=int, default=0, help="終了スライド (0 で自動)")
-    parser.add_argument("--overwrite-labels", action="store_true")
+    parser.add_argument(
+        "--overwrite-labels",
+        action="store_true",
+        help="手で固定したタイトル・見解・見出し・拡大範囲もすべてテンプレートと 1 枚目に戻す",
+    )
     parser.add_argument("--preserve-existing", action="store_true")
     parser.add_argument("--asset-id", action="append")
     parser.add_argument("--preview", action="store_true")
@@ -81,11 +86,16 @@ def preview_expand(project, args: argparse.Namespace) -> dict:
             "deleted": 0,
             "total": after_count,
             "added": added,
+            "lost": [],
+            "moved": [],
+            "retitled": 0,
         }
+    report: dict = {}
     _expand_in_tray_order(
         draft,
         range_to=args.range_to or None,
         overwrite_labels=args.overwrite_labels,
+        report=report,
     )
     before = project.report_slides
     after = draft.report_slides
@@ -94,7 +104,38 @@ def preview_expand(project, args: argparse.Namespace) -> dict:
         "changed": changed,
         "deleted": max(0, len(before) - len(after)),
         "total": len(after),
+        "lost": report.get("lost", []),
+        "moved": report.get("moved", []),
+        "retitled": _retitled_count(project, draft),
+        "manual": report.get("manual", 0),
+        "displaced": report.get("displaced", []),
     }
+
+
+def _retitled_count(before_project, after_project) -> int:
+    """手で固定していない文章が、テンプレートで書き変わるページの数。"""
+    caption_id = _caption_id(after_project.content_master.root)
+    count = 0
+    for old, new in zip(before_project.report_slides, after_project.report_slides):
+        if new.kind != "auto":
+            continue
+        title_changed = not new.slide.title_locked and old.slide.title != new.slide.title
+        old_caption = _text_binding(old.slide, caption_id)
+        new_caption = _text_binding(new.slide, caption_id)
+        caption_changed = (
+            new_caption is not None
+            and not new_caption.text_locked
+            and (old_caption.text if old_caption is not None else None) != new_caption.text
+        )
+        if title_changed or caption_changed:
+            count += 1
+    return count
+
+
+def _text_binding(slide, element_id: str | None) -> Binding | None:
+    if element_id is None:
+        return None
+    return next((item for item in slide.bindings if item.element_id == element_id), None)
 
 
 def run(argv: list[str]) -> int:
@@ -114,29 +155,61 @@ def run(argv: list[str]) -> int:
     return 0
 
 
-def _expand_in_tray_order(project, *, range_to: int | None, overwrite_labels: bool) -> int:
+def _expand_in_tray_order(
+    project,
+    *,
+    range_to: int | None,
+    overwrite_labels: bool,
+    report: dict | None = None,
+) -> int:
     """取り込み順の画像を、通常表示の枠の数ごとにスライドへ割り当てる。
 
     VTV のタスクは txt ごとに別リストになる。リストの「1番目」だけを見ると、
     配置した画像が競合扱いになって1枚も載らない。
+
+    手で固定したタイトル・見解・見出し・拡大範囲は、ページ番号ではなく
+    先頭の画像についていく。``overwrite_labels`` のときは固定も含めて戻す。
+    ``report`` には失われる手修正（``lost``）と移動したページ（``moved``）を入れる。
     """
     assets = list(project.assets)
     if not assets:
         raise ValueError("展開する画像がありません")
     if not project.report_slides:
         roi_edit._ensure_deck(project)
-    layout = next(
-        (item for item in project.layouts if item.id == project.report_slides[0].layout_id),
-        None,
-    )
+    order = {asset.id: index for index, asset in enumerate(assets)}
+    full = list(project.report_slides)
+    keepers = [item for item in full if item.kind != "auto"]
+    autos = [item for item in full if item.kind == "auto"]
+    if not autos:
+        base = next((item for item in project.layouts if not roi_edit.is_section_layout(item)), None)
+        if base is None:
+            raise ValueError("レイアウトが見つからない")
+        roi_edit._append_slide(project, base)
+        autos = [project.report_slides.pop()]
+    # 画像を割り当てる順は、トレイで先にある画像を持つページから。並べ替えたページ順は最後に戻す。
+    old_page = {item.id: page for page, item in enumerate(full, start=1)}
+    autos.sort(key=lambda item: (_first_order(item.slide, order), old_page.get(item.id, len(full) + 1)))
+    layout = next((item for item in project.layouts if item.id == autos[0].layout_id), None)
     if layout is None:
         raise ValueError("レイアウトが見つからない")
+    keeper_ids = {item.id for item in keepers}
+    keeper_layouts = [
+        item for item in project.layouts if item.id in {slide.layout_id for slide in keepers}
+    ]
+    manual = [item for item in _snapshot_manual(project) if full[item.page - 1].id not in keeper_ids]
+    lost_layouts = [
+        entry for entry in _per_slide_layouts(project, layout)
+        if full[entry["page"] - 1].id not in keeper_ids
+    ]
+    previous_pages = _asset_pages(full, keeper_ids)
+    markers = _keeper_markers(full)
+    project.report_slides = autos
+    _strip_manual(project)
     # 再展開は 1 枚目の型に戻す。展開後に 1 枚だけ変えた並びはここで揃える。
     _align_slides_to_layout(project, layout)
     frames = _contain_frames(layout.content_master.root)
     if not frames:
         raise ValueError("通常表示の画像枠がありません")
-    order = {asset.id: index for index, asset in enumerate(assets)}
     preserved, last_used = _preserved_first_slide(project.report_slides[0].slide, frames, order)
     tail = assets[last_used + 1 :]
     per_slide = len(frames)
@@ -197,6 +270,23 @@ def _expand_in_tray_order(project, *, range_to: int | None, overwrite_labels: bo
     _copy_zoom_regions(project)
     _copy_frame_headings(project, _zoom_frames(layout.content_master.root))
     first = project.report_slides[0]
+    ordered = _sort_by_previous_pages(project.report_slides, previous_pages, frames)
+    project.layouts = [layout, *[item for item in keeper_layouts if item.id != layout.id]]
+    project.report_slides, displaced = _insert_keepers(ordered, keepers, markers)
+    if rule is not None:
+        rerender_labels(project, ordered)
+    if overwrite_labels:
+        lost = [entry for item in manual for entry in item.describe()]
+        moved: list[dict] = []
+    else:
+        lost, moved = _restore_manual(project, manual, layout, targets=ordered)
+    if report is not None:
+        report["lost"] = lost_layouts + lost
+        report["moved"] = moved
+        report["manual"] = len(keepers)
+        report["displaced"] = [
+            {"page": old_page[item.id], "name": item.name, "kind": item.kind} for item in displaced
+        ]
     project.active_slide_id = first.id
     project.slide = first.slide
     project.content_master = layout.content_master
@@ -206,7 +296,9 @@ def _expand_in_tray_order(project, *, range_to: int | None, overwrite_labels: bo
 def _append_unassigned(project, asset_ids: list[str] | None, range_to: int | None) -> int:
     if not project.report_slides:
         roi_edit._ensure_deck(project)
-    first = project.report_slides[0]
+    first = roi_edit.master_report(project)
+    if first is None:
+        return _expand_in_tray_order(project, range_to=range_to, overwrite_labels=False)
     layout = next(item for item in project.layouts if item.id == first.layout_id)
     frames = _contain_frames(layout.content_master.root)
     if not frames:
@@ -228,8 +320,9 @@ def _append_unassigned(project, asset_ids: list[str] | None, range_to: int | Non
     rule = layout.content_master.assignment_rule
     caption_id = _caption_id(layout.content_master.root)
     headings = _heading_snapshot(first.slide, {frame.id for frame in frames})
+    added: set[str] = set()
     for offset in range(0, len(remaining), len(frames)):
-        roi_edit._append_slide(project, layout)
+        added.add(roi_edit._append_slide(project, layout))
         report = project.report_slides[-1]
         chunk = remaining[offset:offset + len(frames)]
         for frame, asset in zip(frames, chunk):
@@ -241,7 +334,274 @@ def _append_unassigned(project, asset_ids: list[str] | None, range_to: int | Non
                 report.slide, rule, chunk, len(project.report_slides), caption_id,
                 overwrite_labels=False, assets=project.assets,
             )
+    if added:
+        _copy_zoom_regions(project, only=added)
+        _copy_frame_headings(project, _zoom_frames(layout.content_master.root), only=added)
     return len(remaining)
+
+
+def rerender_labels(project, report_slides) -> None:
+    """固定していないタイトルと見解を、いまの画像とテンプレートで書き直す。"""
+    targets = {id(item) for item in report_slides}
+    for number, report in enumerate(project.report_slides, start=1):
+        if id(report) not in targets:
+            continue
+        layout = next((item for item in project.layouts if item.id == report.layout_id), None)
+        master = layout.content_master if layout is not None else project.content_master
+        rule = master.assignment_rule
+        if rule is None:
+            continue
+        assets = {asset.id: asset for asset in project.assets}
+        chunk = []
+        for frame in _contain_frames(master.root):
+            binding = next(
+                (item for item in report.slide.bindings if item.element_id == frame.id and item.asset_id),
+                None,
+            )
+            if binding is not None and binding.asset_id in assets:
+                chunk.append(assets[binding.asset_id])
+        _apply_templates(
+            report.slide, rule, chunk, number, _caption_id(master.root),
+            overwrite_labels=False, assets=project.assets,
+        )
+
+
+@dataclass
+class _Manual:
+    """再展開の前に退避した、1 ページ分の手修正。"""
+
+    page: int
+    anchor: str | None
+    title: str | None = None
+    texts: list[Binding] = field(default_factory=list)
+    headings: list[tuple[Binding, bool]] = field(default_factory=list)
+    rois: list[tuple[Roi, str | None]] = field(default_factory=list)
+
+    def empty(self) -> bool:
+        return self.title is None and not self.texts and not self.headings and not self.rois
+
+    def describe(self) -> list[dict]:
+        entries = []
+        if self.title is not None:
+            entries.append(_lost(self.page, "title", self.title))
+        for item in self.texts:
+            entries.append(_lost(self.page, "caption", item.text or ""))
+        for item, _ in self.headings:
+            entries.append(_lost(self.page, "heading", item.text or item.element_id))
+        for roi, _ in self.rois:
+            entries.append(_lost(self.page, "roi", roi.name))
+        return entries
+
+
+def _lost(page: int, kind: str, text: str) -> dict:
+    return {"page": page, "kind": kind, "text": text}
+
+
+def _anchor(slide, frames) -> str | None:
+    """そのページの先頭の通常枠に載っている素材。手修正はこの画像のページについていく。"""
+    for frame in frames:
+        binding = next(
+            (item for item in slide.bindings if item.element_id == frame.id and item.asset_id),
+            None,
+        )
+        if binding is not None:
+            return binding.asset_id
+    return None
+
+
+def _snapshot_manual(project) -> list[_Manual]:
+    found: list[_Manual] = []
+    for page, report in enumerate(project.report_slides, start=1):
+        layout = next((item for item in project.layouts if item.id == report.layout_id), None)
+        root = (layout.content_master if layout is not None else project.content_master).root
+        contain_ids = {frame.id for frame in _contain_frames(root)}
+        slide = report.slide
+        item = _Manual(page=page, anchor=_anchor(slide, _contain_frames(root)))
+        if slide.title_locked:
+            item.title = slide.title
+        bound = {binding.element_id: binding.asset_id for binding in slide.bindings}
+        for binding in slide.bindings:
+            if binding.text_locked:
+                item.texts.append(copy.copy(binding))
+            if binding.heading_locked:
+                item.headings.append((copy.copy(binding), binding.element_id in contain_ids))
+        for roi in slide.rois:
+            if roi.custom:
+                item.rois.append((copy.copy(roi), bound.get(roi.source_element_id)))
+        if not item.empty():
+            found.append(item)
+    return found
+
+
+def _first_order(slide, order: dict[str, int]) -> float:
+    """そのページに載った画像のうち、トレイでいちばん前のものの位置。"""
+    positions = [order[item.asset_id] for item in slide.bindings if item.asset_id in order]
+    return min(positions) if positions else float("inf")
+
+
+def _asset_pages(report_slides, keeper_ids: set[str]) -> dict[str, int]:
+    """自動ページに載っていた画像と、そのページ番号。"""
+    pages: dict[str, int] = {}
+    for page, report in enumerate(report_slides, start=1):
+        if report.id in keeper_ids:
+            continue
+        for binding in report.slide.bindings:
+            if binding.asset_id:
+                pages.setdefault(binding.asset_id, page)
+    return pages
+
+
+def _keeper_markers(report_slides) -> dict[str, str | None]:
+    """手動・区切りのページごとに、直前の自動ページの先頭画像。先頭にあれば None。"""
+    markers: dict[str, str | None] = {}
+    marker: str | None = None
+    for report in report_slides:
+        if report.kind == "auto":
+            marker = _first_bound(report.slide) or marker
+        else:
+            markers[report.id] = marker
+    return markers
+
+
+def _first_bound(slide) -> str | None:
+    return next((item.asset_id for item in slide.bindings if item.asset_id), None)
+
+
+def _sort_by_previous_pages(report_slides, previous: dict[str, int], frames) -> list:
+    """自動ページを前回のページ順に戻す。新しい画像のページは、トレイで直前のページの後ろへ。"""
+    keyed = []
+    last = 0.0
+    for seq, report in enumerate(report_slides):
+        anchor = _anchor(report.slide, frames)
+        page = previous.get(anchor) if anchor is not None else None
+        if page is None:
+            keyed.append(((last, 1, seq), report))
+        else:
+            last = float(page)
+            keyed.append(((last, 0, seq), report))
+    return [report for _, report in sorted(keyed, key=lambda pair: pair[0])]
+
+
+def _insert_keepers(ordered, keepers, markers: dict[str, str | None]) -> tuple[list, list]:
+    """手動・区切りのページを、目印の画像が載ったページの後ろへ戻す。見つからなければ末尾へ。"""
+    leading = [item for item in keepers if markers.get(item.id) is None]
+    pending = [item for item in keepers if markers.get(item.id) is not None]
+    result = list(leading)
+    placed: set[str] = set()
+    for report in ordered:
+        result.append(report)
+        bound = {item.asset_id for item in report.slide.bindings if item.asset_id}
+        for keeper in pending:
+            if keeper.id not in placed and markers[keeper.id] in bound:
+                result.append(keeper)
+                placed.add(keeper.id)
+    displaced = [item for item in pending if item.id not in placed]
+    return result + displaced, displaced
+
+
+def _per_slide_layouts(project, layout) -> list[dict]:
+    """全体を揃えると失われる、ページごとに変えた並び。"""
+    names = {item.id: item.name for item in project.layouts}
+    return [
+        _lost(page, "layout", names.get(report.layout_id, report.layout_id))
+        for page, report in enumerate(project.report_slides, start=1)
+        if report.layout_id != layout.id
+    ]
+
+
+def _strip_manual(project) -> None:
+    """固定の印を外す。手修正は ``_restore_manual`` で画像に合わせて戻す。"""
+    for report in project.report_slides:
+        report.slide.title_locked = False
+        for binding in report.slide.bindings:
+            binding.text_locked = False
+            binding.heading_locked = False
+        for roi in report.slide.rois:
+            roi.custom = False
+
+
+def _restore_manual(
+    project, manual: list[_Manual], layout, *, targets=None
+) -> tuple[list[dict], list[dict]]:
+    frames = _contain_frames(layout.content_master.root)
+    text_ids = _text_ids(layout.content_master.root)
+    # 先頭の画像が 2 枚目の枠へずれても、その画像の載ったページへ戻す。
+    frame_ids = {frame.id for frame in frames}
+    allowed = None if targets is None else {id(item) for item in targets}
+    by_anchor: dict[str, tuple[int, object]] = {}
+    for page, report in enumerate(project.report_slides, start=1):
+        if allowed is not None and id(report) not in allowed:
+            continue
+        for binding in report.slide.bindings:
+            if binding.element_id in frame_ids and binding.asset_id:
+                by_anchor.setdefault(binding.asset_id, (page, report))
+    lost: list[dict] = []
+    moved: list[dict] = []
+    for item in manual:
+        hit = by_anchor.get(item.anchor) if item.anchor is not None else None
+        if hit is None:
+            lost.extend(item.describe())
+            continue
+        page, report = hit
+        slide = report.slide
+        kept = False
+        if item.title is not None:
+            slide.title = item.title
+            slide.title_locked = True
+            kept = True
+        for saved in item.texts:
+            if saved.element_id not in text_ids:
+                lost.append(_lost(item.page, "caption", saved.text or ""))
+                continue
+            target = _text_binding(slide, saved.element_id)
+            if target is None:
+                target = Binding(element_id=saved.element_id)
+                slide.bindings.append(target)
+            target.text = saved.text
+            target.text_locked = True
+            kept = True
+        for saved, is_contain in item.headings:
+            target = _text_binding(slide, saved.element_id)
+            if target is None or (is_contain and target.asset_id != saved.asset_id):
+                lost.append(_lost(item.page, "heading", saved.text or saved.element_id))
+                continue
+            target.text = saved.text
+            target.text_anchor = saved.text_anchor
+            target.font_pt = saved.font_pt
+            target.heading_locked = True
+            kept = True
+        bound = {binding.element_id: binding.asset_id for binding in slide.bindings}
+        for roi, source_asset in item.rois:
+            if source_asset is None or bound.get(roi.source_element_id) != source_asset:
+                lost.append(_lost(item.page, "roi", roi.name))
+                continue
+            current = next(
+                (other for other in slide.rois if other.zoom_element_id == roi.zoom_element_id),
+                None,
+            )
+            restored = copy.copy(roi)
+            restored.custom = True
+            restored.id = current.id if current is not None else f"{roi.id}-r{page}"
+            slide.rois = [
+                other for other in slide.rois if other.zoom_element_id != roi.zoom_element_id
+            ] + [restored]
+            kept = True
+        if kept and page != item.page:
+            moved.append({"from": item.page, "to": page})
+    return lost, moved
+
+
+def _text_ids(node) -> set[str]:
+    found: set[str] = set()
+
+    def walk(current) -> None:
+        if isinstance(current, TextNode):
+            found.add(current.id)
+        for child in getattr(current, "children", []) or []:
+            walk(child)
+
+    walk(node)
+    return found
 
 
 def _align_slides_to_layout(project, layout) -> None:
@@ -257,14 +617,20 @@ def _align_slides_to_layout(project, layout) -> None:
     project.content_master = layout.content_master
 
 
-def _copy_frame_headings(project, frames) -> None:
-    """拡大画像などの見出しを、個別に変えていない後続スライドへ写す。"""
+def _copy_frame_headings(project, frames, *, only: set[str] | None = None) -> None:
+    """拡大画像などの見出しを、個別に変えていない後続スライドへ写す。
+
+    ``only`` を渡すと、その ID のスライドだけに写す。
+    """
     frame_ids = {frame.id for frame in frames}
-    slides = project.report_slides
-    if not frame_ids or len(slides) < 2:
+    first = roi_edit.master_report(project)
+    slides = [item for item in project.report_slides if item.kind == "auto" and item is not first]
+    if not frame_ids or first is None or not slides:
         return
-    master = _heading_snapshot(slides[0].slide, frame_ids)
-    for report in slides[1:]:
+    master = _heading_snapshot(first.slide, frame_ids)
+    for report in slides:
+        if only is not None and report.id not in only:
+            continue
         prior = _heading_snapshot(report.slide, frame_ids)
         report.slide.bindings = [
             item for item in report.slide.bindings if item.element_id not in frame_ids
@@ -288,7 +654,10 @@ def _ensure_default_zoom_links(project, layout) -> None:
     sources = _contain_frames(layout.content_master.root)
     if not zooms or not sources:
         return
-    slide = project.report_slides[0].slide
+    first = roi_edit.master_report(project)
+    if first is None:
+        return
+    slide = first.slide
     linked = {roi.zoom_element_id for roi in slide.rois if roi.zoom_element_id}
     source = sources[0]
     used = {roi.id for report in project.report_slides for roi in report.slide.rois}
@@ -312,33 +681,47 @@ def _ensure_default_zoom_links(project, layout) -> None:
                 width=0.5,
                 height=0.5,
                 coord_space=CoordSpace.NORMALIZED,
+                source_asset_id=_bound_asset(slide, source.id),
             )
         )
 
 
-def _copy_zoom_regions(project) -> None:
+def _bound_asset(slide, element_id: str) -> str | None:
+    return next(
+        (item.asset_id for item in slide.bindings if item.element_id == element_id and item.asset_id),
+        None,
+    )
+
+
+def _copy_zoom_regions(project, *, only: set[str] | None = None) -> None:
     """1枚目で決めた拡大のつながりを、個別に動かしていない後続スライドへ写す。
+
+    ``only`` を渡すと、その ID のスライドだけに写す。
 
     拡大枠と拡大元の対応は、拡大元枠に素材がある後続スライドへ必ず残す。
     範囲の座標を写せるのは次のいずれかだけ。
     - 拡大元枠が 1 枚目と同じ ``asset_id``
     - 確認済み ``coordinate_transform`` が素材間にある
+    - 拡大元の 2 つの素材の縦横比が揃っている（同じカメラの別画像を想定）
 
-    解像度だけ揃っている、``same_subject`` だけ、未確認の変換では座標は写さず、
-    中央 50% の初期範囲でつながりだけ残す（拡大元の再選択を不要にする）。
+    それ以外では座標は写さず、中央 50% の初期範囲でつながりだけ残す
+    （拡大元の再選択を不要にする）。
     """
     import copy
 
-    slides = project.report_slides
-    if len(slides) < 2:
+    first = roi_edit.master_report(project)
+    slides = [item for item in project.report_slides if item.kind == "auto" and item is not first]
+    if first is None or not slides:
         return
     assets_by_id = {asset.id: asset for asset in project.assets}
-    template = slides[0].slide.rois
-    for index, report in enumerate(slides[1:], start=2):
+    template = first.slide.rois
+    for index, report in enumerate(slides, start=2):
+        if only is not None and report.id not in only:
+            continue
         if any(roi.custom for roi in report.slide.rois):
             continue
         first_assets = {
-            binding.element_id: binding.asset_id for binding in slides[0].slide.bindings
+            binding.element_id: binding.asset_id for binding in first.slide.bindings
         }
         target_assets = {
             binding.element_id: binding.asset_id for binding in report.slide.bindings
@@ -352,6 +735,7 @@ def _copy_zoom_regions(project) -> None:
             item = copy.copy(roi)
             item.id = f"{roi.id}-s{index}"
             item.custom = False
+            item.source_asset_id = target_asset_id
             if source_asset_id == target_asset_id:
                 cloned.append(item)
                 continue
@@ -368,11 +752,28 @@ def _copy_zoom_regions(project) -> None:
                 if mapped is not None:
                     cloned.append(mapped)
                     continue
+            # 同じカメラの別画像を想定し、縦横比が揃っていれば 1 枚目と同じ位置から始める。
+            if item.coord_space == CoordSpace.NORMALIZED and _same_aspect(
+                assets_by_id.get(source_asset_id), assets_by_id.get(target_asset_id)
+            ):
+                cloned.append(item)
+                continue
             # 別画像で座標を写せないときも、拡大元の指定だけは残す。
             item.x, item.y, item.width, item.height = 0.25, 0.25, 0.5, 0.5
             item.coord_space = CoordSpace.NORMALIZED
             cloned.append(item)
         report.slide.rois = cloned
+
+
+def _same_aspect(source, target) -> bool:
+    """縦横比の差が 1% 以内か。寸法が分からない素材は揃っていないものとする。"""
+    if source is None or target is None:
+        return False
+    if min(source.width_px, source.height_px, target.width_px, target.height_px) <= 0:
+        return False
+    first = source.width_px / source.height_px
+    second = target.width_px / target.height_px
+    return abs(first - second) <= 0.01 * first
 
 
 def _map_roi_through_transform(roi, matrix, *, source, target):
@@ -411,9 +812,14 @@ def _apply_templates(
     overwrite_labels: bool,
     assets,
 ) -> None:
+    """手で固定していないタイトルと見解をテンプレートで書く。
+
+    ``overwrite_labels`` のときは固定したものも書き直し、固定を外す。
+    """
     numbered = {index: asset for index, asset in enumerate(chunk)}
-    if rule.title_template and (overwrite_labels or not slide.title.strip()):
+    if rule.title_template and (overwrite_labels or not slide.title_locked):
         slide.title = render_label(rule.title_template, numbered, slide_number, assets=assets).text
+        slide.title_locked = False
     if caption_id is None:
         return
     template = next((item.template for item in rule.text_templates if item.element_id == caption_id), "")
@@ -421,10 +827,11 @@ def _apply_templates(
         return
     text = render_label(template, numbered, slide_number, assets=assets).text
     existing = [item for item in slide.bindings if item.element_id == caption_id]
-    if existing and not overwrite_labels and (existing[0].text or "").strip():
+    if existing and not overwrite_labels and existing[0].text_locked:
         return
     if existing:
         existing[0].text = text
+        existing[0].text_locked = False
         return
     slide.bindings.append(Binding(element_id=caption_id, text=text))
 

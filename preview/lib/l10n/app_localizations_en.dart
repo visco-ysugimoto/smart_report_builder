@@ -594,7 +594,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cloudClassifyHelp =>
-      'Paste the text below into the chat AI you already use. Paste the reply back here to update this list. The text contains file names only.';
+      'Paste the copied text into a chat AI. No images are included. Paste the numbered labels it returns below to update this list.';
+
+  @override
+  String cloudPromptCount(int count) {
+    return '$count file names are included. The reply should be a number and a label.';
+  }
+
+  @override
+  String get classifyChipPrefix => 'Leading mark';
+
+  @override
+  String get classifyChipPrefixInstruction =>
+      'Use the prefix before the first _ as the label. If there is no _, use the name without its extension.';
+
+  @override
+  String get classifyChipWord => 'Shared word';
+
+  @override
+  String get classifyChipWordInstruction =>
+      'Use a short word shared by many file names. Do not use serial numbers or extensions as the label.';
+
+  @override
+  String get classifyChipExisting => 'Existing groups';
+
+  @override
+  String get classifyChipExistingInstruction =>
+      'Use only the existing group names. If none fit, use Other. Do not invent a new name.';
+
+  @override
+  String get classifyChipComment => 'Comment';
+
+  @override
+  String get classifyChipCommentInstruction =>
+      'Group by the attached comment. Files with the same comment share a label. Use a short word from the comment, not the whole comment. Files without a comment are Other.';
+
+  @override
+  String get widenTray => 'Widen the list';
+
+  @override
+  String get restoreTrayWidth => 'Restore the list width';
+
+  @override
+  String get trayFullscreen => 'Show the list full screen';
+
+  @override
+  String get trayExitFullscreen => 'Leave full screen';
 
   @override
   String get copied => 'Copied';
@@ -1524,6 +1569,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutViewTop => 'Top view';
 
   @override
+  String get layoutViewRear => 'Rear view';
+
+  @override
   String get layoutShowLwd => 'Show LWD';
 
   @override
@@ -1555,6 +1603,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutOffsetX => 'Position X mm';
+
+  @override
+  String get layoutOrientation => 'Mount';
+
+  @override
+  String get layoutOrientationNormal => 'Normal';
+
+  @override
+  String get layoutOrientationRot90 => '90°';
 
   @override
   String get layoutFlags => 'Notes';
@@ -1629,4 +1686,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutAutoHint => 'Empty means automatic';
+
+  @override
+  String get layoutSectionPlacement => 'Placement';
+
+  @override
+  String get layoutSectionDisplay => 'Display';
+
+  @override
+  String get layoutZoomIn => 'Zoom in';
+
+  @override
+  String get layoutZoomOut => 'Zoom out';
+
+  @override
+  String get layoutZoomFit => 'Fit to view';
 }

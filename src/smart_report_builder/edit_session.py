@@ -33,7 +33,7 @@ from typing import Any
 
 import smart_report_builder.roi_edit as roi_edit
 from smart_report_builder.layout import layout_slide
-from smart_report_builder.models import layout_result_to_dict, project_to_dict
+from smart_report_builder.models import Project, layout_result_to_dict, project_to_dict
 from smart_report_builder.project_store import (
     project_from_stored_dict,
     _to_stored_path,
@@ -59,6 +59,50 @@ _REAL_LOAD = roi_edit.load_project
 _REAL_SAVE = roi_edit._save_outputs
 
 
+def _thumbnail(report, result) -> dict[str, Any]:
+    elements = []
+    for element in result.elements:
+        if element.kind not in {"image_frame", "text"}:
+            continue
+        rect = element.content_rect if element.kind == "image_frame" and element.content_rect else element.frame
+        item: dict[str, Any] = {"kind": element.kind, "rect": rect.to_dict()}
+        if element.asset_path:
+            item["assetPath"] = element.asset_path
+        if element.crop is not None:
+            item["crop"] = element.crop.to_dict()
+        elements.append(item)
+    return {
+        "slideId": None if report is None else report.id,
+        "kind": "auto" if report is None else report.kind,
+        "slideWidthPt": result.slide_width_pt,
+        "slideHeightPt": result.slide_height_pt,
+        "elements": elements,
+    }
+
+
+def _shared_fingerprint(project) -> str:
+    """全スライドの配置に効く入力（デザインと素材）。"""
+    from smart_report_builder.models import _asset_to_dict, _design_to_dict
+
+    return json.dumps(
+        [_design_to_dict(project.design_master), [_asset_to_dict(a) for a in project.assets]],
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+def _slide_fingerprint(shared: str, master, item, index: int) -> str:
+    from smart_report_builder.models import _content_to_dict, _slide_to_dict
+
+    return json.dumps(
+        [shared, index, _content_to_dict(master), _slide_to_dict(item.slide)],
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+
+
 class EditSession:
     def __init__(self) -> None:
         self.project = None
@@ -72,22 +116,27 @@ class EditSession:
         self.active = False
         self._saved_this_run = False
         self._record_undo = True
+        # slide_id → (入力の指紋, LayoutResult)。save / check-export で配置の再計算を避ける。
+        # 共有の型やデザインを変えた編集でも古い配置を返さないよう、指紋が一致したときだけ使う。
+        self._layout_cache: dict[str, tuple[str, Any]] = {}
 
     def open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> None:
         self._bind()
         self.active = False
+        self._layout_cache.clear()
         self.project_path = Path(project_path).resolve()
         self.layout_path = Path(layout_path).resolve() if layout_path else None
         self.pptx_path = Path(pptx_path).resolve() if pptx_path else None
         self.project = load_project(self.project_path)
         from smart_report_builder.imaging_template import refresh_template_chrome
 
-        # ヘッダー帯（グラデーション）やタイトル色の取りこぼしを直す。
+        # ヘッダー帯（グラデーション）やタイトル色の取りこぼしを直す（mtime 一致時はスキップ）。
         refresh_template_chrome(self.project)
         history = roi_edit._load_history(self.project_path)
         self.undo = [roi_edit._decode(item) for item in history["undo"]]
         self.redo = [roi_edit._decode(item) for item in history["redo"]]
         self.result = layout_slide(self.project)
+        self._store_active_layout(self.result)
         self.saved_token = self._token()
         self.active = True
 
@@ -112,10 +161,15 @@ class EditSession:
             return self._direct(argv)
         if argv[0] in {"undo", "redo"}:
             return self._history(argv[0])
+        if argv[0] == "check-export":
+            return self.check_export()
+        if argv[0] == "slide-thumbnails":
+            return self.slide_thumbnails()
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
         before_bytes = self._token()
         previous_result = self.result
+        previous_cache = dict(self._layout_cache)
         self._saved_this_run = False
         self._record_undo = True
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -128,6 +182,8 @@ class EditSession:
                     if not self.accepts(args.project):
                         raise ValueError("Project path differs from the open session")
                     slide_id = update_slide.apply_edit(self.project, args)
+                    if args.scope == "layout":
+                        self._layout_cache.clear()
                     self.note_save(self.project, record_undo=True)
                     print(f"updated {slide_id}")
                     code = 0
@@ -143,6 +199,7 @@ class EditSession:
                         self._record_undo = False
                     else:
                         applied = expand.apply_expand(self.project, args)
+                        self._layout_cache.clear()
                         self.note_save(self.project, record_undo=True)
                         slides = len(self.project.report_slides) or 1
                         print(f"expanded slides {slides} applied {applied}")
@@ -154,11 +211,13 @@ class EditSession:
         except Exception as exc:
             self.project = _project_from_bytes(before_bytes, self.project_path.parent)
             self.result = previous_result
+            self._layout_cache = previous_cache
             self._saved_this_run = False
             return self._error(str(exc))
         if code != 0:
             self.project = _project_from_bytes(before_bytes, self.project_path.parent)
             self.result = previous_result
+            self._layout_cache = previous_cache
             self._saved_this_run = False
         elif self._saved_this_run and self._record_undo:
             self.undo.append(before_bytes)
@@ -173,13 +232,82 @@ class EditSession:
             include_project=not omit_project,
         )
 
+    def check_export(self) -> dict[str, Any]:
+        """メモリ上の配置から出力前チェック。フル project/layout は返さない。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        try:
+            from smart_report_builder.cli.export_pptx import export_issues
+
+            layouts = self.layouts_for_pptx_cached()
+            payload = json.dumps(export_issues(layouts, self.project), ensure_ascii=False)
+        except Exception as exc:
+            return self._error(str(exc))
+        return self.reply(0, payload + "\n", "", include_project=False, include_layout=False)
+
+    def slide_thumbnails(self) -> dict[str, Any]:
+        """スライド一覧の縮小図用に、各ページの画像と文字の枠だけを返す。読み取りのみ。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        try:
+            layouts = self.layouts_for_pptx_cached()
+            reports = self.project.report_slides or [None]
+            payload = json.dumps(
+                [_thumbnail(report, result) for report, result in zip(reports, layouts)],
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            return self._error(str(exc))
+        return self.reply(0, payload + "\n", "", include_project=False, include_layout=False)
+
+    def layouts_for_pptx_cached(self) -> list:
+        """非アクティブスライドはキャッシュ命中時に layout_slide を省略する。"""
+        if self.project is None:
+            return []
+        result = self.result if self.result is not None else layout_slide(self.project)
+        self.result = result
+        self._store_active_layout(result)
+        project = self.project
+        if len(project.report_slides) <= 1:
+            return [result]
+        shared = _shared_fingerprint(project)
+        results = []
+        for index, item in enumerate(project.report_slides):
+            if item.id == project.active_slide_id:
+                results.append(result)
+                continue
+            layout = roi_edit._layout_by_id(project, item.layout_id)
+            key = _slide_fingerprint(shared, layout.content_master, item, index)
+            cached = self._layout_cache.get(item.id)
+            if cached is not None and cached[0] == key:
+                results.append(cached[1])
+                continue
+            computed = layout_slide(
+                Project(
+                    design_master=project.design_master,
+                    content_master=layout.content_master,
+                    assets=project.assets,
+                    slide=item.slide,
+                    datasets=project.datasets,
+                    layouts=project.layouts,
+                    report_slides=project.report_slides,
+                    active_slide_id=item.id,
+                    schema_version=project.schema_version,
+                )
+            )
+            self._layout_cache[item.id] = (key, computed)
+            results.append(computed)
+        return results
+
     def save(self, export_path: str | None = None, base_path: str | None = None) -> dict[str, Any]:
         self._bind()
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
         try:
-            result = self.result if self.result is not None else layout_slide(self.project)
-            layouts = roi_edit.layouts_for_pptx(self.project, result)
+            layouts = self.layouts_for_pptx_cached()
+            result = self.result
             export = Path(export_path).resolve() if export_path else None
             if export and export.suffix.lower() != ".pptx":
                 raise ValueError("Export requires a .pptx destination")
@@ -194,6 +322,7 @@ class EditSession:
                     files[destination] = staged
                     return staged
 
+                # export 先が作業用と同じなら作業用の二重書きをスキップ。
                 if self.pptx_path is not None and self.pptx_path != export:
                     prior = self.pptx_path if self.pptx_path.is_file() else None
                     write_pptx_slides(layouts, stage(self.pptx_path), prior_path=prior)
@@ -287,7 +416,9 @@ class EditSession:
             self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
             self.project = _project_from_bytes(nxt, self.project_path.parent)
             label = "redone\n"
+        self._layout_cache.clear()
         self.result = layout_slide(self.project)
+        self._store_active_layout(self.result)
         return self.reply(0, label, "")
 
     def _token(self) -> bytes:
@@ -315,6 +446,25 @@ class EditSession:
         self._saved_this_run = True
         self._record_undo = record_undo
         self.result = layout_slide(project)
+        # 編集したアクティブだけ更新。他スライドのキャッシュは save/check で再利用する。
+        self._store_active_layout(self.result)
+
+    def _store_active_layout(self, result) -> None:
+        if self.project is None or result is None:
+            return
+        project = self.project
+        active_id = project.active_slide_id
+        if not active_id:
+            return
+        index, item = next(
+            ((n, slide) for n, slide in enumerate(project.report_slides) if slide.id == active_id),
+            (None, None),
+        )
+        if item is None:
+            return
+        layout = roi_edit._layout_by_id(project, item.layout_id)
+        key = _slide_fingerprint(_shared_fingerprint(project), layout.content_master, item, index)
+        self._layout_cache[active_id] = (key, result)
 
     def _bind(self) -> None:
         global _CURRENT

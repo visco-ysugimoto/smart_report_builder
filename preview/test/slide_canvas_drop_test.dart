@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 
 void main() {
@@ -76,7 +77,7 @@ void main() {
                       skippedElementIds: [],
                       previewMode: 'content',
                     ),
-                    onSelectFrame: (_) {},
+                    onSelectFrame: (_, {part = SelectedPart.frame}) {},
                     onDropLibraryImage: (frameId, image) async {
                       droppedFrameId = frameId;
                       droppedImage = image;

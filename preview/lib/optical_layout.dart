@@ -152,6 +152,7 @@ class OpticalSpec {
       camera.tiltDeg = previous.tiltDeg;
       camera.wdMm = previous.wdMm;
       camera.offsetXMm = previous.offsetXMm;
+      camera.orientation = previous.orientation;
     }
     for (final light in equipment.lights) {
       final previous = previousLights[(light.stage, light.id, light.model)];
@@ -214,6 +215,7 @@ class OpticalStage {
 
   bool get showsFront => views.contains('front');
   bool get showsTop => views.contains('top');
+  bool get showsRear => views.contains('rear');
 
   factory OpticalStage.fromJson(Map<String, dynamic> json) {
     final area = json['area_pt'];
@@ -273,6 +275,7 @@ class OpticalCamera {
     this.wdCatalogMm,
     this.tiltDeg,
     this.offsetXMm,
+    this.orientation = 0,
     List<String>? flags,
   }) : flags = flags ?? [];
 
@@ -287,6 +290,9 @@ class OpticalCamera {
   double? wdCatalogMm;
   double? tiltDeg;
   double? offsetXMm;
+
+  /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転。
+  int orientation;
   List<String> flags;
 
   factory OpticalCamera.fromJson(Map<String, dynamic> json) {
@@ -304,6 +310,7 @@ class OpticalCamera {
       wdCatalogMm: _asDouble(json['wd_catalog_mm']),
       tiltDeg: _asDouble(json['tilt_deg']),
       offsetXMm: _asDouble(json['offset_x_mm']),
+      orientation: _asInt(json['orientation']) == 90 ? 90 : 0,
       flags: _asStringList(json['flags']),
     );
   }
@@ -321,6 +328,7 @@ class OpticalCamera {
       'wd_catalog_mm': wdCatalogMm,
       'tilt_deg': tiltDeg,
       'offset_x_mm': offsetXMm,
+      'orientation': orientation,
       'flags': flags,
     };
   }
@@ -607,6 +615,7 @@ void resetStageInputs(OpticalSpec spec, String stageName) {
     camera.tiltDeg = null;
     camera.wdMm = null;
     camera.offsetXMm = null;
+    camera.orientation = 0;
   }
   for (final light in spec.lightsOf(stageName)) {
     light.distanceMm = null;

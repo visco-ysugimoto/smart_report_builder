@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -6,23 +7,105 @@ import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
 class SlideSummary {
-  SlideSummary({required this.id, required this.name, required this.title, this.sourceNames = ''});
+  SlideSummary({
+    required this.id,
+    required this.name,
+    required this.title,
+    this.sourceNames = '',
+    this.kind = 'auto',
+  });
 
   final String id;
   final String name;
   final String title;
   final String sourceNames;
+
+  /// `auto`（展開で作るページ）、`manual`（手で足したページ）、`section`（区切り）。
+  final String kind;
 }
 
-/// 左側のサムネイルタイムライン。スライド順と選択を扱う。
-class ThumbnailStrip extends StatelessWidget {
+/// 縮小図の 1 要素。座標はスライドの pt。
+class ThumbElement {
+  ThumbElement({required this.kind, required this.rect, this.assetPath, this.crop});
+
+  final String kind;
+  final Rect rect;
+  final String? assetPath;
+
+  /// 画像の切り出し。0〜1 の割合。
+  final Rect? crop;
+}
+
+class SlideThumb {
+  SlideThumb({required this.width, required this.height, required this.elements});
+
+  final double width;
+  final double height;
+  final List<ThumbElement> elements;
+
+  static Map<String, SlideThumb> parseAll(List<Map<String, dynamic>> raw) {
+    Rect? rect(Object? value) {
+      if (value is! Map) return null;
+      double read(String key) => (value[key] as num?)?.toDouble() ?? 0;
+      return Rect.fromLTWH(read('x'), read('y'), read('width'), read('height'));
+    }
+
+    return {
+      for (final item in raw)
+        if (item['slideId'] is String)
+          item['slideId'] as String: SlideThumb(
+            width: (item['slideWidthPt'] as num?)?.toDouble() ?? 960,
+            height: (item['slideHeightPt'] as num?)?.toDouble() ?? 540,
+            elements: [
+              for (final element in (item['elements'] as List? ?? const []).whereType<Map>())
+                if (rect(element['rect']) != null)
+                  ThumbElement(
+                    kind: '${element['kind']}',
+                    rect: rect(element['rect'])!,
+                    assetPath: element['assetPath'] as String?,
+                    crop: rect(element['crop']),
+                  ),
+            ],
+          ),
+    };
+  }
+}
+
+enum SlideMenuAction { up, down, duplicate, addEmpty, addSection, delete }
+
+/// 左側のサムネイルタイムライン。スライド順と選択、並べ替えなどのページ操作を扱う。
+class ThumbnailStrip extends StatefulWidget {
   const ThumbnailStrip({super.key});
+
+  @override
+  State<ThumbnailStrip> createState() => _ThumbnailStripState();
+}
+
+class _ThumbnailStripState extends State<ThumbnailStrip> {
+  Map<String, SlideThumb> _thumbs = const {};
+  String? _loadedFor;
+  int _generation = 0;
+
+  void _scheduleThumbnails(String? projectJson) {
+    if (projectJson == null || projectJson == _loadedFor) return;
+    _loadedFor = projectJson;
+    final generation = ++_generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || generation != _generation) return;
+      final raw = await AppScope.serviceOf(context).loadThumbnails();
+      if (!mounted || generation != _generation || raw == null) return;
+      setState(() => _thumbs = SlideThumb.parseAll(raw));
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final l10n = AppLocalizations.of(context);
     final slides = _parseSlides(state.projectJson);
+    if (slides.length > 1 || slides.any((slide) => slide.kind != 'auto')) {
+      _scheduleThumbnails(state.projectJson);
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -55,26 +138,41 @@ class ThumbnailStrip extends StatelessWidget {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     )
-                  : ListView.separated(
+                  : ReorderableListView.builder(
                       key: const Key('timeline-list'),
+                      buildDefaultDragHandles: false,
                       itemCount: slides.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      onReorderItem: (from, to) {
+                        if (to == from) return;
+                        AppScope.serviceOf(context).moveSlide(slides[from].id, to);
+                      },
                       itemBuilder: (context, index) {
                         final slide = slides[index];
                         final selected =
                             slide.id == state.selectedSlideId ||
                             (state.selectedSlideId == null && index == 0);
-                        return _SlideTile(
-                          index: index + 1,
-                          slide: slide,
-                          selected: selected,
-                          onTap: () {
-                            if (slides.length > 1) {
-                              AppScope.serviceOf(
-                                context,
-                              ).activateSlide(slide.id);
-                            }
-                          },
+                        return Padding(
+                          key: ValueKey('timeline-item:${slide.id}'),
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ReorderableDelayedDragStartListener(
+                            index: index,
+                            enabled: slides.length > 1,
+                            child: _SlideTile(
+                              index: index + 1,
+                              slide: slide,
+                              thumb: _thumbs[slide.id],
+                              selected: selected,
+                              canMoveUp: index > 0,
+                              canMoveDown: index < slides.length - 1,
+                              canDelete: slides.length > 1,
+                              onTap: () {
+                                if (slides.length > 1) {
+                                  AppScope.serviceOf(context).activateSlide(slide.id);
+                                }
+                              },
+                              onAction: (action) => _run(context, action, slide, index),
+                            ),
+                          ),
                         );
                       },
                     ),
@@ -83,6 +181,50 @@ class ThumbnailStrip extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _run(
+    BuildContext context,
+    SlideMenuAction action,
+    SlideSummary slide,
+    int index,
+  ) async {
+    final service = AppScope.serviceOf(context);
+    switch (action) {
+      case SlideMenuAction.up:
+        await service.moveSlide(slide.id, index - 1);
+      case SlideMenuAction.down:
+        await service.moveSlide(slide.id, index + 1);
+      case SlideMenuAction.duplicate:
+        await service.duplicateSlide(slide.id);
+      case SlideMenuAction.addEmpty:
+        await service.addSlideAfter(slide.id, 'manual');
+      case SlideMenuAction.addSection:
+        await service.addSlideAfter(slide.id, 'section');
+      case SlideMenuAction.delete:
+        final japanese = Localizations.localeOf(context).languageCode == 'ja';
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(japanese ? 'ページを削除' : 'Delete page'),
+            content: Text(japanese
+                ? 'P. ${index + 1} を削除します。元に戻すで戻せます。'
+                : 'Delete page ${index + 1}. You can undo this.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(japanese ? 'キャンセル' : 'Cancel'),
+              ),
+              FilledButton(
+                key: const Key('timeline-delete-confirm'),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(japanese ? '削除' : 'Delete'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true) await service.removeSlide(slide.id);
+    }
   }
 
   List<SlideSummary> _parseSlides(String? json) {
@@ -113,6 +255,7 @@ class ThumbnailStrip extends StatelessWidget {
                 sourceNames: sourceNames(raw['slide']),
                 name: '${raw['name']}',
                 title: '${(raw['slide'] as Map?)?['title'] ?? ''}',
+                kind: raw['kind'] is String ? raw['kind'] as String : 'auto',
               ),
         ];
       }
@@ -138,19 +281,83 @@ class _SlideTile extends StatelessWidget {
   const _SlideTile({
     required this.index,
     required this.slide,
+    required this.thumb,
     required this.selected,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.canDelete,
     required this.onTap,
+    required this.onAction,
   });
 
   final int index;
   final SlideSummary slide;
+  final SlideThumb? thumb;
   final bool selected;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final bool canDelete;
   final VoidCallback onTap;
+  final ValueChanged<SlideMenuAction> onAction;
+
+  List<PopupMenuEntry<SlideMenuAction>> _items(bool japanese) => [
+        PopupMenuItem(
+          value: SlideMenuAction.up,
+          enabled: canMoveUp,
+          child: Text(japanese ? '上へ' : 'Move up'),
+        ),
+        PopupMenuItem(
+          value: SlideMenuAction.down,
+          enabled: canMoveDown,
+          child: Text(japanese ? '下へ' : 'Move down'),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          key: Key('timeline-duplicate:${slide.id}'),
+          value: SlideMenuAction.duplicate,
+          enabled: slide.kind != 'section',
+          child: Text(japanese ? '複製' : 'Duplicate'),
+        ),
+        PopupMenuItem(
+          key: Key('timeline-add-empty:${slide.id}'),
+          value: SlideMenuAction.addEmpty,
+          child: Text(japanese ? '後ろに空のページを追加' : 'Add empty page after'),
+        ),
+        PopupMenuItem(
+          key: Key('timeline-add-section:${slide.id}'),
+          value: SlideMenuAction.addSection,
+          child: Text(japanese ? '後ろに区切りページを追加' : 'Add section page after'),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          key: Key('timeline-delete:${slide.id}'),
+          value: SlideMenuAction.delete,
+          enabled: canDelete,
+          child: Text(japanese ? '削除' : 'Delete'),
+        ),
+      ];
+
+  Future<void> _openMenuAt(BuildContext context, Offset position) async {
+    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final action = await showMenu<SlideMenuAction>(
+      context: context,
+      position: RelativeRect.fromRect(position & const Size(1, 1), Offset.zero & overlay.size),
+      items: _items(japanese),
+    );
+    if (action != null) onAction(action);
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final badge = switch (slide.kind) {
+      'manual' => japanese ? '手動' : 'Manual',
+      'section' => japanese ? '区切り' : 'Section',
+      _ => null,
+    };
     return Material(
       color: selected
           ? scheme.primaryContainer.withValues(alpha: 0.5)
@@ -160,8 +367,9 @@ class _SlideTile extends StatelessWidget {
         key: Key('timeline-tile:${slide.id}'),
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
+        onSecondaryTapDown: (details) => _openMenuAt(context, details.globalPosition),
         child: Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
@@ -171,28 +379,49 @@ class _SlideTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected ? scheme.primary : scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '$index',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                    color: selected ? Colors.white : scheme.onSurfaceVariant,
+              Column(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected ? scheme.primary : scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '$index',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                        color: selected ? Colors.white : scheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              if (thumb != null) ...[
+                SizedBox(width: 72, child: _Thumbnail(thumb: thumb!, slideId: slide.id)),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (badge != null)
+                      Container(
+                        key: Key('timeline-badge:${slide.id}'),
+                        margin: const EdgeInsets.only(bottom: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: slide.kind == 'section'
+                              ? scheme.tertiaryContainer
+                              : scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(badge, style: const TextStyle(fontSize: 10)),
+                      ),
                     Text(
                       slide.title.isEmpty
                           ? localizeUiLabel(slide.name, l10n)
@@ -213,9 +442,103 @@ class _SlideTile extends StatelessWidget {
                   ],
                 ),
               ),
+              PopupMenuButton<SlideMenuAction>(
+                key: Key('timeline-menu:${slide.id}'),
+                tooltip: japanese ? 'ページの操作' : 'Page actions',
+                icon: const Icon(Icons.more_vert, size: 18),
+                padding: EdgeInsets.zero,
+                onSelected: onAction,
+                itemBuilder: (context) => _items(japanese),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// ページの縮小図。画像は実画像、文字は灰色の帯で描く。
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({required this.thumb, required this.slideId});
+
+  final SlideThumb thumb;
+  final String slideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final aspect = thumb.height <= 0 ? 16 / 9 : thumb.width / thumb.height;
+    return AspectRatio(
+      key: Key('timeline-thumb:$slideId'),
+      aspectRatio: aspect,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = constraints.maxWidth / (thumb.width <= 0 ? 1 : thumb.width);
+            return ClipRect(
+              child: Stack(
+                children: [
+                  for (final element in thumb.elements)
+                    Positioned(
+                      left: element.rect.left * scale,
+                      top: element.rect.top * scale,
+                      width: element.rect.width * scale,
+                      height: element.rect.height * scale,
+                      child: element.kind == 'image_frame' && element.assetPath != null
+                          ? _ThumbImage(path: element.assetPath!, crop: element.crop)
+                          : element.kind == 'text'
+                              ? Container(color: Colors.grey.shade300)
+                              : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ThumbImage extends StatelessWidget {
+  const _ThumbImage({required this.path, required this.crop});
+
+  final String path;
+  final Rect? crop;
+
+  @override
+  Widget build(BuildContext context) {
+    final crop = this.crop;
+    final image = Image.file(
+      File(path),
+      fit: BoxFit.fill,
+      cacheWidth: 160,
+      errorBuilder: (_, _, _) => Container(color: Colors.grey.shade200),
+    );
+    if (crop == null || crop.width <= 0 || crop.height <= 0) {
+      return SizedBox.expand(child: image);
+    }
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final fullWidth = constraints.maxWidth / crop.width;
+          final fullHeight = constraints.maxHeight / crop.height;
+          return OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: fullWidth,
+            maxWidth: fullWidth,
+            minHeight: fullHeight,
+            maxHeight: fullHeight,
+            child: Transform.translate(
+              offset: Offset(-crop.left * fullWidth, -crop.top * fullHeight),
+              child: SizedBox(width: fullWidth, height: fullHeight, child: image),
+            ),
+          );
+        },
       ),
     );
   }

@@ -19,7 +19,8 @@ from typing import Any
 SCHEMA_VERSION = 1
 
 PATTERNS = ("並列", "対向(上下)", "対向(左右)", "直角", "V字")
-VIEWS = ("front", "top")
+VIEWS = ("front", "top", "rear")
+ORIENTATIONS = (0, 90)
 LIGHT_KINDS = ("front", "backlight")
 _LIGHT_KIND_ALIASES = {
     "front": "front", "フロント": "front", "frontlight": "front",
@@ -81,6 +82,7 @@ class Camera:
     wd_catalog_mm: float | None = None    # Master(レンズ) の WD(図面に WD がないときだけ使う)
     tilt_deg: float | None = None         # None = ステージの配置パターンが決める
     offset_x_mm: float | None = None      # ピント面中心の左右位置。None = パターンが決める
+    orientation: int = 0                  # 取り付け向き(光軸まわり)。0 = 通常(ケーブル図 1)、90 = 90° 回転(ケーブル図 2)
     flags: list[str] = field(default_factory=list)
 
 
@@ -192,7 +194,7 @@ class LayoutSpec:
             stage.params = [float(v) for v in stage.params]
             bad = [v for v in stage.views if v not in VIEWS]
             if bad or not stage.views:
-                errors.append(f"{stage.name}: views は front / top から選んでください({stage.views})")
+                errors.append(f"{stage.name}: views は front / top / rear から選んでください({stage.views})")
             if stage.pattern == "並列" and stage.params and stage.params[0] <= 0:
                 errors.append(f"{stage.name}: 並列の間隔は正の数にしてください")
             if stage.area_pt is not None and (len(stage.area_pt) != 4 or min(stage.area_pt[2:]) <= 0):
@@ -207,6 +209,12 @@ class LayoutSpec:
                 errors.append(f"{cam.id}: カメラとレンズの型式は必須です")
             if cam.wd_mm is not None and cam.wd_mm <= 0:
                 errors.append(f"{cam.id}: WD は正の数にしてください")
+            try:
+                cam.orientation = int(cam.orientation or 0)
+            except (TypeError, ValueError):
+                cam.orientation = -1
+            if cam.orientation not in ORIENTATIONS:
+                errors.append(f"{cam.id}: 取り付け向きは 0 か 90 にしてください")
         light_ids = [l.id for l in self.lights]
         if len(set(light_ids)) != len(light_ids):
             errors.append("照明 id が重複しています")
@@ -288,6 +296,8 @@ def json_schema() -> dict[str, Any]:
                     "cable_model": {"type": ["string", "null"]}, "table_cable_model": {"type": ["string", "null"]},
                     "wd_mm": num_or_null, "wd_catalog_mm": num_or_null,
                     "tilt_deg": num_or_null, "offset_x_mm": num_or_null,
+                    "orientation": {"enum": list(ORIENTATIONS), "default": 0,
+                                    "description": "取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転(ケーブル図 2、背面図を 90° 回す)"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},
             "lights": {"type": "array", "items": {

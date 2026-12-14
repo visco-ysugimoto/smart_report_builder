@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/image_library.dart';
+import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
+import 'package:smart_report_preview/widgets/image_facts.dart';
 
 AppLocalizations get _l => AppLocale.current;
 
@@ -20,34 +23,22 @@ class SlideCanvas extends StatelessWidget {
   const SlideCanvas({
     required this.result,
     this.selectedFrameId,
+    this.selectedPart = SelectedPart.frame,
     this.onSelectFrame,
     this.onDropLibraryImage,
-    this.onRoleChange,
-    this.onZoomSource,
     this.onMoveZoomRegion,
-    this.onHeading,
-    this.onHeadingPlace,
-    this.onHeadingSize,
-    this.onTextSize,
     this.onMoveText,
     this.onCaptionHeight,
-    this.onTextBody,
-    this.onTextBorder,
-    this.onTextColor,
-    this.onZoomColor,
-    this.onDeleteText,
     this.onResizeFrame,
     super.key,
   });
 
   final LayoutResult? result;
   final String? selectedFrameId;
-  final ValueChanged<String?>? onSelectFrame;
+  final SelectedPart selectedPart;
+  final void Function(String? id, {SelectedPart part})? onSelectFrame;
   final Future<void> Function(String frameId, LibraryImage image)?
   onDropLibraryImage;
-  final Future<void> Function(String frameId, String role)? onRoleChange;
-  final Future<void> Function(String zoomFrameId, String sourceFrameId)?
-  onZoomSource;
   final Future<void> Function(
     String zoomFrameId,
     double x,
@@ -56,10 +47,6 @@ class SlideCanvas extends StatelessWidget {
     double height,
   )?
   onMoveZoomRegion;
-  final Future<void> Function(String frameId, String text)? onHeading;
-  final Future<void> Function(String frameId, String place)? onHeadingPlace;
-  final Future<void> Function(String frameId, double size)? onHeadingSize;
-  final Future<void> Function(String textId, double size)? onTextSize;
   final Future<void> Function(
     String textId,
     double x,
@@ -69,11 +56,6 @@ class SlideCanvas extends StatelessWidget {
   )?
   onMoveText;
   final Future<void> Function(String textId, double height)? onCaptionHeight;
-  final Future<void> Function(String textId, String text)? onTextBody;
-  final Future<void> Function(String textId, String color)? onTextBorder;
-  final Future<void> Function(String textId, String color)? onTextColor;
-  final Future<void> Function(String zoomFrameId, String color)? onZoomColor;
-  final Future<void> Function(String textId)? onDeleteText;
   final Future<void> Function(
     String frameId,
     double x,
@@ -108,9 +90,11 @@ class SlideCanvas extends StatelessWidget {
                   result: current,
                   scale: scale,
                   selectedFrameId: selectedFrameId,
-                  onSelectFrame: (id) {
-                    onSelectFrame?.call(id);
-                  },
+                  selectedPart: selectedPart,
+                  onSelectFrame:
+                      (id, {SelectedPart part = SelectedPart.frame}) {
+                        onSelectFrame?.call(id, part: part);
+                      },
                   onDropLibraryImage: onDropLibraryImage,
                   onMoveZoomRegion: onMoveZoomRegion,
                   onMoveText: onMoveText,
@@ -119,46 +103,6 @@ class SlideCanvas extends StatelessWidget {
                 ),
               ),
             ),
-            if (_selectedElement(current) case final selected?
-                when selected.roleId != 'caption')
-              _DraggableInspector(
-                preferLeft: _preferInspectorLeft(
-                  viewport: constraints.biggest,
-                  slideSize: scaledSize,
-                  slideWidthPt: current.slideWidthPt,
-                  selected: selected,
-                ),
-                viewport: constraints.biggest,
-                resetToken: selected.elementId,
-                child: selected.kind == 'text'
-                    ? _TextInspector(
-                        element: selected,
-                        onTextBody: onTextBody,
-                        onTextSize: onTextSize,
-                        onTextBorder: onTextBorder,
-                        onTextColor: onTextColor,
-                        onDeleteText: onDeleteText,
-                        onClose: () => onSelectFrame?.call(null),
-                      )
-                    : _FrameInspector(
-                        frame: selected,
-                        sourceFrames: [
-                          for (final element in current.elements)
-                            if (element.kind == 'image_frame' &&
-                                element.fitMode == 'contain')
-                              element,
-                        ],
-                        linkedRoi: _roiForZoom(current, selected.elementId),
-                        onRoleChange: onRoleChange,
-                        onZoomSource: onZoomSource,
-                        onZoomColor: onZoomColor,
-                        onHeading: onHeading,
-                        onHeadingPlace: onHeadingPlace,
-                        onHeadingSize: onHeadingSize,
-                        onResizeFrame: onResizeFrame,
-                        onClose: () => onSelectFrame?.call(null),
-                      ),
-              ),
             if (current.violations.isNotEmpty)
               Positioned(
                 left: 8,
@@ -167,50 +111,13 @@ class SlideCanvas extends StatelessWidget {
                   violations: current.violations,
                   elements: current.elements,
                   color: scheme.error,
-                  onSelect: onSelectFrame,
+                  onSelect: (id) => onSelectFrame?.call(id),
                 ),
               ),
           ],
         );
       },
     );
-  }
-
-  PlacedElement? _selectedElement(LayoutResult r) {
-    if (selectedFrameId == null) return null;
-    for (final element in r.elements) {
-      if (element.elementId == selectedFrameId &&
-          (element.kind == 'image_frame' || element.kind == 'text')) {
-        return element;
-      }
-    }
-    return null;
-  }
-
-  PlacedElement? _roiForZoom(LayoutResult r, String zoomFrameId) {
-    for (final element in r.elements) {
-      if (element.kind == 'roi' && element.zoomElementId == zoomFrameId) {
-        return element;
-      }
-    }
-    return null;
-  }
-
-  /// 選択枠の側と反対を初期位置にする（ユーザーはドラッグで移動できる）。
-  bool _preferInspectorLeft({
-    required Size viewport,
-    required Size slideSize,
-    required double slideWidthPt,
-    required PlacedElement selected,
-  }) {
-    final slideLeft = ((viewport.width - slideSize.width) / 2).clamp(
-      0.0,
-      viewport.width,
-    );
-    final scale = slideWidthPt <= 0 ? 1.0 : slideSize.width / slideWidthPt;
-    final frameCenterX =
-        slideLeft + (selected.frame.x + selected.frame.width / 2) * scale;
-    return frameCenterX >= viewport.width / 2;
   }
 
   double _fitScale(Size viewport, Size slide) {
@@ -232,6 +139,7 @@ class _SlideBoard extends StatefulWidget {
     required this.result,
     required this.scale,
     required this.selectedFrameId,
+    required this.selectedPart,
     required this.onSelectFrame,
     required this.onDropLibraryImage,
     required this.onMoveZoomRegion,
@@ -243,7 +151,8 @@ class _SlideBoard extends StatefulWidget {
   final LayoutResult result;
   final double scale;
   final String? selectedFrameId;
-  final ValueChanged<String?> onSelectFrame;
+  final SelectedPart selectedPart;
+  final void Function(String? id, {SelectedPart part}) onSelectFrame;
   final Future<void> Function(String frameId, LibraryImage image)?
   onDropLibraryImage;
   final Future<void> Function(
@@ -297,7 +206,9 @@ class _SlideBoardState extends State<_SlideBoard> {
   LayoutResult get result => widget.result;
   double get scale => widget.scale;
   String? get selectedFrameId => widget.selectedFrameId;
-  ValueChanged<String?> get onSelectFrame => widget.onSelectFrame;
+  SelectedPart get selectedPart => widget.selectedPart;
+  void Function(String? id, {SelectedPart part}) get onSelectFrame =>
+      widget.onSelectFrame;
   Future<void> Function(String textId, double height)? get onCaptionHeight =>
       widget.onCaptionHeight;
   Future<void> Function(String frameId, LibraryImage image)?
@@ -329,9 +240,10 @@ class _SlideBoardState extends State<_SlideBoard> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final dpr = MediaQuery.devicePixelRatioOf(context);
-                    final cacheW = (constraints.maxWidth * dpr)
-                        .round()
-                        .clamp(256, 2048);
+                    final cacheW = (constraints.maxWidth * dpr).round().clamp(
+                      256,
+                      2048,
+                    );
                     return Image.file(
                       File(result.chromeImage!),
                       fit: BoxFit.fill,
@@ -440,26 +352,40 @@ class _SlideBoardState extends State<_SlideBoard> {
         );
       },
     );
+    final imageSelected = selected && selectedPart == SelectedPart.frame;
+    final headingSelected = selected && selectedPart == SelectedPart.heading;
     final widgets = <Widget>[_positioned(element.frame, child: child)];
-    if (hasImage) widgets.add(_picture(context, element, selected));
+    if (hasImage) widgets.add(_picture(context, element, imageSelected));
     final label = _shownLabel(element);
     final heading = (element.renderedText ?? element.text ?? '').trim();
     if (label != null && heading.isNotEmpty) {
       widgets.add(
         _positioned(
           label,
-          child: Text(
-            heading,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: element.textAnchor == 'below'
-                ? TextAlign.center
-                : TextAlign.start,
-            style: TextStyle(
-              fontSize: (element.fontPt ?? 14) * scale,
-              fontWeight: FontWeight.w700,
-              height: 1.1,
-              color: scheme.onSurface,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () =>
+                onSelectFrame(element.elementId, part: SelectedPart.heading),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: headingSelected
+                    ? Border.all(color: scheme.primary, width: 1.5)
+                    : null,
+              ),
+              child: Text(
+                heading,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: element.textAnchor == 'below'
+                    ? TextAlign.center
+                    : TextAlign.start,
+                style: TextStyle(
+                  fontSize: (element.fontPt ?? 14) * scale,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  color: scheme.onSurface,
+                ),
+              ),
             ),
           ),
         ),
@@ -484,9 +410,10 @@ class _SlideBoardState extends State<_SlideBoard> {
           : LayoutBuilder(
               builder: (context, constraints) {
                 final dpr = MediaQuery.devicePixelRatioOf(context);
-                final cacheW = (constraints.maxWidth * dpr * 1.2)
-                    .round()
-                    .clamp(400, 1600);
+                final cacheW = (constraints.maxWidth * dpr * 1.2).round().clamp(
+                  400,
+                  1600,
+                );
                 return Image.file(
                   File(element.assetPath!),
                   fit: BoxFit.fill,
@@ -518,6 +445,7 @@ class _SlideBoardState extends State<_SlideBoard> {
             ),
           ),
         ),
+        Positioned.fill(child: ImageMarkOverlay(element: element)),
         if (selected && element.groupFrame != null)
           for (final handle in const [
             (horizontal: -1, vertical: 0),
@@ -755,9 +683,7 @@ class _SlideBoardState extends State<_SlideBoard> {
         color: Colors.white,
         border: selected
             ? Border.all(color: scheme.primary, width: 2)
-            : (stroke == null
-                  ? null
-                  : Border.all(color: stroke, width: 1)),
+            : (stroke == null ? null : Border.all(color: stroke, width: 1)),
       ),
       child: Text(
         text.isEmpty ? _l.captionPlaceholder : text,
@@ -1330,134 +1256,117 @@ class _CroppedImage extends StatelessWidget {
   }
 }
 
-const _inspectorPanelWidth = 240.0;
+/// 右ペインに出す対象。部品を選んでいないときはスライドのテンプレート。
+enum InspectorFocus { template, image, heading, caption, text }
 
-/// 編集パネル。初期位置は選択枠の反対側。ハンドルで任意位置へ移動できる。
-class _DraggableInspector extends StatefulWidget {
-  const _DraggableInspector({
-    required this.preferLeft,
-    required this.viewport,
-    required this.resetToken,
-    required this.child,
-  });
-
-  final bool preferLeft;
-  final Size viewport;
-  final Object resetToken;
-  final Widget child;
-
-  @override
-  State<_DraggableInspector> createState() => _DraggableInspectorState();
-}
-
-class _DraggableInspectorState extends State<_DraggableInspector> {
-  Offset? _pos;
-
-  @override
-  void didUpdateWidget(covariant _DraggableInspector oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.resetToken != widget.resetToken) {
-      _pos = null;
+InspectorFocus inspectorFocus(AppState state) {
+  final result = state.result;
+  final frameId = state.selectedFrameId;
+  if (result == null || frameId == null) return InspectorFocus.template;
+  for (final element in result.elements) {
+    if (element.elementId != frameId) continue;
+    if (element.kind == 'image_frame') {
+      return state.selectedPart == SelectedPart.heading
+          ? InspectorFocus.heading
+          : InspectorFocus.image;
+    }
+    if (element.kind == 'text') {
+      return element.roleId == 'caption'
+          ? InspectorFocus.caption
+          : InspectorFocus.text;
     }
   }
+  return InspectorFocus.template;
+}
 
-  Offset _defaultPos() {
-    const margin = 12.0;
-    final maxLeft = (widget.viewport.width - _inspectorPanelWidth).clamp(
-      0.0,
-      double.infinity,
-    );
-    final left = widget.preferLeft ? margin : maxLeft - margin;
-    return Offset(left.clamp(0.0, maxLeft), margin);
-  }
+/// 選択中の画像枠の設定。画像本体と見出しで出す項目を分ける。
+class SelectedFrameProperties extends StatelessWidget {
+  const SelectedFrameProperties({super.key, this.part = SelectedPart.frame});
+
+  final SelectedPart part;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final maxLeft = (widget.viewport.width - _inspectorPanelWidth).clamp(
-      0.0,
-      double.infinity,
+    final state = AppScope.stateOf(context);
+    final service = AppScope.serviceOf(context);
+    final result = state.result;
+    final frameId = state.selectedFrameId;
+    if (result == null || frameId == null) return const SizedBox.shrink();
+    PlacedElement? frame;
+    for (final element in result.elements) {
+      if (element.elementId == frameId && element.kind == 'image_frame') {
+        frame = element;
+        break;
+      }
+    }
+    if (frame == null) return const SizedBox.shrink();
+    final sources = [
+      for (final element in result.elements)
+        if (element.kind == 'image_frame' && element.fitMode == 'contain')
+          element,
+    ];
+    PlacedElement? roi;
+    for (final element in result.elements) {
+      if (element.kind == 'roi' && element.zoomElementId == frame.elementId) {
+        roi = element;
+        break;
+      }
+    }
+    final fact = imageFactForFrame(
+      state.projectJson,
+      state.selectedSlideId,
+      frame.elementId,
     );
-    final maxTop = (widget.viewport.height - 64).clamp(0.0, double.infinity);
-    final pos = _pos ?? _defaultPos();
-    final left = pos.dx.clamp(0.0, maxLeft);
-    final top = pos.dy.clamp(0.0, maxTop);
-
-    return Positioned(
-      left: left,
-      top: top,
-      child: Material(
-        elevation: 6,
-        borderRadius: BorderRadius.circular(10),
-        color: Colors.white,
-        child: SizedBox(
-          width: _inspectorPanelWidth,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MouseRegion(
-                cursor: SystemMouseCursors.move,
-                child: GestureDetector(
-                  onPanUpdate: (details) {
-                    setState(() {
-                      final base = _pos ?? _defaultPos();
-                      _pos = Offset(
-                        (base.dx + details.delta.dx).clamp(0.0, maxLeft),
-                        (base.dy + details.delta.dy).clamp(0.0, maxTop),
-                      );
-                    });
-                  },
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest.withValues(
-                        alpha: 0.55,
-                      ),
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(10),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.drag_indicator,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            _l.moveEditPanel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: widget.child,
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 6),
+        const Divider(height: 1),
+        const SizedBox(height: 6),
+        FramePropertyPanel(
+          frame: frame,
+          sourceFrames: sources,
+          linkedRoi: roi,
+          imageControls: part == SelectedPart.frame,
+          headings: part == SelectedPart.heading,
+          onRoleChange: (id, role) => service.pickRole(frameId: id, role: role),
+          onZoomSource: (zoomId, sourceId) => service.linkZoomSource(
+            zoomFrameId: zoomId,
+            sourceFrameId: sourceId,
           ),
+          onZoomColor: (zoomId, color) =>
+              service.setZoomColor(zoomFrameId: zoomId, color: color),
+          onHeading: (id, text) => service.setHeading(frameId: id, text: text),
+          onHeadingPlace: (id, place) =>
+              service.setHeadingPlace(frameId: id, place: place),
+          onHeadingSize: (id, size) =>
+              service.setHeadingSize(frameId: id, size: size),
+          onResizeFrame: (id, x, y, width, height) => service.resizeFrame(
+            frameId: id,
+            x: x,
+            y: y,
+            width: width,
+            height: height,
+          ),
+          onClose: () => state.selectFrame(null),
         ),
-      ),
+        if (part == SelectedPart.frame && fact != null) ...[
+          const SizedBox(height: 6),
+          ImageFactsPanel(fact: fact),
+        ],
+      ],
     );
   }
 }
 
-class _FrameInspector extends StatelessWidget {
-  const _FrameInspector({
+class FramePropertyPanel extends StatelessWidget {
+  const FramePropertyPanel({
+    super.key,
     required this.frame,
     required this.sourceFrames,
     required this.linkedRoi,
+    required this.imageControls,
+    required this.headings,
     required this.onRoleChange,
     required this.onZoomSource,
     required this.onZoomColor,
@@ -1471,6 +1380,8 @@ class _FrameInspector extends StatelessWidget {
   final PlacedElement frame;
   final List<PlacedElement> sourceFrames;
   final PlacedElement? linkedRoi;
+  final bool imageControls;
+  final bool headings;
   final Future<void> Function(String frameId, String role)? onRoleChange;
   final Future<void> Function(String zoomFrameId, String sourceFrameId)?
   onZoomSource;
@@ -1490,168 +1401,205 @@ class _FrameInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final currentRole = _currentRole(frame);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                frame.displayName,
-                style: Theme.of(context).textTheme.titleSmall,
+    return Theme(
+      data: theme.copyWith(
+        visualDensity: VisualDensity.compact,
+        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 6,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  imageControls ? frame.displayName : _l.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: onClose,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          if (imageControls &&
+              frame.assetPath != null &&
+              frame.groupFrame != null) ...[
+            const SizedBox(height: 2),
+            Tooltip(
+              message: _l.dragResize,
+              child: _PictureSizeRow(
+                frame: frame,
+                onResizeFrame: onResizeFrame,
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.close, size: 16),
-              onPressed: onClose,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-            ),
           ],
-        ),
-        if (frame.assetPath != null && frame.groupFrame != null) ...[
-          const SizedBox(height: 8),
-          _PictureSizeRow(frame: frame, onResizeFrame: onResizeFrame),
-          const SizedBox(height: 4),
-          Text(
-            _l.dragResize,
-            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-          ),
-        ],
-        const SizedBox(height: 8),
-        Text(_l.kind, style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 4),
-        DropdownButtonFormField<String>(
-          key: const Key('frame-role-dropdown'),
-          initialValue: currentRole,
-          decoration: const InputDecoration(isDense: true),
-          items: [
-            DropdownMenuItem(value: 'image', child: Text(_l.image)),
-            DropdownMenuItem(value: 'zoom', child: Text(_l.zoomImage)),
-          ],
-          onChanged: (role) {
-            if (role != null && role != currentRole) {
-              onRoleChange?.call(frame.elementId, role);
-            }
-          },
-        ),
-        const SizedBox(height: 10),
-        Text(_l.heading, style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 4),
-        _CommitTextField(
-          fieldKey: Key('frame-heading:${frame.elementId}:${frame.text}'),
-          initialValue: frame.text ?? '',
-          hint: headingHintText(_l),
-          onCommit: (value) => onHeading?.call(frame.elementId, value),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '{page} {index} {n} {comment}',
-          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: Key(
-            'frame-heading-place:${frame.elementId}:${frame.textAnchor}',
-          ),
-          initialValue: frame.textAnchor == 'below' ? 'below' : 'above',
-          decoration: const InputDecoration(isDense: true),
-          items: [
-            DropdownMenuItem(value: 'above', child: Text(_l.aboveImage)),
-            DropdownMenuItem(value: 'below', child: Text(_l.belowCenter)),
-          ],
-          onChanged: (place) {
-            if (place != null &&
-                place != (frame.textAnchor == 'below' ? 'below' : 'above')) {
-              onHeadingPlace?.call(frame.elementId, place);
-            }
-          },
-        ),
-        const SizedBox(height: 8),
-        Text(_l.headingSize, style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 4),
-        _SizeDropdown(
-          fieldKey: Key(
-            'frame-heading-size:${frame.elementId}:${frame.fontPt}',
-          ),
-          value: (frame.fontPt ?? 14).round(),
-          onChanged: (size) =>
-              onHeadingSize?.call(frame.elementId, size.toDouble()),
-        ),
-        if (currentRole == 'zoom') ...[
-          const SizedBox(height: 10),
-          Text(_l.zoomSource, style: Theme.of(context).textTheme.labelSmall),
-          const SizedBox(height: 4),
-          if (sourceFrames.isEmpty)
-            Text(
-              _l.noNormalFrame,
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-            )
-          else
+          if (imageControls) ...[
+            const SizedBox(height: 6),
+            Text(_l.kind, style: theme.textTheme.labelSmall),
+            const SizedBox(height: 2),
             DropdownButtonFormField<String>(
-              key: Key(
-                'zoom-source:${frame.elementId}:${frame.sourceElementId}',
-              ),
-              initialValue:
-                  sourceFrames.any(
-                    (item) => item.elementId == frame.sourceElementId,
-                  )
-                  ? frame.sourceElementId
-                  : null,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: _l.zoomFrameHint,
-              ),
+              key: const Key('frame-role-dropdown'),
+              initialValue: currentRole,
+              isExpanded: true,
+              decoration: const InputDecoration(isDense: true),
               items: [
-                for (final source in sourceFrames)
-                  DropdownMenuItem(
-                    value: source.elementId,
-                    child: Text(source.displayName),
-                  ),
+                DropdownMenuItem(value: 'image', child: Text(_l.image)),
+                DropdownMenuItem(value: 'zoom', child: Text(_l.zoomImage)),
               ],
-              onChanged: (sourceId) {
-                if (sourceId != null && sourceId != frame.sourceElementId) {
-                  onZoomSource?.call(frame.elementId, sourceId);
+              onChanged: (role) {
+                if (role != null && role != currentRole) {
+                  onRoleChange?.call(frame.elementId, role);
                 }
               },
             ),
-          const SizedBox(height: 8),
-          Text(
-            _l.roiHint,
-            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-          ),
-          if (linkedRoi != null) ...[
-            const SizedBox(height: 10),
+          ],
+          if (headings || imageControls) ...[
+            const SizedBox(height: 6),
+            Text(_l.heading, style: theme.textTheme.labelSmall),
+            const SizedBox(height: 2),
+            _CommitTextField(
+              fieldKey: Key('frame-heading:${frame.elementId}:${frame.text}'),
+              initialValue: frame.text ?? '',
+              hint: headingHintText(_l),
+              onCommit: (value) => onHeading?.call(frame.elementId, value),
+            ),
             Text(
-              _l.zoomFrameColor,
-              style: Theme.of(context).textTheme.labelSmall,
+              '{page} {index} {n} {comment}',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.2,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 4),
-            ColorChoiceField(
-              fieldKey: Key(
-                'zoom-color:${frame.elementId}:${linkedRoi!.strokeColor}',
+            DropdownButtonFormField<String>(
+              key: Key(
+                'frame-heading-place:${frame.elementId}:${frame.textAnchor}',
               ),
-              value: linkedRoi!.strokeColor ?? '#FF0000',
-              allowNone: false,
-              fallback: '#FF0000',
-              onChanged: (color) =>
-                  onZoomColor?.call(frame.elementId, color),
+              initialValue: frame.textAnchor == 'below' ? 'below' : 'above',
+              isExpanded: true,
+              decoration: const InputDecoration(isDense: true),
+              items: [
+                DropdownMenuItem(
+                  value: 'above',
+                  child: Text(_l.aboveImage, overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'below',
+                  child: Text(_l.belowCenter, overflow: TextOverflow.ellipsis),
+                ),
+              ],
+              onChanged: (place) {
+                if (place != null &&
+                    place !=
+                        (frame.textAnchor == 'below' ? 'below' : 'above')) {
+                  onHeadingPlace?.call(frame.elementId, place);
+                }
+              },
+            ),
+            if (headings) ...[
+              const SizedBox(height: 6),
+              Text(_l.headingSize, style: theme.textTheme.labelSmall),
+              const SizedBox(height: 2),
+              _SizeDropdown(
+                fieldKey: Key(
+                  'frame-heading-size:${frame.elementId}:${frame.fontPt}',
+                ),
+                value: (frame.fontPt ?? 14).round(),
+                onChanged: (size) =>
+                    onHeadingSize?.call(frame.elementId, size.toDouble()),
+              ),
+            ],
+          ],
+          if (imageControls && currentRole == 'zoom') ...[
+            const SizedBox(height: 10),
+            Text(_l.zoomSource, style: Theme.of(context).textTheme.labelSmall),
+            const SizedBox(height: 4),
+            if (sourceFrames.isEmpty)
+              Text(
+                _l.noNormalFrame,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              )
+            else
+              DropdownButtonFormField<String>(
+                key: Key(
+                  'zoom-source:${frame.elementId}:${frame.sourceElementId}',
+                ),
+                isExpanded: true,
+                initialValue:
+                    sourceFrames.any(
+                      (item) => item.elementId == frame.sourceElementId,
+                    )
+                    ? frame.sourceElementId
+                    : null,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: _l.zoomFrameHint,
+                ),
+                items: [
+                  for (final source in sourceFrames)
+                    DropdownMenuItem(
+                      value: source.elementId,
+                      child: Text(source.displayName),
+                    ),
+                ],
+                onChanged: (sourceId) {
+                  if (sourceId != null && sourceId != frame.sourceElementId) {
+                    onZoomSource?.call(frame.elementId, sourceId);
+                  }
+                },
+              ),
+            const SizedBox(height: 8),
+            Text(
+              _l.roiHint,
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+            ),
+            if (linkedRoi != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _l.zoomFrameColor,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              const SizedBox(height: 4),
+              ColorChoiceField(
+                fieldKey: Key(
+                  'zoom-color:${frame.elementId}:${linkedRoi!.strokeColor}',
+                ),
+                value: linkedRoi!.strokeColor ?? '#FF0000',
+                allowNone: false,
+                fallback: '#FF0000',
+                onChanged: (color) => onZoomColor?.call(frame.elementId, color),
+              ),
+            ],
+          ],
+          if (imageControls && frame.assetPath != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _l.assignment(_fileName(frame.assetPath!)),
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ],
-        if (frame.assetPath != null) ...[
-          const SizedBox(height: 10),
-          Text(
-            _l.assignment(_fileName(frame.assetPath!)),
-            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
+      ),
     );
   }
 
@@ -1684,33 +1632,47 @@ class _PictureSizeRow extends StatelessWidget {
     final group = frame.groupFrame;
     return Row(
       children: [
-        Expanded(
-          child: _SizeButton(
-            buttonKey: Key('frame-fit:${frame.elementId}'),
-            label: _l.fitFrame,
-            onPressed: group == null || onResizeFrame == null
-                ? null
-                : () => _apply(pictureBox(frame), group),
+        for (final (index, button) in [
+          (
+            0,
+            _SizeButton(
+              buttonKey: Key('frame-fit:${frame.elementId}'),
+              label: _l.fitFrame,
+              onPressed: group == null || onResizeFrame == null
+                  ? null
+                  : () => _apply(pictureBox(frame), group),
+            ),
           ),
-        ),
-        const SizedBox(width: 4),
-        _SizeButton(
-          buttonKey: Key('frame-smaller:${frame.elementId}'),
-          label: _l.shrink,
-          onPressed: group == null || onResizeFrame == null
-              ? null
-              : () =>
-                    _apply(scalePicture(pictureBox(frame), group, 0.87), group),
-        ),
-        const SizedBox(width: 4),
-        _SizeButton(
-          buttonKey: Key('frame-larger:${frame.elementId}'),
-          label: _l.enlarge,
-          onPressed: group == null || onResizeFrame == null
-              ? null
-              : () =>
-                    _apply(scalePicture(pictureBox(frame), group, 1.15), group),
-        ),
+          (
+            1,
+            _SizeButton(
+              buttonKey: Key('frame-smaller:${frame.elementId}'),
+              label: _l.shrink,
+              onPressed: group == null || onResizeFrame == null
+                  ? null
+                  : () => _apply(
+                      scalePicture(pictureBox(frame), group, 0.87),
+                      group,
+                    ),
+            ),
+          ),
+          (
+            2,
+            _SizeButton(
+              buttonKey: Key('frame-larger:${frame.elementId}'),
+              label: _l.enlarge,
+              onPressed: group == null || onResizeFrame == null
+                  ? null
+                  : () => _apply(
+                      scalePicture(pictureBox(frame), group, 1.15),
+                      group,
+                    ),
+            ),
+          ),
+        ]) ...[
+          if (index > 0) const SizedBox(width: 4),
+          Expanded(child: button),
+        ],
       ],
     );
   }
@@ -1741,16 +1703,55 @@ class _SizeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextButton(
+    return OutlinedButton(
       key: buttonKey,
-      style: TextButton.styleFrom(
+      style: OutlinedButton.styleFrom(
         visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        minimumSize: const Size(0, 36),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: onPressed,
-      child: Text(label),
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+  }
+}
+
+/// 追加テキストの設定。スライド上のパネルではなく右側に置く。
+class SelectedTextProperties extends StatelessWidget {
+  const SelectedTextProperties({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.stateOf(context);
+    final service = AppScope.serviceOf(context);
+    final result = state.result;
+    final frameId = state.selectedFrameId;
+    if (result == null || frameId == null) return const SizedBox.shrink();
+    PlacedElement? element;
+    for (final item in result.elements) {
+      if (item.elementId == frameId &&
+          item.kind == 'text' &&
+          item.roleId != 'caption') {
+        element = item;
+        break;
+      }
+    }
+    if (element == null) return const SizedBox.shrink();
+    final slideId = state.selectedSlideId;
+    return _TextInspector(
+      element: element,
+      onTextBody: (id, text) =>
+          service.setFreeText(textId: id, text: text, slideId: slideId),
+      onTextSize: (id, size) =>
+          service.setTextSize(textId: id, size: size, slideId: slideId),
+      onTextBorder: (id, color) =>
+          service.setTextBorder(textId: id, color: color, slideId: slideId),
+      onTextColor: (id, color) =>
+          service.setTextColor(textId: id, color: color, slideId: slideId),
+      onDeleteText: (id) =>
+          service.deleteFreeText(textId: id, slideId: slideId),
+      onClose: () => state.selectFrame(null),
     );
   }
 }
@@ -1875,6 +1876,8 @@ class _SizeDropdown extends StatelessWidget {
     return DropdownButtonFormField<int>(
       key: fieldKey,
       initialValue: selected,
+      isExpanded: true,
+      isDense: true,
       decoration: const InputDecoration(isDense: true),
       items: [
         for (final size in _textSizes)

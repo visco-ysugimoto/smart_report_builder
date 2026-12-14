@@ -75,6 +75,7 @@ def _apply_preview_title(project, title: str) -> None:
     """テンプレートを、今見ているスライドのタイトルにしてプレビューへ出す。"""
     template = title.strip()
     design = project.design_master
+    project.slide.title_locked = False
     if not template:
         project.slide.title = design.page_title if design.orientation else ""
         return
@@ -120,6 +121,7 @@ def _upsert_caption_binding(slide, element_id: str, text: str) -> None:
     for binding in slide.bindings:
         if binding.element_id == element_id:
             binding.text = text
+            binding.text_locked = False
             return
     slide.bindings.append(Binding(element_id=element_id, text=text))
 

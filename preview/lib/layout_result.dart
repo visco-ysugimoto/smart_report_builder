@@ -184,6 +184,7 @@ class PlacedElement {
     this.renderedText,
     this.strokeColor,
     this.fontColor,
+    this.verdict,
   });
 
   final String elementId;
@@ -210,6 +211,8 @@ class PlacedElement {
   final String? strokeColor;
   /// 文字色。`#RRGGBB`。null は黒。
   final String? fontColor;
+  /// 画像の判定。`OK` / `NG` / `hold`。
+  final String? verdict;
 
   PlacedElement copyWith({
     SlideRect? frame,
@@ -240,6 +243,7 @@ class PlacedElement {
       renderedText: renderedText,
       strokeColor: strokeColor,
       fontColor: fontColor,
+      verdict: verdict,
     );
   }
 
@@ -281,6 +285,7 @@ class PlacedElement {
       renderedText: json['renderedText'] as String?,
       strokeColor: json['strokeColor'] as String?,
       fontColor: json['fontColor'] as String?,
+      verdict: json['verdict'] as String?,
     );
   }
 }

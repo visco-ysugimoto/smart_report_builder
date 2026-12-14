@@ -19,6 +19,7 @@ from . import (
     pick_layout,
     pick_roles,
     pick_templates,
+    set_asset,
     update_slide,
 )
 
@@ -29,6 +30,7 @@ _HANDLERS: dict[str, Callable[[list[str]], int]] = {
     "set-templates": pick_templates.run,
     "expand-slides": expand.run,
     "edit-slide": update_slide.run,
+    "set-asset-meta": set_asset.run,
     "save-pptx": export_pptx.run,
     "fill-cover": fill_cover.run,
     "fill-equipment": fill_equipment.run,

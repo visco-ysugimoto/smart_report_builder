@@ -12,6 +12,7 @@ import unicodedata
 from dataclasses import replace
 
 from smart_report_builder.fit import contain_rect, map_normalized_rect
+from smart_report_builder.image_marks import image_mark_fields
 from smart_report_builder.models import (
     LAYOUT_SCHEMA_VERSION,
     SCHEMA_VERSION,
@@ -605,6 +606,7 @@ def _place_image(
             text_anchor=anchor if heading else None,
             label_frame=label_rect,
             font_pt=font_pt if heading else None,
+            **({} if asset is None else image_mark_fields(asset)),
         )
     )
 
@@ -769,6 +771,7 @@ def _apply_rois(
                 text_anchor=zoom.text_anchor,
                 label_frame=zoom.label_frame,
                 font_pt=zoom.font_pt,
+                **image_mark_fields(asset),
             ),
         )
 

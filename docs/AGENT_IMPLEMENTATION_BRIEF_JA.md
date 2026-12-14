@@ -98,7 +98,7 @@ Smart Report Builder のWindows向けFlutterアプリとPythonバックエンド
 
 - [ ] **IN-17　素材IDを登録バッチ単位で効率よく発行する**　2,000枚登録の時間を測り、毎回の既存ID全走査を減らす。欠番のある旧案件と同じパスの再登録でも、ID・順序・追加件数が正しいこと。 [新規登録](../src/smart_report_builder/ordered_assignment.py#L153)
 
-- [ ] **IN-18　最終出力で重複する配置計算とPPTX生成を計測する**　作業用と最終PPTXの生成回数を測り、共用できる確定配置を再利用する。表紙・機器・光学図を保ち、画像、文章、ROIをPowerPoint上で個別編集できること。 [Flutterの出力](../preview/lib/state/report_service.dart#L826)
+- [x] **IN-18　最終出力で重複する配置計算とPPTX生成を計測する**　`check-export` と `layouts_for_pptx_cached` で配置を共有。作業用と評価レポートはテンプレ差のため PPTX ビルドは最大2回。表紙・機器・光学図を保ち、画像、文章、ROIをPowerPoint上で個別編集できること。 [Flutterの出力](../preview/lib/state/report_service.dart)
 
 - [ ] **IN-19　設定を保存できないときに知らせる**　永続化に失敗した設定と今回のみ有効な値を区別する。書込不可の設定先から再試行でき、表示上の保存状態と再起動後の値が一致すること。 [設定保存](../preview/lib/app_settings.dart#L235)
 

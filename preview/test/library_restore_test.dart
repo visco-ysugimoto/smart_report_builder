@@ -20,10 +20,12 @@ void main() {
     final assets = Directory('${root.path}/managed');
     const entry = 'task/image.bmp';
     Future<String> importEntry(List<int> bytes) async {
-      final archive = Archive()..addFile(ArchiveFile(entry, bytes.length, bytes));
+      final archive = Archive()
+        ..addFile(ArchiveFile(entry, bytes.length, bytes));
       await file.writeAsBytes(ZipEncoder().encode(archive));
       return materializeZipImage(assets, readZipCatalog(file.path), entry);
     }
+
     final original = await importEntry([1, 2, 3]);
     expect(await importEntry([1, 2, 3]), original);
     final revision = await importEntry([1, 2, 4]);
@@ -192,6 +194,137 @@ void main() {
       'b2',
     ]);
   });
+
+  testWidgets('clear tray asks the service to drop placed images', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.addLibrarySource(
+      LibrarySource(
+        id: 'src-1',
+        kind: LibrarySourceKind.files,
+        label: 'files',
+        origin: r'C:\img',
+        groups: const [
+          LibraryGroup(
+            id: 'g',
+            label: '全体',
+            images: [
+              LibraryImage(
+                id: 'img-1',
+                name: 'photo.png',
+                sourceId: 'src-1',
+                assetId: 'a1',
+                filePath: r'C:\img\photo.png',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final service = _ClearTrayService();
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        service: service,
+        child: MaterialApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SizedBox(
+              width: 280,
+              height: 480,
+              child: SourceTray(scope: 'master'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('master-clear')));
+    await tester.pump();
+    expect(service.calls, 1);
+    expect(state.librarySources, isNotEmpty);
+  });
+
+  testWidgets('the image list can widen into the guide and fill the page', (
+    tester,
+  ) async {
+    traySpan.value = TraySpan.normal;
+    addTearDown(() => traySpan.value = TraySpan.normal);
+    expect(sourceTrayWidth(compact: false, span: TraySpan.normal), 300);
+    expect(sourceTrayWidth(compact: false, span: TraySpan.wide), 564);
+    expect(sourceTrayWidth(compact: true, span: TraySpan.wide), 484);
+
+    await tester.pumpWidget(
+      AppScope(
+        state: AppState(),
+        service: _ClearTrayService(),
+        child: const MaterialApp(
+          locale: Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SourceTray(scope: 'master')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('master-widen')));
+    await tester.pump();
+    expect(traySpan.value, TraySpan.wide);
+
+    await tester.tap(find.byKey(const Key('master-fullscreen')));
+    await tester.pump();
+    expect(traySpan.value, TraySpan.full);
+
+    await tester.tap(find.byKey(const Key('master-fullscreen')));
+    await tester.pump();
+    expect(traySpan.value, TraySpan.normal);
+  });
+
+  testWidgets('VTV group and task fields keep half-width digits', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      AppScope(
+        state: AppState(),
+        service: _ClearTrayService(),
+        child: const MaterialApp(
+          locale: Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SourceTray(scope: 'master')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tray-add-vtv')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('vtv-group')), '１２');
+    await tester.enterText(find.byKey(const Key('vtv-task')), 'あ３');
+    await tester.pump();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('vtv-group'))).controller?.text,
+      '12',
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('vtv-task'))).controller?.text,
+      '3',
+    );
+  });
+}
+
+class _ClearTrayService extends Fake implements ReportService {
+  int calls = 0;
+
+  @override
+  Future<void> clearTray() async {
+    calls += 1;
+  }
 }
 
 class _StepHost extends StatelessWidget {

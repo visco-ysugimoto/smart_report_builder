@@ -8,11 +8,16 @@ import 'package:smart_report_preview/widgets/slide_inspector.dart';
 
 class RecordingService extends Fake implements ReportService {
   final edits = <Map<Symbol, dynamic>>[];
+  final unlocks = <String>[];
 
   @override
   dynamic noSuchMethod(Invocation call) {
     if (call.memberName == #editSlide) {
       edits.add(Map<Symbol, dynamic>.from(call.namedArguments));
+      return Future<void>.value();
+    }
+    if (call.memberName == #unlockManual) {
+      unlocks.add('${call.namedArguments[#slideId]}/${call.namedArguments[#target]}');
       return Future<void>.value();
     }
     return super.noSuchMethod(call);
@@ -132,6 +137,26 @@ void main() {
     await state.flushSlideEdit();
 
     expect(service.edits, isEmpty);
+  });
+
+  testWidgets('a hand-written title shows the lock and can go back to auto', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.updateDocuments(
+      projectJson: '{"slides":['
+          '{"id":"A","slide":{"title":"手書き","titleLocked":true,"bindings":['
+          '{"elementId":"text-caption","text":"自動"}]}}]}',
+    );
+    state.selectSlide('A');
+    final service = RecordingService();
+    await tester.pumpWidget(_harness(state, service));
+
+    expect(find.byKey(const Key('inspector-unlock-title')), findsOneWidget);
+    expect(find.byKey(const Key('inspector-unlock-caption')), findsNothing);
+    await tester.tap(find.byKey(const Key('inspector-unlock-title')));
+    await tester.pump();
+    expect(service.unlocks, ['A/title']);
   });
 
   testWidgets('UX-03: model title change updates field after undo-like sync', (

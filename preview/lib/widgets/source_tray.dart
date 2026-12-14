@@ -12,8 +12,69 @@ import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 AppLocalizations get _l => AppLocale.current;
+
+/// 画像一覧の広さ。広いときは「この画面でやること」の幅まで広げ、全画面はその作業領域を使う。
+enum TraySpan { normal, wide, full }
+
+final ValueNotifier<TraySpan> traySpan = ValueNotifier(TraySpan.normal);
+
+double sourceTrayWidth({required bool compact, required TraySpan span}) {
+  final base = compact ? 220.0 : AppDims.sidebarWidth;
+  if (span != TraySpan.wide) return base;
+  return base + AppDims.guideWidth + AppDims.gutter;
+}
+
+/// 画像一覧と、その右に残す作業領域。広いときはガイドを畳み、全画面では一覧だけにする。
+class ImageTrayLayout extends StatelessWidget {
+  const ImageTrayLayout({
+    super.key,
+    required this.step,
+    required this.scope,
+    required this.trayKey,
+    required this.beside,
+  });
+
+  final WorkflowStep step;
+  final String scope;
+  final Key trayKey;
+  final Widget beside;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TraySpan>(
+      valueListenable: traySpan,
+      builder: (context, span, _) {
+        final tray = SourceTray(key: trayKey, scope: scope);
+        if (span == TraySpan.full) {
+          return Padding(
+            padding: const EdgeInsets.all(AppDims.gutter),
+            child: tray,
+          );
+        }
+        final compact = MediaQuery.sizeOf(context).width < 1500;
+        return WorkflowPage(
+          step: step,
+          hideGuide: span == TraySpan.wide,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: sourceTrayWidth(compact: compact, span: span),
+                child: tray,
+              ),
+              const SizedBox(width: AppDims.gutter),
+              Expanded(child: beside),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// 左ペイン: 画像ソースの統合トレイ。
 ///
@@ -54,160 +115,226 @@ class _SourceTrayState extends State<SourceTray> {
         : libraryImageIdsMatchingNameFilter(state.librarySources, filter);
     final image = state.selectedLibraryImage;
     final frame = state.selectedFrameId;
-    final canAssign = state.result?.elements.any((element) =>
-        element.elementId == frame && element.kind == 'image_frame' && element.fitMode == 'contain') ?? false;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.photo_library_outlined, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      _l.imageSources,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      state.totalLibraryImages == 0
-                          ? '-'
-                          : _l.imageCount(state.totalLibraryImages),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _ActionRow(
-                  loading: _loading,
-                  onFolder: _addFolder,
-                  onFiles: _addFiles,
-                  onVtv: () => _showVtvPicker(context),
-                  onTaskFile: _addTaskFile,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: Key('${widget.scope}-search'),
-                  controller: _search,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    hintText: _l.filterByName,
-                    suffixIcon: filter.isEmpty ? null : IconButton(
-                      icon: const Icon(Icons.clear),
-                      tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
-                      onPressed: () => setState(_search.clear),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (state.totalLibraryImages > 0)
-                  _InclusionBar(
-                    scope: widget.scope,
-                    filteredCount: visibleIds?.length,
-                    total: state.totalLibraryImages,
-                    maxOrdinal: _maxOrdinal(state),
-                    ordinal: _ordinal,
-                    onOrdinal: (value) => setState(() => _ordinal = value),
-                    onAll: () => state.setLibraryImageIdsIncluded(
-                      visibleIds ??
-                          libraryImageIdsMatchingNameFilter(
-                            state.librarySources,
-                            filter,
-                          ),
-                      included: true,
-                    ),
-                    onNone: () => state.setLibraryImageIdsIncluded(
-                      visibleIds ??
-                          libraryImageIdsMatchingNameFilter(
-                            state.librarySources,
-                            filter,
-                          ),
-                      included: false,
-                    ),
-                    onOnlyOrdinal: () {
-                      final ordinal = _clampedOrdinal(state);
-                      state.setLibraryImageIdsIncluded(
-                        _idsAtOrdinal(state, ordinal),
-                        included: true,
-                        onlyThese: true,
-                      );
-                    },
-                    onAddOrdinal: () {
-                      final ordinal = _clampedOrdinal(state);
-                      state.setLibraryImageIdsIncluded(
-                        _idsAtOrdinal(state, ordinal),
-                        included: true,
-                      );
-                    },
-                  ),
-                Expanded(child: _buildList(state)),
-                if (image != null)
-                  OutlinedButton.icon(
-                    key: Key('${widget.scope}-assign-selected'),
-                    icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
-                    label: Text(Localizations.localeOf(context).languageCode == 'ja'
-                        ? '選択した枠に配置' : 'Place in selected frame'),
-                    onPressed: state.busy || _loading || !canAssign || frame == null
-                        ? null
-                        : () => AppScope.serviceOf(context).assignLibraryImage(
-                              frameId: frame, image: image, slideId: state.selectedSlideId,
-                            ),
-                  ),
-                if (state.librarySources.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    key: Key('${widget.scope}-clear'),
-                    onPressed: _loading
-                        ? null
-                        : () {
-                            state.clearLibrary();
-                            _evictImageCache();
-                          },
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                    label: Text(_l.clearTray),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (_loading)
-            Positioned.fill(
-              child: ColoredBox(
-                color: Colors.white.withValues(alpha: 0.72),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+    final canAssign =
+        state.result?.elements.any(
+          (element) =>
+              element.elementId == frame &&
+              element.kind == 'image_frame' &&
+              element.fitMode == 'contain',
+        ) ??
+        false;
+    return ValueListenableBuilder<TraySpan>(
+      valueListenable: traySpan,
+      builder: (context, span, _) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      const SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(strokeWidth: 3),
+                      const Icon(Icons.photo_library_outlined, size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        _l.imageSources,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      const SizedBox(height: 12),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          _l.loadingLibraryImages,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
+                      const Spacer(),
+                      IconButton(
+                        key: Key('${widget.scope}-widen'),
+                        tooltip: span == TraySpan.wide
+                            ? _l.restoreTrayWidth
+                            : _l.widenTray,
+                        icon: Icon(
+                          span == TraySpan.wide
+                              ? Icons.unfold_less
+                              : Icons.unfold_more,
+                          size: 18,
+                        ),
+                        onPressed: () => traySpan.value = span == TraySpan.wide
+                            ? TraySpan.normal
+                            : TraySpan.wide,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                      ),
+                      IconButton(
+                        key: Key('${widget.scope}-fullscreen'),
+                        tooltip: span == TraySpan.full
+                            ? _l.trayExitFullscreen
+                            : _l.trayFullscreen,
+                        icon: Icon(
+                          span == TraySpan.full
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          size: 18,
+                        ),
+                        onPressed: () => traySpan.value = span == TraySpan.full
+                            ? TraySpan.normal
+                            : TraySpan.full,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                      ),
+                      Text(
+                        state.totalLibraryImages == 0
+                            ? '-'
+                            : _l.imageCount(state.totalLibraryImages),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  _ActionRow(
+                    loading: _loading,
+                    onFolder: _addFolder,
+                    onFiles: _addFiles,
+                    onVtv: () => _showVtvPicker(context),
+                    onTaskFile: _addTaskFile,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: Key('${widget.scope}-search'),
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      hintText: _l.filterByName,
+                      suffixIcon: filter.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear),
+                              tooltip: MaterialLocalizations.of(
+                                context,
+                              ).deleteButtonTooltip,
+                              onPressed: () => setState(_search.clear),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (state.totalLibraryImages > 0)
+                    _InclusionBar(
+                      scope: widget.scope,
+                      filteredCount: visibleIds?.length,
+                      total: state.totalLibraryImages,
+                      maxOrdinal: _maxOrdinal(state),
+                      ordinal: _ordinal,
+                      onOrdinal: (value) => setState(() => _ordinal = value),
+                      onAll: () => state.setLibraryImageIdsIncluded(
+                        visibleIds ??
+                            libraryImageIdsMatchingNameFilter(
+                              state.librarySources,
+                              filter,
+                            ),
+                        included: true,
+                      ),
+                      onNone: () => state.setLibraryImageIdsIncluded(
+                        visibleIds ??
+                            libraryImageIdsMatchingNameFilter(
+                              state.librarySources,
+                              filter,
+                            ),
+                        included: false,
+                      ),
+                      onOnlyOrdinal: () {
+                        final ordinal = _clampedOrdinal(state);
+                        state.setLibraryImageIdsIncluded(
+                          _idsAtOrdinal(state, ordinal),
+                          included: true,
+                          onlyThese: true,
+                        );
+                      },
+                      onAddOrdinal: () {
+                        final ordinal = _clampedOrdinal(state);
+                        state.setLibraryImageIdsIncluded(
+                          _idsAtOrdinal(state, ordinal),
+                          included: true,
+                        );
+                      },
+                    ),
+                  Expanded(child: _buildList(state)),
+                  if (image != null)
+                    OutlinedButton.icon(
+                      key: Key('${widget.scope}-assign-selected'),
+                      icon: const Icon(
+                        Icons.add_photo_alternate_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        Localizations.localeOf(context).languageCode == 'ja'
+                            ? '選択した枠に配置'
+                            : 'Place in selected frame',
+                      ),
+                      onPressed:
+                          state.busy || _loading || !canAssign || frame == null
+                          ? null
+                          : () =>
+                                AppScope.serviceOf(context).assignLibraryImage(
+                                  frameId: frame,
+                                  image: image,
+                                  slideId: state.selectedSlideId,
+                                ),
+                    ),
+                  // 展開後は配置済みの画像があるので、トレイを空にするのは 1 枚目の編集だけ。
+                  if (state.librarySources.isNotEmpty &&
+                      widget.scope != 'expand') ...[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: Key('${widget.scope}-clear'),
+                      onPressed: _loading || state.busy
+                          ? null
+                          : () async {
+                              await AppScope.serviceOf(context).clearTray();
+                              if (!mounted) return;
+                              _evictImageCache();
+                            },
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+                      label: Text(_l.clearTray),
+                    ),
+                  ],
+                ],
               ),
             ),
-        ],
+            if (_loading)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(strokeWidth: 3),
+                        ),
+                        const SizedBox(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            _l.loadingLibraryImages,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -286,10 +413,9 @@ class _SourceTrayState extends State<SourceTray> {
                     scope: widget.scope,
                     sourceId: source.id,
                     group: visible,
-                    onIncluded: (included) =>
-                        state.setLibraryImageIdsIncluded({
-                          for (final image in visible.images) image.id,
-                        }, included: included),
+                    onIncluded: (included) => state.setLibraryImageIdsIncluded({
+                      for (final image in visible.images) image.id,
+                    }, included: included),
                     onAddFiles: sourceGroupsByComment(source)
                         ? () => _addFilesToGroup(source, group)
                         : null,
@@ -311,52 +437,61 @@ class _SourceTrayState extends State<SourceTray> {
         slivers.add(
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: 1,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final image = images[index];
-                  return DragTarget<LibraryImage>(
-                    onWillAcceptWithDetails: (details) {
-                      final dragged = details.data;
-                      if (dragged.sourceId != source.id) return false;
-                      return !group.images.any((item) => item.id == dragged.id);
-                    },
-                    onAcceptWithDetails: (details) {
-                      state.moveLibraryImage(
-                        imageId: details.data.id,
-                        sourceId: source.id,
-                        groupId: group.id,
-                      );
-                    },
-                    builder: (context, candidate, rejected) {
-                      return _Thumbnail(
-                        key: Key('${widget.scope}:${image.id}'),
-                        scope: widget.scope,
-                        image: image,
-                        selected: image.id == state.selectedLibraryImageId,
-                        onTap: () => state.selectLibraryImage(image.id),
-                        onIncluded: (included) =>
-                            state.setLibraryImageIncluded(image.id, included),
-                        onDelete: () {
-                          AppScope.serviceOf(
-                            context,
-                          ).removeLibraryImage(image.id);
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                final columns = (constraints.crossAxisExtent / 108)
+                    .floor()
+                    .clamp(2, 12);
+                return SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 1,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final image = images[index];
+                      return DragTarget<LibraryImage>(
+                        onWillAcceptWithDetails: (details) {
+                          final dragged = details.data;
+                          if (dragged.sourceId != source.id) return false;
+                          return !group.images.any(
+                            (item) => item.id == dragged.id,
+                          );
                         },
-                        source: source,
-                        highlighted: candidate.isNotEmpty,
+                        onAcceptWithDetails: (details) {
+                          state.moveLibraryImage(
+                            imageId: details.data.id,
+                            sourceId: source.id,
+                            groupId: group.id,
+                          );
+                        },
+                        builder: (context, candidate, rejected) {
+                          return _Thumbnail(
+                            key: Key('${widget.scope}:${image.id}'),
+                            scope: widget.scope,
+                            image: image,
+                            selected: image.id == state.selectedLibraryImageId,
+                            onTap: () => state.selectLibraryImage(image.id),
+                            onIncluded: (included) => state
+                                .setLibraryImageIncluded(image.id, included),
+                            onDelete: () {
+                              AppScope.serviceOf(
+                                context,
+                              ).removeLibraryImage(image.id);
+                            },
+                            source: source,
+                            highlighted: candidate.isNotEmpty,
+                          );
+                        },
                       );
                     },
-                  );
-                },
-                childCount: images.length,
-                addAutomaticKeepAlives: false,
-              ),
+                    childCount: images.length,
+                    addAutomaticKeepAlives: false,
+                  ),
+                );
+              },
             ),
           ),
         );
@@ -391,9 +526,9 @@ class _SourceTrayState extends State<SourceTray> {
               localizeUiLabel(source.label, _l),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           IconButton(
@@ -521,6 +656,8 @@ class _SourceTrayState extends State<SourceTray> {
                     child: TextField(
                       key: const Key('vtv-group'),
                       controller: _vtvGroup,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: const [_HalfWidthNumberFormatter()],
                       decoration: InputDecoration(labelText: _l.groupLabel),
                     ),
                   ),
@@ -529,6 +666,8 @@ class _SourceTrayState extends State<SourceTray> {
                     child: TextField(
                       key: const Key('vtv-task'),
                       controller: _vtvTask,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: const [_HalfWidthNumberFormatter()],
                       decoration: InputDecoration(labelText: _l.taskLabel),
                     ),
                   ),
@@ -555,9 +694,20 @@ class _SourceTrayState extends State<SourceTray> {
     );
   }
 
+  String _readTaskNumber(TextEditingController controller) {
+    final text = taskNumberFieldText(controller.text);
+    if (controller.text != text) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    return text;
+  }
+
   Future<void> _loadVtv() async {
-    final group = _vtvGroup.text.trim();
-    final task = _vtvTask.text.trim();
+    final group = _readTaskNumber(_vtvGroup);
+    final task = _readTaskNumber(_vtvTask);
     if (group.isEmpty || task.isEmpty) return;
     await _withLoading(() async {
       final source = await loadVtvImages(
@@ -598,13 +748,13 @@ class _SourceTrayState extends State<SourceTray> {
     final path = await pickTaskFile();
     if (path == null) return;
     await _withLoading(() async {
+      final group = _readTaskNumber(_vtvGroup);
+      final task = _readTaskNumber(_vtvTask);
       final source = await loadTaskFileImages(
         sourceId: _nextSourceId(),
         filePath: path,
-        groupNumber: _vtvGroup.text.trim().isEmpty
-            ? '1'
-            : _vtvGroup.text.trim(),
-        taskNumber: _vtvTask.text.trim().isEmpty ? '1' : _vtvTask.text.trim(),
+        groupNumber: group.isEmpty ? '1' : group,
+        taskNumber: task.isEmpty ? '1' : task,
       );
       if (!mounted) return;
       AppScope.stateOf(context).addLibrarySource(source);
@@ -652,9 +802,13 @@ class _SourceTrayState extends State<SourceTray> {
       _tell(_l.noImagesToClassify);
       return;
     }
+    final comments = _commentsByName(source);
     final instruction = await showDialog<String>(
       context: context,
-      builder: (context) => const _ClassifyInstructionDialog(),
+      builder: (context) => _ClassifyInstructionDialog(
+        categories: classificationLabels(source),
+        hasComments: comments.isNotEmpty,
+      ),
     );
     if (!mounted || instruction == null) return;
     final guidance = instruction.trim();
@@ -672,6 +826,7 @@ class _SourceTrayState extends State<SourceTray> {
           names: names,
           categories: classificationLabels(source),
           instruction: guidance,
+          comments: comments,
           onProgress: (completed, total) {
             state.setStatus(
               guidance.isEmpty
@@ -719,10 +874,14 @@ class _SourceTrayState extends State<SourceTray> {
       return;
     }
     final categories = classificationLabels(source);
+    final comments = _commentsByName(source);
     final result = await showDialog<({String instruction, String reply})>(
       context: context,
-      builder: (context) =>
-          _CloudClassifyDialog(names: names, categories: categories),
+      builder: (context) => _CloudClassifyDialog(
+        names: names,
+        categories: categories,
+        comments: comments,
+      ),
     );
     if (!mounted || result == null) return;
     final state = AppScope.stateOf(context);
@@ -1080,6 +1239,26 @@ class _InclusionBar extends StatelessWidget {
   }
 }
 
+class _HalfWidthNumberFormatter extends TextInputFormatter {
+  const _HalfWidthNumberFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
+    final text = taskNumberFieldText(newValue.text);
+    if (text == newValue.text) return newValue;
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
 class _CompactButton extends StatelessWidget {
   const _CompactButton({
     required this.buttonKey,
@@ -1111,8 +1290,31 @@ class _CompactButton extends StatelessWidget {
   }
 }
 
+Map<String, String> _commentsByName(LibrarySource source) {
+  final comments = <String, String>{};
+  for (final group in source.groups) {
+    for (final image in group.images) {
+      final name = image.name.trim();
+      if (name.isEmpty || comments.containsKey(name)) continue;
+      final comment = classificationComment(
+        note: image.note,
+        listComment: image.listComment,
+      );
+      if (comment.isEmpty) continue;
+      comments[name] = comment;
+    }
+  }
+  return comments;
+}
+
 class _ClassifyInstructionDialog extends StatefulWidget {
-  const _ClassifyInstructionDialog();
+  const _ClassifyInstructionDialog({
+    required this.categories,
+    required this.hasComments,
+  });
+
+  final List<String> categories;
+  final bool hasComments;
 
   @override
   State<_ClassifyInstructionDialog> createState() =>
@@ -1135,18 +1337,32 @@ class _ClassifyInstructionDialogState
       title: Text(_l.classifyInstruction),
       content: SizedBox(
         width: 420,
-        child: TextField(
-          key: const Key('classify-instruction'),
-          controller: _instruction,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 6,
-          decoration: InputDecoration(
-            labelText: _l.howToSplit,
-            hintText: _l.splitHint,
-            alignLabelWithHint: true,
-          ),
-          onSubmitted: (_) => Navigator.of(context).pop(_instruction.text),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('classify-instruction'),
+              controller: _instruction,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 6,
+              decoration: InputDecoration(
+                labelText: _l.howToSplit,
+                hintText: _l.splitHint,
+                alignLabelWithHint: true,
+              ),
+              onSubmitted: (_) => Navigator.of(context).pop(_instruction.text),
+            ),
+            const SizedBox(height: 8),
+            _InstructionChips(
+              categories: widget.categories,
+              hasComments: widget.hasComments,
+              selected: _instruction.text,
+              onPick: (instruction) =>
+                  setState(() => _instruction.text = instruction),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -1165,10 +1381,15 @@ class _ClassifyInstructionDialogState
 }
 
 class _CloudClassifyDialog extends StatefulWidget {
-  const _CloudClassifyDialog({required this.names, required this.categories});
+  const _CloudClassifyDialog({
+    required this.names,
+    required this.categories,
+    required this.comments,
+  });
 
   final List<String> names;
   final List<String> categories;
+  final Map<String, String> comments;
 
   @override
   State<_CloudClassifyDialog> createState() => _CloudClassifyDialogState();
@@ -1190,6 +1411,7 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
     widget.names,
     _instruction.text,
     widget.categories,
+    comments: widget.comments,
   );
 
   Future<void> _copyPrompt() async {
@@ -1223,12 +1445,30 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
                 ),
                 onChanged: (_) => setState(() => _copied = false),
               ),
+              const SizedBox(height: 8),
+              _InstructionChips(
+                categories: widget.categories,
+                hasComments: widget.comments.isNotEmpty,
+                selected: _instruction.text,
+                onPick: (instruction) {
+                  _instruction.text = instruction;
+                  setState(() => _copied = false);
+                },
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _l.cloudPromptCount(widget.names.length),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton(
+                child: FilledButton.tonalIcon(
                   key: const Key('cloud-classify-copy'),
                   onPressed: _copyPrompt,
-                  child: Text(_copied ? _l.copied : _l.copyPrompt),
+                  icon: Icon(_copied ? Icons.check : Icons.copy, size: 16),
+                  label: Text(_copied ? _l.copied : _l.copyPrompt),
                 ),
               ),
               Container(
@@ -1278,6 +1518,45 @@ class _CloudClassifyDialogState extends State<_CloudClassifyDialog> {
                 ).pop((instruction: _instruction.text, reply: _reply.text)),
           child: Text(_l.applyResult),
         ),
+      ],
+    );
+  }
+}
+
+class _InstructionChips extends StatelessWidget {
+  const _InstructionChips({
+    required this.categories,
+    required this.hasComments,
+    required this.onPick,
+    required this.selected,
+  });
+
+  final List<String> categories;
+  final bool hasComments;
+  final ValueChanged<String> onPick;
+  final String selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final known = categories.any(
+      (category) => category.trim().isNotEmpty && category.trim() != 'その他',
+    );
+    final presets = classifyPresets(
+      hasCategories: known,
+      hasComments: hasComments,
+    );
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final preset in presets)
+          FilterChip(
+            key: Key('classify-preset:${preset.id}'),
+            label: Text(preset.label),
+            selected: selected.trim() == preset.instruction,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => onPick(preset.instruction),
+          ),
       ],
     );
   }
@@ -1547,7 +1826,10 @@ Future<void> _acquireZipPreviewSlot() async {
 }
 
 void _releaseZipPreviewSlot() {
-  _zipPreviewInFlight = (_zipPreviewInFlight - 1).clamp(0, _zipPreviewMaxInFlight);
+  _zipPreviewInFlight = (_zipPreviewInFlight - 1).clamp(
+    0,
+    _zipPreviewMaxInFlight,
+  );
   while (_zipPreviewWaiters.isNotEmpty &&
       _zipPreviewInFlight < _zipPreviewMaxInFlight) {
     _zipPreviewWaiters.removeAt(0).complete();
@@ -1585,12 +1867,17 @@ Future<Uint8List> _zipPreviewBytes(ZipCatalog catalog, String entry, int size) {
   final future = () async {
     await _acquireZipPreviewSlot();
     try {
-      if (!_zipPreviewFutures.containsKey(key) && !_zipPreviewReady.containsKey(key)) {
+      if (!_zipPreviewFutures.containsKey(key) &&
+          !_zipPreviewReady.containsKey(key)) {
         throw StateError('Preview evicted');
       }
       final ready = _zipPreviewReady[key];
       if (ready != null) return ready;
-      final png = await zipThumbnailPng(catalog: catalog, name: entry, size: size);
+      final png = await zipThumbnailPng(
+        catalog: catalog,
+        name: entry,
+        size: size,
+      );
       _rememberZipPreview(key, png);
       return png;
     } finally {

@@ -16,6 +16,23 @@ Future<String> _writeZip(Directory root, List<ArchiveFile> files) async {
 }
 
 void main() {
+  test('full-width digits still find the numbered VTV folders', () async {
+    final root = await Directory.systemTemp.createTemp('vtv-width-');
+    addTearDown(() => root.delete(recursive: true));
+    await Directory(
+      '${root.path}${Platform.pathSeparator}g01${Platform.pathSeparator}03${Platform.pathSeparator}img',
+    ).create(recursive: true);
+
+    final located = findVtvTaskImageDirectory(
+      root.path,
+      groupNumber: '１',
+      taskNumber: '３',
+    );
+    expect(located, isNotNull);
+    expect(taskNumberFieldText('ｇ０１あ'), '01');
+    expect(taskNumberFieldText('３'), '3');
+  });
+
   test('BMP-only task zip without reference txt imports', () async {
     final root = await Directory.systemTemp.createTemp('task-zip-bmp-');
     addTearDown(() => root.delete(recursive: true));

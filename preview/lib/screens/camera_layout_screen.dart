@@ -69,7 +69,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Timer? _debounce;
   int _previewToken = 0;
   final Map<String, TextEditingController> _fields = {};
+  final TransformationController _previewTransform = TransformationController();
   String? _resolvedSpecPath;
+  static const double _previewMinScale = 0.5;
+  static const double _previewMaxScale = 8;
+  static const double _previewZoomStep = 1.25;
 
   String get _specPath =>
       _resolvedSpecPath ?? opticalLayoutSpecPath(widget.reportDirectory);
@@ -96,8 +100,22 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _previewTransform.dispose();
     _disposeFields();
     super.dispose();
+  }
+
+  void _resetPreviewZoom() {
+    _previewTransform.value = Matrix4.identity();
+  }
+
+  void _zoomPreview(double factor) {
+    final matrix = _previewTransform.value.clone();
+    final scale = matrix.getMaxScaleOnAxis();
+    final next = (scale * factor).clamp(_previewMinScale, _previewMaxScale);
+    if ((next - scale).abs() < 0.001) return;
+    matrix.scaleByDouble(next / scale, next / scale, 1, 1);
+    _previewTransform.value = matrix;
   }
 
   Future<OpticalCommandResult> _run(List<String> args) {
@@ -220,9 +238,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       final merged = current.withEquipment(equipment);
       await _persistSpec(merged);
       if (!mounted) return;
+      final nextStage = merged.stageNamed(_stageName ?? '') == null
+          ? merged.stages.firstOrNull?.name
+          : _stageName;
+      if (nextStage != _stageName) {
+        _resetPreviewZoom();
+      }
       setState(() {
         _spec = merged;
-        if (merged.stageNamed(_stageName ?? '') == null) _stageName = merged.stages.firstOrNull?.name;
+        _stageName = nextStage;
         _readerNotes = commandNotes(result.stderr);
         _preview = null;
         _previewImage = null;
@@ -462,6 +486,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       await _persistSpec(spec);
     }
     if (!mounted) return;
+    _resetPreviewZoom();
     setState(() {
       _stageName = name;
       _syncStageFields();
@@ -613,6 +638,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
 
   Widget _editor(BuildContext context, OpticalSpec spec) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     final stage = _currentStage;
     if (stage == null) return const SizedBox.shrink();
     final cameras = spec.camerasOf(stage.name);
@@ -626,71 +652,102 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           flex: 2,
           child: AbsorbPointer(
             absorbing: !canEdit,
-            child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            children: [
-              _stageSettings(l10n, spec, stage, cameras),
-              const SizedBox(height: 16),
-              Text(l10n.layoutCameras, style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              _cameraTable(l10n, cameras),
-              const SizedBox(height: 16),
-              Text(l10n.layoutLights, style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              _lightTable(l10n, spec, stage.name, lights),
-            ],
-          )),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _sectionCard(
+                    child: _stageSettings(l10n, spec, stage, cameras),
+                  ),
+                  const SizedBox(height: 12),
+                  _sectionCard(
+                    title: l10n.layoutCameras,
+                    child: _cameraTable(l10n, cameras),
+                  ),
+                  const SizedBox(height: 12),
+                  _sectionCard(
+                    title: l10n.layoutLights,
+                    child: _lightTable(l10n, spec, stage.name, lights),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
         const Divider(height: 1),
         Expanded(flex: 3, child: _previewPane(l10n)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              OutlinedButton(
-                key: const Key('layout-reset'),
-                onPressed: canEdit ? () => unawaited(_resetStage()) : null,
-                child: Text(l10n.layoutReset),
-              ),
-              IconButton(
-                tooltip: l10n.layoutReload,
-                icon: const Icon(Icons.refresh),
-                onPressed: canEdit && !_invalidFields ? _reloadEquipment : null,
-              ),
-              const Spacer(),
-              if (_previewing || _writing || widget.continuing)
-                const Padding(
-                  padding: EdgeInsets.only(right: 12),
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+        Material(
+          color: theme.colorScheme.surface,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Row(
+              children: [
+                OutlinedButton(
+                  key: const Key('layout-reset'),
+                  onPressed: canEdit ? () => unawaited(_resetStage()) : null,
+                  child: Text(l10n.layoutReset),
                 ),
-              FilledButton(
-                key: const Key('layout-write'),
-                onPressed: canWrite ? () => unawaited(_writeSlides()) : null,
-                child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
-              ),
-              if (widget.onContinue != null) ...[
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  key: const Key('layout-next'),
-                  onPressed: !canEdit || widget.continuing || !widget.canContinue
-                      ? null
-                      : () => unawaited(widget.onContinue!()),
-                  icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: Text(
-                    widget.continuing
-                        ? l10n.openingResultEditor
-                        : l10n.stepNext,
-                  ),
+                IconButton(
+                  tooltip: l10n.layoutReload,
+                  icon: const Icon(Icons.refresh),
+                  onPressed: canEdit && !_invalidFields ? _reloadEquipment : null,
                 ),
+                const Spacer(),
+                if (_previewing || _writing || widget.continuing)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 12),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                FilledButton(
+                  key: const Key('layout-write'),
+                  onPressed: canWrite ? () => unawaited(_writeSlides()) : null,
+                  child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
+                ),
+                if (widget.onContinue != null) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const Key('layout-next'),
+                    onPressed: !canEdit || widget.continuing || !widget.canContinue
+                        ? null
+                        : () => unawaited(widget.onContinue!()),
+                    icon: const Icon(Icons.arrow_forward, size: 18),
+                    label: Text(
+                      widget.continuing
+                          ? l10n.openingResultEditor
+                          : l10n.stepNext,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _sectionCard({String? title, required Widget child}) {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (title != null) ...[
+              Text(title, style: theme.textTheme.titleSmall),
+              const SizedBox(height: 12),
+            ],
+            child,
+          ],
+        ),
+      ),
     );
   }
 
@@ -700,29 +757,39 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     OpticalStage stage,
     List<OpticalCamera> cameras,
   ) {
+    final theme = Theme.of(context);
     final angles = defaultAngles(stage.pattern, cameras.length);
+    final patternValue = opticalLayoutPatterns.contains(stage.pattern)
+        ? stage.pattern
+        : opticalLayoutPatterns.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(stage.name, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
+        Text(stage.name, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 14),
+        Text(l10n.layoutSectionPlacement, style: theme.textTheme.labelLarge),
+        const SizedBox(height: 10),
         Wrap(
-          spacing: 16,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.start,
           children: [
-            DropdownButton<String>(
-              key: const Key('layout-pattern'),
-              value: opticalLayoutPatterns.contains(stage.pattern)
-                  ? stage.pattern
-                  : opticalLayoutPatterns.first,
-              items: [
-                for (final pattern in opticalLayoutPatterns)
-                  DropdownMenuItem(value: pattern, child: Text(pattern)),
-              ],
-              onChanged: (value) {
-                if (value != null) _setPattern(value);
-              },
+            SizedBox(
+              key: ValueKey('layout-pattern-host-${stage.name}-$patternValue'),
+              width: 168,
+              child: DropdownButtonFormField<String>(
+                key: const Key('layout-pattern'),
+                initialValue: patternValue,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: l10n.layoutPattern),
+                items: [
+                  for (final pattern in opticalLayoutPatterns)
+                    DropdownMenuItem(value: pattern, child: Text(pattern)),
+                ],
+                onChanged: (value) {
+                  if (value != null) _setPattern(value);
+                },
+              ),
             ),
             if (stage.pattern == '並列')
               _NumberField(
@@ -757,6 +824,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               hint: formatOptionalNumber(spec.workWidthMm),
               onChanged: (_) => _scheduleSave(),
             ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(l10n.layoutSectionDisplay, style: theme.textTheme.labelLarge),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
             FilterChip(
               label: Text(l10n.layoutViewFront),
               selected: stage.showsFront,
@@ -767,6 +843,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               label: Text(l10n.layoutViewTop),
               selected: stage.showsTop,
               onSelected: (value) => _setView('top', value),
+            ),
+            FilterChip(
+              key: const Key('layout-view-rear'),
+              label: Text(l10n.layoutViewRear),
+              selected: stage.showsRear,
+              onSelected: (value) => _setView('rear', value),
             ),
             FilterChip(
               key: const Key('layout-show-lwd'),
@@ -787,15 +869,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
-    return _layoutTable(
+    return _scrollableLayoutTable(
       const {
         0: FixedColumnWidth(96),
         1: FixedColumnWidth(168),
         2: FixedColumnWidth(128),
-        3: FixedColumnWidth(96),
-        4: FixedColumnWidth(96),
-        5: FixedColumnWidth(96),
-        6: FlexColumnWidth(),
+        3: FixedColumnWidth(104),
+        4: FixedColumnWidth(104),
+        5: FixedColumnWidth(104),
+        6: FixedColumnWidth(120),
+        7: FixedColumnWidth(140),
       },
       [
         _headerCells([
@@ -805,6 +888,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           l10n.layoutTilt,
           l10n.layoutWd,
           l10n.layoutOffsetX,
+          l10n.layoutOrientation,
           l10n.layoutFlags,
         ]),
         for (final camera in cameras)
@@ -827,6 +911,34 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               hint: _hint(_preview?.cameras[camera.id]?.offsetXMm),
               onChanged: (_) => _scheduleSave(),
             ),
+            Padding(
+              key: ValueKey(
+                'layout-orientation-host-${camera.id}:${camera.orientation}',
+              ),
+              padding: const EdgeInsets.only(right: 8, top: 2),
+              child: DropdownButtonFormField<int>(
+                key: Key('layout-orientation-${camera.id}'),
+                isExpanded: true,
+                initialValue: camera.orientation == 90 ? 90 : 0,
+                decoration: const InputDecoration(),
+                items: [
+                  DropdownMenuItem(
+                    value: 0,
+                    child: Text(l10n.layoutOrientationNormal),
+                  ),
+                  DropdownMenuItem(
+                    value: 90,
+                    child: Text(l10n.layoutOrientationRot90),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null || value == camera.orientation) return;
+                  camera.orientation = value;
+                  setState(() {});
+                  _scheduleSave();
+                },
+              ),
+            ),
             _flagText(camera.flags.join('\n')),
           ],
       ],
@@ -844,15 +956,19 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       for (final camera in spec.camerasOf(stageName)) camera.id,
       for (final light in lights) light.base,
     };
-    return _layoutTable(
+    String baseValue(OpticalLight light) =>
+        bases.contains(light.base) ? light.base : opticalBaseWork;
+    String kindValue(OpticalLight light) =>
+        light.kind == 'backlight' ? 'backlight' : 'front';
+    return _scrollableLayoutTable(
       const {
         0: FixedColumnWidth(116),
         1: FixedColumnWidth(140),
-        2: FixedColumnWidth(120),
-        3: FixedColumnWidth(110),
-        4: FixedColumnWidth(96),
-        5: FixedColumnWidth(96),
-        6: FlexColumnWidth(),
+        2: FixedColumnWidth(132),
+        3: FixedColumnWidth(132),
+        4: FixedColumnWidth(104),
+        5: FixedColumnWidth(104),
+        6: FixedColumnWidth(140),
       },
       [
         _headerCells([
@@ -868,39 +984,49 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           [
             _cellText(light.id),
             _cellText(light.model),
-            DropdownButton<String>(
-              isExpanded: true,
-              value: bases.contains(light.base) ? light.base : opticalBaseWork,
-              items: [
-                for (final base in bases)
-                  DropdownMenuItem(value: base, child: Text(base)),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                light.base = value;
-                setState(() {});
-                _scheduleSave();
-              },
+            Padding(
+              padding: const EdgeInsets.only(right: 8, top: 2),
+              child: DropdownButtonFormField<String>(
+                key: Key('layout-base-${light.id}:${baseValue(light)}'),
+                isExpanded: true,
+                initialValue: baseValue(light),
+                decoration: const InputDecoration(),
+                items: [
+                  for (final base in bases)
+                    DropdownMenuItem(value: base, child: Text(base)),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  light.base = value;
+                  setState(() {});
+                  _scheduleSave();
+                },
+              ),
             ),
-            DropdownButton<String>(
-              isExpanded: true,
-              value: light.kind == 'backlight' ? 'backlight' : 'front',
-              items: [
-                DropdownMenuItem(
-                  value: 'front',
-                  child: Text(l10n.layoutKindFront),
-                ),
-                DropdownMenuItem(
-                  value: 'backlight',
-                  child: Text(l10n.layoutKindBacklight),
-                ),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                light.kind = value;
-                setState(() {});
-                _scheduleSave();
-              },
+            Padding(
+              padding: const EdgeInsets.only(right: 8, top: 2),
+              child: DropdownButtonFormField<String>(
+                key: Key('layout-kind-${light.id}:${kindValue(light)}'),
+                isExpanded: true,
+                initialValue: kindValue(light),
+                decoration: const InputDecoration(),
+                items: [
+                  DropdownMenuItem(
+                    value: 'front',
+                    child: Text(l10n.layoutKindFront),
+                  ),
+                  DropdownMenuItem(
+                    value: 'backlight',
+                    child: Text(l10n.layoutKindBacklight),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  light.kind = value;
+                  setState(() {});
+                  _scheduleSave();
+                },
+              ),
             ),
             _inlineNumber(context,
               _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
@@ -919,6 +1045,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   Widget _previewPane(AppLocalizations l10n) {
+    final theme = Theme.of(context);
     final notes = <String>[
       ...?_preview?.notes,
       for (final note in _readerNotes)
@@ -929,50 +1056,141 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final png = _preview?.pngPath;
     final image = _previewImage;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(
         children: [
           Expanded(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).dividerColor),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: image != null
-                  ? Image.memory(
-                      image,
-                      key: ValueKey(png),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) =>
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          l10n.layoutPreview,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          key: const Key('layout-zoom-out'),
+                          tooltip: l10n.layoutZoomOut,
+                          onPressed: image == null
+                              ? null
+                              : () => _zoomPreview(1 / _previewZoomStep),
+                          icon: const Icon(Icons.remove),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          key: const Key('layout-zoom-fit'),
+                          tooltip: l10n.layoutZoomFit,
+                          onPressed: image == null ? null : _resetPreviewZoom,
+                          icon: const Icon(Icons.fit_screen),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          key: const Key('layout-zoom-in'),
+                          tooltip: l10n.layoutZoomIn,
+                          onPressed: image == null
+                              ? null
+                              : () => _zoomPreview(_previewZoomStep),
+                          icon: const Icon(Icons.add),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (image != null)
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              return InteractiveViewer(
+                                key: ValueKey('layout-preview-viewer-$_stageName'),
+                                transformationController: _previewTransform,
+                                minScale: _previewMinScale,
+                                maxScale: _previewMaxScale,
+                                boundaryMargin: const EdgeInsets.all(48),
+                                child: SizedBox(
+                                  width: constraints.maxWidth,
+                                  height: constraints.maxHeight,
+                                  child: Image.memory(
+                                    image,
+                                    key: ValueKey(png),
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) =>
+                                        Center(child: Text(l10n.layoutNoPreview)),
+                                  ),
+                                ),
+                              );
+                            },
+                          )
+                        else
                           Center(child: Text(l10n.layoutNoPreview)),
-                    )
-                  : Center(child: Text(l10n.layoutNoPreview)),
+                        if (_previewing)
+                          ColoredBox(
+                            color: theme.colorScheme.surface.withValues(alpha: 0.55),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    l10n.layoutPreviewing,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 12),
           SizedBox(
             width: 280,
-            child: ListView(
-              key: const Key('layout-notes'),
-              children: [
-                Text(l10n.layoutNotes, style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 6),
-                for (final note in interference)
-                  _Banner(message: note, isError: false),
-                for (final note in rest)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: ListView(
+                key: const Key('layout-notes'),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                children: [
+                  Text(
+                    l10n.layoutNotes,
+                    style: theme.textTheme.titleSmall,
                   ),
-                for (final slide in _filled)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      _filledLine(slide),
-                      style: Theme.of(context).textTheme.bodySmall,
+                  const SizedBox(height: 8),
+                  for (final note in interference)
+                    _Banner(message: note, isError: false),
+                  for (final note in rest)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(note, style: theme.textTheme.bodySmall),
                     ),
-                  ),
-              ],
+                  for (final slide in _filled)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        _filledLine(slide),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1006,22 +1224,37 @@ class _StageList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return SizedBox(
-      width: 160,
-      child: ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(l10n.layoutStages, style: Theme.of(context).textTheme.titleSmall),
-          ),
-          for (final stage in stages)
-            ListTile(
-              key: Key('layout-stage-${stage.name}'),
-              selected: stage.name == selected,
-              title: Text(stage.name),
-              onTap: () => onSelect(stage.name),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.surface,
+      child: SizedBox(
+        width: 160,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(l10n.layoutStages, style: theme.textTheme.titleSmall),
             ),
-        ],
+            for (final stage in stages)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: ListTile(
+                  key: Key('layout-stage-${stage.name}'),
+                  selected: stage.name == selected,
+                  selectedTileColor: scheme.primaryContainer,
+                  selectedColor: scheme.onPrimaryContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  dense: true,
+                  title: Text(stage.name),
+                  onTap: () => onSelect(stage.name),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1043,32 +1276,52 @@ class _NumberField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 150,
+      width: 156,
       child: TextField(
         controller: controller,
         onChanged: onChanged,
         decoration: InputDecoration(
-          isDense: true,
           labelText: label,
           hintText: hint,
-          errorText: invalidOpticalNumber(controller.text) ? _numberError(context) : null,
-          border: const OutlineInputBorder(),
+          errorText: invalidOpticalNumber(controller.text)
+              ? _numberError(context)
+              : null,
         ),
       ),
     );
   }
 }
 
-Widget _layoutTable(
+Widget _scrollableLayoutTable(
   Map<int, TableColumnWidth> columns,
   List<List<Widget>> rows,
 ) {
-  return Table(
-    columnWidths: columns,
-    defaultVerticalAlignment: TableCellVerticalAlignment.top,
-    children: [
-      for (final row in rows) TableRow(children: row),
-    ],
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      var minWidth = 0.0;
+      for (final width in columns.values) {
+        if (width is FixedColumnWidth) {
+          minWidth += width.value;
+        }
+      }
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: constraints.maxWidth > minWidth
+                ? constraints.maxWidth
+                : minWidth,
+          ),
+          child: Table(
+            columnWidths: columns,
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            children: [
+              for (final row in rows) TableRow(children: row),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -1076,8 +1329,11 @@ List<Widget> _headerCells(List<String> labels) {
   return [
     for (final label in labels)
       Padding(
-        padding: const EdgeInsets.only(right: 8, bottom: 4),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        padding: const EdgeInsets.only(right: 8, bottom: 8),
+        child: Text(
+          label,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
   ];
 }
@@ -1103,15 +1359,15 @@ Widget _inlineNumber(
   required ValueChanged<String> onChanged,
 }) {
   return Padding(
-    padding: const EdgeInsets.only(right: 8, bottom: 6),
+    padding: const EdgeInsets.only(right: 8, bottom: 4, top: 2),
     child: TextField(
       controller: controller,
       onChanged: onChanged,
       decoration: InputDecoration(
-        isDense: true,
         hintText: hint,
-          errorText: invalidOpticalNumber(controller.text) ? _numberError(context) : null,
-        border: const OutlineInputBorder(),
+        errorText: invalidOpticalNumber(controller.text)
+            ? _numberError(context)
+            : null,
       ),
     ),
   );
@@ -1128,13 +1384,17 @@ class _Banner extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final background = isError
         ? scheme.errorContainer
-        : const Color(0xFFFFF3CD);
-    final foreground = isError ? scheme.onErrorContainer : const Color(0xFF7A5B00);
+        : scheme.tertiaryContainer;
+    final foreground =
+        isError ? scheme.onErrorContainer : scheme.onTertiaryContainer;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.all(8),
-      color: background,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Text(message, style: TextStyle(color: foreground)),
     );
   }

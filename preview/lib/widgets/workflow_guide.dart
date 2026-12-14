@@ -48,7 +48,8 @@ class WorkflowGuide extends StatelessWidget {
                 IconButton(
                   tooltip: l10n.workflowGuideCollapse,
                   visualDensity: VisualDensity.compact,
-                  onPressed: onCollapse ?? () => workflowGuideExpanded.value = false,
+                  onPressed:
+                      onCollapse ?? () => workflowGuideExpanded.value = false,
                   icon: const Icon(Icons.chevron_left),
                 ),
               ],
@@ -56,9 +57,9 @@ class WorkflowGuide extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               content.title,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
             Text(
@@ -71,9 +72,9 @@ class WorkflowGuide extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               l10n.workflowGuideChecklist,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Expanded(
@@ -90,9 +91,9 @@ class WorkflowGuide extends StatelessWidget {
             const Divider(height: 20),
             Text(
               l10n.workflowGuideFlow,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             for (var i = 0; i < steps.length; i++) ...[
@@ -309,10 +310,14 @@ class WorkflowPage extends StatelessWidget {
     super.key,
     required this.step,
     required this.child,
+    this.hideGuide = false,
   });
 
   final WorkflowStep step;
   final Widget child;
+
+  /// 画像一覧をガイドの位置まで広げるとき、ガイド列を畳む。
+  final bool hideGuide;
 
   @override
   Widget build(BuildContext context) {
@@ -321,31 +326,44 @@ class WorkflowPage extends StatelessWidget {
       child: ValueListenableBuilder<bool>(
         valueListenable: workflowGuideExpanded,
         builder: (context, expanded, _) {
-          final compact = MediaQuery.sizeOf(context).width < 1500 &&
+          final compact =
+              MediaQuery.sizeOf(context).width < 1500 &&
               (step == WorkflowStep.master || step == WorkflowStep.expand);
-          final showGuide = expanded && !compact;
+          final showGuide = expanded && !compact && !hideGuide;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ClipRect(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeInOut,
-                  width: showGuide
-                      ? AppDims.guideWidth
-                      : AppDims.guideCollapsedWidth,
-                  child: showGuide
-                      ? WorkflowGuide(step: step)
-                      : _CollapsedWorkflowGuide(onExpand: compact ? () => showDialog<void>(
-                          context: context,
-                          builder: (dialogContext) => Dialog(child: SizedBox(
-                            width: 350, height: 520,
-                            child: WorkflowGuide(step: step, onCollapse: () => Navigator.pop(dialogContext)),
-                          )),
-                        ) : null),
+              if (!hideGuide)
+                ClipRect(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    width: showGuide
+                        ? AppDims.guideWidth
+                        : AppDims.guideCollapsedWidth,
+                    child: showGuide
+                        ? WorkflowGuide(step: step)
+                        : _CollapsedWorkflowGuide(
+                            onExpand: compact
+                                ? () => showDialog<void>(
+                                    context: context,
+                                    builder: (dialogContext) => Dialog(
+                                      child: SizedBox(
+                                        width: 350,
+                                        height: 520,
+                                        child: WorkflowGuide(
+                                          step: step,
+                                          onCollapse: () =>
+                                              Navigator.pop(dialogContext),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppDims.gutter),
+              if (!hideGuide) const SizedBox(width: AppDims.gutter),
               Expanded(child: child),
             ],
           );

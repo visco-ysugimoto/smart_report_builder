@@ -171,7 +171,7 @@ class StageLayout:
 def _cam_span(lib: PartLibrary, cam: Camera, lights: list[Light]) -> float:
     """並列の間隔用の幅: カメラの幅・レンズ外径・そのカメラ基準の照明の図の幅の最大。"""
     w = 0.0
-    pc = lib.part(cam.camera_model, cam.camera_fig)
+    pc = lib.part(cam.camera_model, lib.side_fig(cam.camera_model, cam.camera_fig, cam.orientation))
     if pc:
         w = pc.r_pos + pc.r_neg
     pl = lib.part(cam.lens_model, 1)
@@ -246,9 +246,10 @@ def _wd_for(cam: Camera, lens: Part | None) -> tuple[float, str]:
 def build_camera(lib: PartLibrary, cam: Camera, tilt: float, offx: float, placed: list[Placed],
                  notes: list[str]) -> CameraResult:
     res = CameraResult(cam, tilt=tilt, offset_x=offx)
-    pc = lib.part(cam.camera_model, cam.camera_fig)
+    fig = lib.side_fig(cam.camera_model, cam.camera_fig, cam.orientation)
+    pc = lib.part(cam.camera_model, fig)
     if pc is None:
-        res.message = f"{cam.id}: カメラ図がありません ({cam.camera_model}_{cam.camera_fig})"
+        res.message = f"{cam.id}: カメラ図がありません ({cam.camera_model}_{fig})"
         notes.append(res.message)
         return res
     if not pc.has(JOIN):
@@ -292,7 +293,17 @@ def build_camera(lib: PartLibrary, cam: Camera, tilt: float, offx: float, placed
     cable_model = cam.cable_model if cam.cable_model is not None else lib.cable_for(cam.camera_model)
     kb = None
     if cable_model:
-        pb = lib.part(cable_model, 1)
+        figs = lib.cable_figs(cable_model, cam.orientation)
+        pb = None
+        for model, fig in figs:
+            p = lib.part(model, fig)
+            if p is not None and p.has(CABLE):
+                pb = p
+                break
+        if pb is None:
+            pb = lib.part(cable_model, 1)
+        if len(figs) > 1 and pb is not None and pb is not lib.part(*figs[0]):
+            notes.append(f"{cam.id}: 向き 90° 用のケーブル図がないため通常の図を使用 ({figs[0][0]}_{figs[0][1]})")
         if pb is None:
             notes.append(f"{cam.id}: ケーブル図がありません ({cable_model}_1)")
         elif pc.has(CABLE) and pb.has(CABLE):

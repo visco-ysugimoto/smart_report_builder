@@ -39,4 +39,25 @@ void main() {
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
+
+  testWidgets('message row sits above the content and keeps its height', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: NoticeOverlay(
+            status: 'プロジェクトを作成しました',
+            error: null,
+            busy: false,
+            child: Text('枠の設定', key: Key('frame-settings')),
+          ),
+        ),
+      ),
+    );
+
+    final notice = tester.getRect(find.byKey(const Key('notice-slot')));
+    final frames = tester.getRect(find.byKey(const Key('frame-settings')));
+    expect(notice.height, NoticeOverlay.rowHeight);
+    expect(notice.bottom, lessThanOrEqualTo(frames.top));
+    expect(find.text('プロジェクトを作成しました'), findsOneWidget);
+  });
 }

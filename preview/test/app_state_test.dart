@@ -540,6 +540,18 @@ void main() {
       expect(state.busy, isTrue);
       expect(state.statusMessage, '処理中');
       expect(state.errorMessage, isNull);
+
+      state.setBusy(false);
+      expect(state.busy, isFalse);
+      expect(state.statusMessage, isNull);
+    });
+
+    test('setBusy keeps a result message that replaced the progress text', () {
+      final state = AppState();
+      state.setBusy(true, status: '処理中');
+      state.setStatus('完了しました');
+      state.setBusy(false);
+      expect(state.statusMessage, '完了しました');
     });
   });
 }

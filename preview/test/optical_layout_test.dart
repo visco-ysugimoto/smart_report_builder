@@ -115,6 +115,30 @@ void main() {
     expect(again.toJson()['show_wd'], isTrue);
   });
 
+  test('camera orientation and rear view round-trip through json', () {
+    final spec = _sampleSpec();
+    expect(spec.cameras.first.orientation, 0);
+    expect(spec.cameras.first.toJson()['orientation'], 0);
+    spec.cameras.first.orientation = 90;
+    spec.stages.first.setView('rear', true);
+    final again = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(again.cameras.first.orientation, 90);
+    expect(again.stages.first.showsRear, isTrue);
+    expect(again.stages.first.views, ['front', 'rear']);
+
+    final reloaded = again.withEquipment(_sampleSpec());
+    expect(reloaded.cameras.first.orientation, 90);
+    resetStageInputs(reloaded, 'ST1');
+    expect(reloaded.cameras.first.orientation, 0);
+
+    final odd = OpticalCamera.fromJson({
+      'id': 'C9', 'stage': 'ST1', 'camera_model': 'M', 'lens_model': 'L', 'orientation': 45,
+    });
+    expect(odd.orientation, 0);
+  });
+
   test('missing show_lwd and show_wd default to true for older specs', () {
     final again = OpticalSpec.fromJson({
       'schema_version': 1,
@@ -228,6 +252,8 @@ void main() {
     expect(find.byKey(const Key('layout-pattern')), findsOneWidget);
     expect(find.byKey(const Key('layout-show-lwd')), findsOneWidget);
     expect(find.byKey(const Key('layout-show-wd')), findsOneWidget);
+    expect(find.byKey(const Key('layout-view-rear')), findsOneWidget);
+    expect(find.byKey(const Key('layout-orientation-Cam1-1')), findsOneWidget);
     expect(find.byKey(const Key('layout-write')), findsOneWidget);
   });
 }

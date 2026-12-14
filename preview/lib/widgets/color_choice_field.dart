@@ -26,9 +26,15 @@ String normalizeHexColor(String value, {required String fallback}) {
 }
 
 String colorToHex(Color color) {
-  final r = ((color.r * 255.0).round() & 0xFF).toRadixString(16).padLeft(2, '0');
-  final g = ((color.g * 255.0).round() & 0xFF).toRadixString(16).padLeft(2, '0');
-  final b = ((color.b * 255.0).round() & 0xFF).toRadixString(16).padLeft(2, '0');
+  final r = ((color.r * 255.0).round() & 0xFF)
+      .toRadixString(16)
+      .padLeft(2, '0');
+  final g = ((color.g * 255.0).round() & 0xFF)
+      .toRadixString(16)
+      .padLeft(2, '0');
+  final b = ((color.b * 255.0).round() & 0xFF)
+      .toRadixString(16)
+      .padLeft(2, '0');
   return '#$r$g$b'.toUpperCase();
 }
 
@@ -88,6 +94,8 @@ class ColorChoiceField extends StatelessWidget {
     return DropdownButtonFormField<String>(
       key: fieldKey,
       initialValue: selected,
+      isExpanded: true,
+      isDense: true,
       decoration: const InputDecoration(isDense: true),
       items: [
         for (final item in choices)
@@ -107,7 +115,7 @@ class ColorChoiceField extends StatelessWidget {
                   )
                 else
                   const SizedBox(width: 20),
-                Text(item.$2),
+                Flexible(child: Text(item.$2, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
@@ -151,13 +159,15 @@ class LayoutColorField extends StatelessWidget {
             children: [
               _ColorSwatch(color: current, size: 22, selected: true),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(label, style: theme.textTheme.labelLarge),
-              ),
+              Expanded(child: Text(label, style: theme.textTheme.labelLarge)),
               Text(
                 currentHex,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamilyFallback: const ['Consolas', 'Courier New', 'monospace'],
+                  fontFamilyFallback: const [
+                    'Consolas',
+                    'Courier New',
+                    'monospace',
+                  ],
                 ),
               ),
             ],
@@ -286,10 +296,7 @@ class _ColorMapDialogState extends State<_ColorMapDialog> {
             const SizedBox(height: 12),
             SizedBox(
               height: 180,
-              child: _SaturationValuePicker(
-                hsv: _hsv,
-                onChanged: _setHsv,
-              ),
+              child: _SaturationValuePicker(hsv: _hsv, onChanged: _setHsv),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -378,10 +385,7 @@ class _ColorSwatch extends StatelessWidget {
 }
 
 class _SaturationValuePicker extends StatelessWidget {
-  const _SaturationValuePicker({
-    required this.hsv,
-    required this.onChanged,
-  });
+  const _SaturationValuePicker({required this.hsv, required this.onChanged});
 
   final HSVColor hsv;
   final ValueChanged<HSVColor> onChanged;
@@ -531,7 +535,9 @@ class _HuePainter extends CustomPainter {
       (i) => HSVColor.fromAHSV(1, i * 60.0, 1, 1).toColor(),
     );
     final paint = Paint()
-      ..shader = LinearGradient(colors: colors).createShader(Offset.zero & size);
+      ..shader = LinearGradient(
+        colors: colors,
+      ).createShader(Offset.zero & size);
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
       const Radius.circular(6),

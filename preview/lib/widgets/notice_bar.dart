@@ -1,5 +1,40 @@
 import 'package:flutter/material.dart';
 
+/// 作業領域の上に、高さ固定のメッセージ欄を1段取る。
+///
+/// メッセージの有無で下の画面は動かず、枠の設定にも重ならない。
+class NoticeOverlay extends StatelessWidget {
+  const NoticeOverlay({
+    super.key,
+    required this.status,
+    required this.error,
+    required this.busy,
+    required this.child,
+  });
+
+  static const double rowHeight = 44;
+
+  final String? status;
+  final String? error;
+  final bool busy;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          key: const Key('notice-slot'),
+          height: rowHeight,
+          child: NoticeBar(status: status, error: error, busy: busy),
+        ),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
+
 /// 作業中や結果を、画面上部に短い帯で示す。
 class NoticeBar extends StatelessWidget {
   const NoticeBar({

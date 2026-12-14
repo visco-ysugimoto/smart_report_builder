@@ -893,6 +893,10 @@ def main(argv: list[str] | None = None) -> int:
         return _add_slide_command(args[1:])
     if args and args[0] == "set-slide-layout":
         return _set_slide_layout_command(args[1:])
+    if args and args[0] == "move-slide":
+        return _move_slide_command(args[1:])
+    if args and args[0] == "duplicate-slide":
+        return _duplicate_slide_command(args[1:])
     if args and args[0] in {"activate-layout", "activate-slide"}:
         return _activate_layout_command(args[1:])
     if args and args[0] in {"remove-layout", "remove-slide"}:
@@ -1140,6 +1144,133 @@ def add_slide(
     return slide_id
 
 
+SECTION_ROOT_ID = "section-root"
+# インスペクタの見解欄（text-caption）から区切りの文字を書けるよう、説明枠と同じ ID にする。
+SECTION_TEXT_ID = "text-caption"
+DEFAULT_SECTION_TITLE = "区切り"
+
+
+def move_slide(project: Project, slide_id: str, index: int) -> str:
+    """ページを index（0 始まり）の位置へ移す。範囲外は端へ寄せる。"""
+    current = next((i for i, item in enumerate(project.report_slides) if item.id == slide_id), None)
+    if current is None:
+        raise ValueError("スライドが見つからない")
+    item = project.report_slides.pop(current)
+    target = min(max(index, 0), len(project.report_slides))
+    project.report_slides.insert(target, item)
+    return slide_id
+
+
+def duplicate_slide(project: Project, slide_id: str) -> str:
+    """割り当て・拡大範囲・文章をそのまま写した手動ページを直後に作る。"""
+    import copy
+
+    _ensure_deck(project)
+    index = next((i for i, item in enumerate(project.report_slides) if item.id == slide_id), None)
+    if index is None:
+        raise ValueError("スライドが見つからない")
+    source = project.report_slides[index]
+    new_id = _next_numbered_id("slide-", {item.id for item in project.report_slides})
+    instance = copy.deepcopy(source.slide)
+    instance.id = new_id
+    used = {roi.id for item in project.report_slides for roi in item.slide.rois}
+    for roi in instance.rois:
+        candidate = f"{roi.id}-c"
+        while candidate in used:
+            candidate += "c"
+        used.add(candidate)
+        roi.id = candidate
+    label = _unique_label([item.name for item in project.report_slides], f"{source.name}のコピー")
+    project.report_slides.insert(
+        index + 1,
+        ReportSlide(id=new_id, name=label, layout_id=source.layout_id, slide=instance, kind="manual"),
+    )
+    _activate_slide(project, new_id)
+    return new_id
+
+
+def add_slide_after(project: Project, after_id: str | None, kind: str) -> str:
+    """一覧からページを足す。``manual`` は同じ型の空ページ、``section`` はタイトルだけの区切り。"""
+    if kind not in {"manual", "section"}:
+        raise ValueError("追加できるのは manual か section です")
+    _ensure_deck(project)
+    index = len(project.report_slides) - 1
+    if after_id:
+        found = next((i for i, item in enumerate(project.report_slides) if item.id == after_id), None)
+        if found is None:
+            raise ValueError("スライドが見つからない")
+        index = found
+    if kind == "section":
+        layout = _section_layout(project)
+    else:
+        layout = _layout_by_id(project, project.report_slides[index].layout_id)
+    slide_id = _append_slide(project, layout)
+    added = project.report_slides.pop()
+    added.kind = kind
+    if kind == "section":
+        added.slide.title = DEFAULT_SECTION_TITLE
+        added.slide.bindings.append(Binding(element_id=SECTION_TEXT_ID, text=DEFAULT_SECTION_TITLE))
+        added.name = _unique_label([item.name for item in project.report_slides], DEFAULT_SECTION_TITLE)
+    project.report_slides.insert(index + 1, added)
+    _activate_slide(project, slide_id)
+    return slide_id
+
+
+def is_section_layout(layout: LayoutDefinition) -> bool:
+    return getattr(layout.content_master.root, "id", None) == SECTION_ROOT_ID
+
+
+def master_report(project: Project) -> ReportSlide | None:
+    """展開の基準にする 1 枚目。並べ替えても、トレイで先頭の画像を持つ自動ページのまま。"""
+    order = {asset.id: index for index, asset in enumerate(project.assets)}
+    best: tuple[float, int] | None = None
+    found: ReportSlide | None = None
+    for position, report in enumerate(project.report_slides):
+        if report.kind != "auto":
+            continue
+        positions = [order[item.asset_id] for item in report.slide.bindings if item.asset_id in order]
+        key = (min(positions) if positions else float("inf"), position)
+        if best is None or key < best:
+            best, found = key, report
+    return found
+
+
+def _section_layout(project: Project) -> LayoutDefinition:
+    """区切りページ用の、画像枠の無い型。無ければ作る。"""
+    import copy
+
+    found = next((item for item in project.layouts if is_section_layout(item)), None)
+    if found is not None:
+        return found
+    base = project.layouts[0].content_master if project.layouts else project.content_master
+    master = copy.copy(base)
+    master.id = _next_numbered_id("master-", {item.content_master.id for item in project.layouts})
+    master.name = DEFAULT_SECTION_TITLE
+    master.master_rois = []
+    master.assignment_rule = None
+    master.root = StackNode(
+        id=SECTION_ROOT_ID,
+        direction=StackDirection.VERTICAL,
+        children=[
+            TextNode(
+                id=SECTION_TEXT_ID,
+                role_id="caption",
+                display_name="区切りの見出し",
+                text="",
+                height_pt=120,
+                font_pt=28.0,
+            )
+        ],
+    )
+    layout = LayoutDefinition(
+        id=_next_numbered_id("layout-", {item.id for item in project.layouts}),
+        name=DEFAULT_SECTION_TITLE,
+        content_master=master,
+    )
+    project.layouts.append(layout)
+    return layout
+
+
 def set_slide_layout(project: Project, slide_id: str, layout_id: str) -> str:
     """スライドが使うレイアウトを付け替える。枠に無い画像割当と ROI は外す。"""
     _ensure_deck(project)
@@ -1337,17 +1468,59 @@ def _add_layout_command(argv: list[str]) -> int:
     return 0
 
 
-def _add_slide_command(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Add a slide that reuses a layout")
+def _move_slide_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Move one slide to another position")
     parser.add_argument("project")
-    parser.add_argument("--layout-id")
-    parser.add_argument("--name")
+    parser.add_argument("slide_id")
+    parser.add_argument("index", type=int, help="移動先の位置（0 始まり）")
     parser.add_argument("--layout")
     parser.add_argument("--pptx")
     args = parser.parse_args(argv)
     try:
         project = load_project(args.project)
-        slide_id = add_slide(project, layout_id=args.layout_id, name=args.name)
+        slide_id = move_slide(project, args.slide_id, args.index)
+        _save_outputs(project, args.project, args.layout, args.pptx)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"moved {slide_id}")
+    return 0
+
+
+def _duplicate_slide_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Duplicate one slide as a manual slide")
+    parser.add_argument("project")
+    parser.add_argument("slide_id")
+    parser.add_argument("--layout")
+    parser.add_argument("--pptx")
+    args = parser.parse_args(argv)
+    try:
+        project = load_project(args.project)
+        slide_id = duplicate_slide(project, args.slide_id)
+        _save_outputs(project, args.project, args.layout, args.pptx)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"slide {slide_id}")
+    return 0
+
+
+def _add_slide_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Add a slide that reuses a layout")
+    parser.add_argument("project")
+    parser.add_argument("--layout-id")
+    parser.add_argument("--name")
+    parser.add_argument("--after", help="このスライドの直後へ足す")
+    parser.add_argument("--kind", choices=("manual", "section"), help="一覧から足すページの種類")
+    parser.add_argument("--layout")
+    parser.add_argument("--pptx")
+    args = parser.parse_args(argv)
+    try:
+        project = load_project(args.project)
+        if args.kind or args.after:
+            slide_id = add_slide_after(project, args.after, args.kind or "manual")
+        else:
+            slide_id = add_slide(project, layout_id=args.layout_id, name=args.name)
         _save_outputs(project, args.project, args.layout, args.pptx)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

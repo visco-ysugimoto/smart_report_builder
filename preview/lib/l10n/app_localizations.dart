@@ -1151,8 +1151,86 @@ abstract class AppLocalizations {
   /// No description provided for @cloudClassifyHelp.
   ///
   /// In ja, this message translates to:
-  /// **'普段使っているチャットAIに、下の文を貼り付けてください。返ってきた文章を貼ると、この一覧の分類に反映します。文に入るのはファイル名だけです。'**
+  /// **'コピーした文をチャットAIに貼ってください。画像は渡しません。返ってきた番号と分類名を下へ貼ると、この一覧へ反映します。'**
   String get cloudClassifyHelp;
+
+  /// No description provided for @cloudPromptCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 件のファイル名が入ります。分類名は番号で返してもらいます。'**
+  String cloudPromptCount(int count);
+
+  /// No description provided for @classifyChipPrefix.
+  ///
+  /// In ja, this message translates to:
+  /// **'先頭の記号'**
+  String get classifyChipPrefix;
+
+  /// No description provided for @classifyChipPrefixInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'先頭の _ より前だけを分類名にする。_ が無ければ、拡張子を除いた名前にする。'**
+  String get classifyChipPrefixInstruction;
+
+  /// No description provided for @classifyChipWord.
+  ///
+  /// In ja, this message translates to:
+  /// **'共通する語'**
+  String get classifyChipWord;
+
+  /// No description provided for @classifyChipWordInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'多くのファイル名に共通する短い語を分類名にする。連番や拡張子は分類名にしない。'**
+  String get classifyChipWordInstruction;
+
+  /// No description provided for @classifyChipExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'今ある分類'**
+  String get classifyChipExisting;
+
+  /// No description provided for @classifyChipExistingInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存の分類名だけを使う。どれにも合わなければ その他。新しい分類名は作らない。'**
+  String get classifyChipExistingInstruction;
+
+  /// No description provided for @classifyChipComment.
+  ///
+  /// In ja, this message translates to:
+  /// **'コメント'**
+  String get classifyChipComment;
+
+  /// No description provided for @classifyChipCommentInstruction.
+  ///
+  /// In ja, this message translates to:
+  /// **'付いているコメントのまとまりで分ける。同じコメントは同じ分類名にする。分類名はコメントの中の短い語にし、コメント全文は使わない。コメントが無いファイルは その他。'**
+  String get classifyChipCommentInstruction;
+
+  /// No description provided for @widenTray.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧を広げる'**
+  String get widenTray;
+
+  /// No description provided for @restoreTrayWidth.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧の幅を戻す'**
+  String get restoreTrayWidth;
+
+  /// No description provided for @trayFullscreen.
+  ///
+  /// In ja, this message translates to:
+  /// **'一覧を全画面にする'**
+  String get trayFullscreen;
+
+  /// No description provided for @trayExitFullscreen.
+  ///
+  /// In ja, this message translates to:
+  /// **'全画面を閉じる'**
+  String get trayExitFullscreen;
 
   /// No description provided for @copied.
   ///
@@ -2870,6 +2948,12 @@ abstract class AppLocalizations {
   /// **'平面図（上から）'**
   String get layoutViewTop;
 
+  /// No description provided for @layoutViewRear.
+  ///
+  /// In ja, this message translates to:
+  /// **'背面図'**
+  String get layoutViewRear;
+
   /// No description provided for @layoutShowLwd.
   ///
   /// In ja, this message translates to:
@@ -2935,6 +3019,24 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'位置X mm'**
   String get layoutOffsetX;
+
+  /// No description provided for @layoutOrientation.
+  ///
+  /// In ja, this message translates to:
+  /// **'向き'**
+  String get layoutOrientation;
+
+  /// No description provided for @layoutOrientationNormal.
+  ///
+  /// In ja, this message translates to:
+  /// **'通常'**
+  String get layoutOrientationNormal;
+
+  /// No description provided for @layoutOrientationRot90.
+  ///
+  /// In ja, this message translates to:
+  /// **'90°'**
+  String get layoutOrientationRot90;
 
   /// No description provided for @layoutFlags.
   ///
@@ -3079,6 +3181,36 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'空欄は自動'**
   String get layoutAutoHint;
+
+  /// No description provided for @layoutSectionPlacement.
+  ///
+  /// In ja, this message translates to:
+  /// **'配置'**
+  String get layoutSectionPlacement;
+
+  /// No description provided for @layoutSectionDisplay.
+  ///
+  /// In ja, this message translates to:
+  /// **'表示'**
+  String get layoutSectionDisplay;
+
+  /// No description provided for @layoutZoomIn.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡大'**
+  String get layoutZoomIn;
+
+  /// No description provided for @layoutZoomOut.
+  ///
+  /// In ja, this message translates to:
+  /// **'縮小'**
+  String get layoutZoomOut;
+
+  /// No description provided for @layoutZoomFit.
+  ///
+  /// In ja, this message translates to:
+  /// **'全体表示'**
+  String get layoutZoomFit;
 }
 
 class _AppLocalizationsDelegate

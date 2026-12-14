@@ -184,6 +184,8 @@ def parse_part(path: str | Path, key: str = "") -> Part:
     dim_vertices: list[tuple[float, float]] = []
     ext_lines: list[tuple[int, int, float, float, float, float]] = []
     body: list[tuple[float, float]] = []
+    pictures: list[tuple[float, float]] = []
+    images: dict[str, tuple[float, float, float, float]] = {}
     open_paths: list[tuple[int, int, list]] = []
     stack = [_IDENT]
     in_mark = 0
@@ -271,13 +273,29 @@ def parse_part(path: str | Path, key: str = "") -> Part:
                 rw, rh = _val(_attr(tag, "width")), _val(_attr(tag, "height"))
                 for q in range(4):
                     body.append(_apply(m2, rx + (rw if q % 2 == 1 else 0), ry + (rh if q >= 2 else 0)))
+        elif name in ("image", "use"):
+            # 写真の図(背面図など)は defs の image を use で置く。外形には入れず、見える範囲にだけ入れる
+            rect = (_val(_attr(tag, "x")), _val(_attr(tag, "y")), _val(_attr(tag, "width")), _val(_attr(tag, "height")))
+            if name == "image" and defs_depth > 0:
+                iid = _attr(tag, "id")
+                if iid:
+                    images[iid] = rect
+            elif in_mark == 0 and defs_depth == 0:
+                if name == "use":
+                    ref = images.get((_attr(tag, "xlink:href") or _attr(tag, "href")).lstrip("#"))
+                    rect = (rect[0] + ref[0], rect[1] + ref[1], ref[2], ref[3]) if ref else None
+                if rect and rect[2] > 0 and rect[3] > 0:
+                    m2 = _mul(stack[-1], parse_transform(_attr(tag, "transform")))
+                    rx, ry, rw, rh = rect
+                    for q in range(4):
+                        pictures.append(_apply(m2, rx + (rw if q % 2 == 1 else 0), ry + (rh if q >= 2 else 0)))
     # 寸法の引き出し線(矢印の頂点を通る縦横の線)も消す
     for (a, b, x1, y1, x2, y2) in ext_lines:
         if any(seg_dist(vx, vy, x1, y1, x2, y2) < 0.5 for vx, vy in dim_vertices):
             remove.append((a, b))
     part = Part(key=key or p.stem, path=p, w=w, h=h, marks=marks, std_wd=std_wd, dim_texts=dims)
     removed = set(remove)
-    shown = list(body) + [q for (a, b, pts) in open_paths if (a, b) not in removed for q in pts]
+    shown = list(body) + pictures + [q for (a, b, pts) in open_paths if (a, b) not in removed for q in pts]
     if shown:
         xs, ys = [q[0] * PX2PT for q in shown], [q[1] * PX2PT for q in shown]
         pad = 1.0
@@ -405,6 +423,22 @@ class PartLibrary:
             self._parts[key] = parse_part(p, f"{model}|{fig}") if p else None
         return self._parts[key]
 
+    def rear_part(self, model: str) -> Part | None:
+        """カメラの背面図 = JOIN の目印がない、番号の最も大きい図(8→2)。"""
+        for f in range(8, 1, -1):
+            p = self.part(model, f)
+            if p is not None and not p.has(JOIN):
+                return p
+        return None
+
+    def side_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
+        """正面図に使うカメラの図番。90° 回転のとき、図 2 も JOIN 付きの側面図ならそれを使う。"""
+        if orientation == 90 and fig == 1:
+            p = self.part(model, 2)
+            if p is not None and p.has(JOIN):
+                return 2
+        return fig
+
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
         if self._index is None:
@@ -466,12 +500,25 @@ class PartLibrary:
         extra = f" (近い候補が {len(near)} 件あり特定できず)" if len(near) > 1 else ""
         return Resolved("", f"図形なし: {model}{extra}", True)
 
+    def cable_figs(self, cable_model: str, orientation: int = 0) -> list[tuple[str, int]]:
+        """取り付け向きに使うケーブルの図の候補(先頭から使える図を選ぶ)。
+        90° はコネクタを横から見た細長い図(図 2)。E SE / E SN には無いので VT Digital通常 の図 2 を使う。"""
+        if orientation != 90:
+            return [(cable_model, 1)]
+        return [ROTATED_CABLE.get(cable_model, (cable_model, 2)), (cable_model, 1)]
+
     def cable_for(self, camera_model: str) -> str:
         """カメラケーブルの図はコネクタの種類ごと。カメラ型式の末尾で選ぶ(-SE → VT Digital E SE)。"""
         tail = camera_model.upper()[-3:]
         want = "VT Digital E SE" if tail == "-SE" else "VT Digital E SN" if tail == "-SN" else "VT Digital通常"
         return want if want in self.models()["cable"] else ""
 
+
+# 取り付け向き 90° のケーブルの図(ケーブル図形名 → (図形名, 図番))。ここに無いものは同じ図形の図 2。
+ROTATED_CABLE: dict[str, tuple[str, int]] = {
+    "VT Digital E SE": ("VT Digital通常", 2),
+    "VT Digital E SN": ("VT Digital通常", 2),
+}
 
 # 後継品など「同じ図面」の読み替え(正規表現, 置き換え)。必要に応じて足す。
 ALIASES: list[tuple[str, str]] = [

@@ -1,4 +1,4 @@
-"""IN-07: 展開時の拡大範囲座標は同一 asset か確認済み座標変換のときだけ写す。
+"""IN-07: 展開時の拡大範囲座標は同一 asset・確認済み座標変換・同じ縦横比のときだけ写す。
 
 拡大枠と拡大元の対応自体は、別画像でも後続スライドへ残す。
 """
@@ -62,8 +62,8 @@ def test_roi_copied_when_slide_shares_source_asset_id(tmp_path: Path):
     assert copied.custom is False
 
 
-def test_zoom_link_kept_with_default_rect_for_different_assets(tmp_path: Path):
-    """解像度が同じでも asset_id が違えば範囲座標は写さないが、拡大元の指定は残す。"""
+def test_zoom_rect_follows_first_slide_for_same_aspect_assets(tmp_path: Path):
+    """別の画像でも縦横比が同じなら、1 枚目と同じ位置を写す。"""
     project_path, _ = _two_slide_zoom_project(tmp_path)
     project = load_project(project_path)
     slide0 = project.report_slides[0].slide
@@ -81,8 +81,13 @@ def test_zoom_link_kept_with_default_rect_for_different_assets(tmp_path: Path):
     copied = slide1.rois[0]
     assert copied.source_element_id == first_roi.source_element_id
     assert copied.zoom_element_id == first_roi.zoom_element_id
-    assert (copied.x, copied.y, copied.width, copied.height) == (0.25, 0.25, 0.5, 0.5)
-    assert (first_roi.x, first_roi.y) != (copied.x, copied.y)
+    assert (copied.x, copied.y, copied.width, copied.height) == (
+        first_roi.x,
+        first_roi.y,
+        first_roi.width,
+        first_roi.height,
+    )
+    assert copied.source_asset_id == asset1
     assert copied.custom is False
 
 
@@ -145,6 +150,7 @@ def test_same_subject_alone_keeps_link_with_default_rect(tmp_path: Path):
             confirmed=True,
         )
     ]
+    _widen(project, asset1)
     slide1.rois = []
     _copy_zoom_regions(project)
     assert len(slide1.rois) == 1
@@ -170,6 +176,7 @@ def test_unconfirmed_coordinate_transform_keeps_link_with_default_rect(tmp_path:
             confirmed=False,
         )
     ]
+    _widen(project, asset1)
     slide1.rois = []
     _copy_zoom_regions(project)
     assert len(slide1.rois) == 1
@@ -256,7 +263,18 @@ def test_expand_keeps_zoom_link_on_later_slides_for_different_assets(tmp_path: P
     asset0 = next(item.asset_id for item in project.report_slides[0].slide.bindings if item.element_id == "frame-1")
     asset1 = next(item.asset_id for item in second.bindings if item.element_id == "frame-1")
     assert asset0 != asset1
-    assert (copied.x, copied.y, copied.width, copied.height) == (0.25, 0.25, 0.5, 0.5)
+    assert (copied.x, copied.y, copied.width, copied.height) == (
+        first.x,
+        first.y,
+        first.width,
+        first.height,
+    )
+
+
+def _widen(project, asset_id: str) -> None:
+    """縦横比を変えて、範囲を写せない別画像にする。"""
+    asset = next(item for item in project.assets if item.id == asset_id)
+    asset.width_px = (asset.width_px or 1) * 2
 
 
 def test_expand_links_zoom_to_first_contain_when_source_missing(tmp_path: Path):

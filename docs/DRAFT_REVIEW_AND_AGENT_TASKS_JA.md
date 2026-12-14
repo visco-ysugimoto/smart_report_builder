@@ -302,11 +302,11 @@ smart_report_builder の AGENTS.md、REQUIREMENTS.md、docs/DRAFT_REVIEW_AND_AGE
 
 ### IN-18　最終出力でレイアウト計算とPPTX生成を重ねない
 
-**P2 · 計測候補**　出力操作はまずセッション保存で作業用PPTXを書き、その直後にsave-pptxで全ページを計算して指定先へ書く。作業用と評価レポートでは表紙や元テンプレートが違う場合がある。
+**P2 · 対応済み（計測継続）**　Flutter の出力は単一の `reportSession.save(export=, base=)`。出力前チェックはセッション内 `check-export` で配置キャッシュを埋め、直後の save と共有する。作業用と評価レポートはテンプレートが違うため PPTX ビルドは最大2回残るが、配置（`layout_slide`）は共有する。
 
-- **実装**　入力確定後の全ページの配置を共有し、必要な出力ごとに合成する。作業用PPTXが必要な既存経路は保持する。
-- **受入**　複数ページで計算回数・生成時間を比較し、最終ファイルの表紙、機器、光学図、撮像スライドと編集可能な図形を確認する。
-- **根拠**　[Flutterの出力](../preview/lib/state/report_service.dart#L826)、[セッション保存](../src/smart_report_builder/edit_session.py#L127)、[指定先への出力](../src/smart_report_builder/cli/export_pptx.py#L25)
+- **実装**　`EditSession.layouts_for_pptx_cached`、`check-export`、同一パス export 時の作業用スキップ、open 時 chrome の mtime スキップ。
+- **受入**　複数ページで check→export の追加 `layout_slide` がほぼ0。表紙、機器、光学図、撮像スライドと編集可能な図形を確認する。
+- **根拠**　[Flutterの出力](../preview/lib/state/report_service.dart)、[セッション保存](../src/smart_report_builder/edit_session.py)、[指定先への出力](../src/smart_report_builder/cli/export_pptx.py)
 
 ### IN-19　既定の場所を保存できなかったことを設定画面に返す
 

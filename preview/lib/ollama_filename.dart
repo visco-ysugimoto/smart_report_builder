@@ -289,8 +289,9 @@ String? _labelWithoutFileName(String label, String name) {
 String filenameInstructionPrompt(
   List<String> names,
   String instruction,
-  List<String> categories,
-) {
+  List<String> categories, {
+  Map<String, String> comments = const {},
+}) {
   final known = [
     for (final category in categories)
       if (category.trim().isNotEmpty && category.trim() != 'その他')
@@ -298,13 +299,16 @@ String filenameInstructionPrompt(
   ];
   final lines = [
     for (var index = 0; index < names.length; index++)
-      '${index + 1} ${names[index]}',
+      catalogLine(index + 1, names[index], comments),
   ].join('\n');
+  final commentRule = comments.values.any((item) => item.trim().isNotEmpty)
+      ? '「コメント:」は取り込み元がファイルに付けた説明。分類の参考にする。コメント全文は分類名にしない。\n'
+      : '';
   return '''
 指示に従ってファイル名を分類する。画像は見ない。
 指示: $instruction
 既存の分類: ${known.isEmpty ? 'なし' : known.join(', ')}
-各行は「番号:分類名」だけにする。分類名は短くし、ファイル名の続きは付けない。
+$commentRule各行は「番号:分類名」だけにする。分類名は短くし、ファイル名の続きは付けない。
 先頭の記号で分けるときは、最初の _ より前だけを書く。判断できなければ その他。
 例:
 1:B
@@ -314,34 +318,124 @@ $lines
 ''';
 }
 
-/// 利用中のチャットAIへ貼り付ける文。画像は含めず、ファイル名と指示だけを書く。
+/// 一覧の1行。コメントがあるときだけ、ファイル名の後ろに付ける。
+String catalogLine(int number, String name, Map<String, String> comments) {
+  final comment = (comments[name] ?? '').trim();
+  if (comment.isEmpty) return '$number $name';
+  return '$number $name | コメント: $comment';
+}
+
+/// ファイルに付いたコメント。画像ごとの Comment= を優先し、無ければ一覧のコメントを使う。
+String classificationComment({required String note, String? listComment}) {
+  final fileNote = note.trim();
+  final list = (listComment ?? '').trim();
+  if (fileNote.isEmpty) return list;
+  if (list.isEmpty || list == fileNote) return fileNote;
+  return '$fileNote（一覧: $list）';
+}
+
+/// チャットAIへ貼る文。ファイル名の写しは求めず、番号と分類名だけを返させる。
+///
+/// 長いファイル名を繰り返させると、似た名前を取り違える。番号なら取り違えない。
 String externalClassifyPrompt(
   List<String> names,
   String instruction,
-  List<String> categories,
-) {
+  List<String> categories, {
+  Map<String, String> comments = const {},
+}) {
+  final hasComments = comments.values.any((item) => item.trim().isNotEmpty);
   final guidance = instruction.trim().isEmpty
-      ? 'ファイル名のまとまりが分かる短い分類名にする'
+      ? (hasComments
+            ? 'コメントが付いているファイルは、そのコメントのまとまりで分ける。分類名はコメントの中の短い語にし、コメント全文は使わない。コメントが無いファイルは、名前が「記号_内容_番号」なら最初の _ より前、そうでなければ共通する短い語にする。'
+            : '名前が「記号_内容_番号」の形なら、最初の _ より前を分類名にする。その形でなければ、多くの名前で共通する短い語にする。')
       : instruction.trim();
   final known = [
     for (final category in categories)
       if (category.trim().isNotEmpty && category.trim() != 'その他')
         category.trim(),
   ];
+  final knownBlock = known.isEmpty
+      ? '既存の分類はない。16文字以内の短い名前を付け、同じまとまりには同じ名前を使う。'
+      : '既存の分類名。当てはまるものは、この文字列を1文字も変えずに使う。\n${known.map((name) => '- $name').join('\n')}';
+  final commentRule = hasComments
+      ? '一覧の「コメント:」は、VTV などがファイルに付けた説明である。画像の中身ではない。分類の参考にする。同じコメントは、分け方が禁じていなければ同じ分類にする。コメントが無い行はファイル名だけで判断する。\n'
+      : '';
+  final lines = [
+    for (var index = 0; index < names.length; index++)
+      catalogLine(index + 1, names[index], comments),
+  ].join('\n');
   return '''
-ファイル名だけを見て分類してください。画像は見ないでください。
+ファイル名の文字列だけを分類する。画像は添付されていない。ファイルの中身は見ない。
 
-指示: $guidance
-既存の分類: ${known.isEmpty ? 'なし。必要なら短い分類名を新しく作る' : known.join(', ')}
-分類名は16文字以内。既存の分類があればその名前を使う。判断できなければ その他。
+分け方:
+$guidance
+分け方と次の規則が食い違うときは、分け方を優先する。
 
-回答は説明を書かず、1ファイルにつき次の1行だけにしてください。
-ファイル名 => 分類名
-ファイル名は下の一覧から1文字も変えずに写してください。
+$knownBlock
+$commentRule分類名にファイル名、拡張子、説明は入れない。判断できなければ その他。
 
-ファイル名:
-${names.join('\n')}
+答えはこの形だけにする。行数は一覧と同じ。番号は一覧の番号。
+番号:分類名
+
+例:
+1:B
+2:その他
+
+説明、表、マークダウン、ファイル名の書き写しは書かない。
+
+一覧:
+$lines
 ''';
+}
+
+class ClassifyPreset {
+  const ClassifyPreset({
+    required this.id,
+    required this.label,
+    required this.instruction,
+  });
+
+  final String id;
+  final String label;
+  final String instruction;
+}
+
+/// 分類ダイアログに出す、よくある分け方。
+List<ClassifyPreset> classifyPresets({
+  required bool hasCategories,
+  bool hasComments = false,
+}) {
+  final presets = [
+    ClassifyPreset(
+      id: 'prefix',
+      label: _l.classifyChipPrefix,
+      instruction: _l.classifyChipPrefixInstruction,
+    ),
+    ClassifyPreset(
+      id: 'word',
+      label: _l.classifyChipWord,
+      instruction: _l.classifyChipWordInstruction,
+    ),
+  ];
+  if (hasComments) {
+    presets.add(
+      ClassifyPreset(
+        id: 'comment',
+        label: _l.classifyChipComment,
+        instruction: _l.classifyChipCommentInstruction,
+      ),
+    );
+  }
+  if (hasCategories) {
+    presets.add(
+      ClassifyPreset(
+        id: 'existing',
+        label: _l.classifyChipExisting,
+        instruction: _l.classifyChipExistingInstruction,
+      ),
+    );
+  }
+  return presets;
 }
 
 /// チャットAIの返答を、ファイル名から分類名へ直す。
@@ -433,6 +527,7 @@ Map<int, String> _numberedReplyLabels(String content, List<String> names) {
 
 String _shortReplyLabel(String raw) {
   var text = raw.trim().replaceAll(RegExp(r'^["「『]+|["」』]+$'), '');
+  text = text.replaceFirst(RegExp(r'^コメント\s*[:：]\s*'), '');
   text = text.split(RegExp(r'[（(。]')).first.trim();
   if (text.contains(' ')) {
     final first = text.split(RegExp(r'\s+')).first.trim();
@@ -441,7 +536,11 @@ String _shortReplyLabel(String raw) {
   return text;
 }
 
-String filenameClassifyPrompt(List<String> names, List<String> categories) {
+String filenameClassifyPrompt(
+  List<String> names,
+  List<String> categories, {
+  Map<String, String> comments = const {},
+}) {
   final known = [
     for (final category in categories)
       if (category.trim().isNotEmpty && category.trim() != 'その他')
@@ -449,10 +548,14 @@ String filenameClassifyPrompt(List<String> names, List<String> categories) {
   ];
   final lines = [
     for (var index = 0; index < names.length; index++)
-      '${index + 1} ${names[index]}',
+      catalogLine(index + 1, names[index], comments),
   ].join('\n');
+  final commentRule = comments.values.any((item) => item.trim().isNotEmpty)
+      ? '「コメント:」は分類の参考。同じコメントは同じ分類。コメント全文は値にしない。'
+      : '';
   return '''
 番号を分類する。画像は見ない。分類: ${known.isEmpty ? 'なし' : known.join(', ')}
+$commentRule
 $lines
 JSONのみ。キーは番号、値は分類名。既存の分類を優先する。無ければファイル名の短い語。不明は その他。
 例 {"1":"傷"}
@@ -469,6 +572,7 @@ class OllamaFilenameClassifier {
     required List<String> names,
     required List<String> categories,
     String instruction = '',
+    Map<String, String> comments = const {},
     void Function(int completedChunks, int totalChunks)? onProgress,
   }) async {
     final unique = <String>[];
@@ -523,6 +627,7 @@ class OllamaFilenameClassifier {
           categories: categories,
           codes: codes,
           instruction: guidance,
+          comments: comments,
           fresh: fresh,
         );
         assigned.addAll(part);
@@ -565,6 +670,7 @@ class OllamaFilenameClassifier {
     required List<String> categories,
     required Map<String, String> codes,
     String instruction = '',
+    Map<String, String> comments = const {},
     Map<String, String>? fresh,
   }) async {
     final guided = instruction.trim().isNotEmpty;
@@ -587,10 +693,15 @@ class OllamaFilenameClassifier {
         {
           'role': 'user',
           'content': guided
-              ? filenameInstructionPrompt(names, instruction.trim(), categories)
+              ? filenameInstructionPrompt(
+                  names,
+                  instruction.trim(),
+                  categories,
+                  comments: comments,
+                )
               : coded
               ? filenameCodePrompt(names, codes)
-              : filenameClassifyPrompt(names, categories),
+              : filenameClassifyPrompt(names, categories, comments: comments),
         },
       ],
     };

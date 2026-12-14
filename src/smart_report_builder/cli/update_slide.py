@@ -6,6 +6,7 @@ import argparse
 import sys
 
 from smart_report_builder.project_store import load_project
+from smart_report_builder import roi_edit
 from smart_report_builder.roi_edit import save_outputs
 from smart_report_builder.models import (
     Binding,
@@ -54,6 +55,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--text-color", nargs=2, metavar=("TEXT_ID", "COLOR"))
     parser.add_argument("--zoom-color", nargs=2, metavar=("ZOOM_ID", "COLOR"))
     parser.add_argument("--remove-text")
+    parser.add_argument(
+        "--unlock",
+        action="append",
+        metavar="TARGET",
+        help="手修正の固定を外す: title / caption / text:ID / heading:FRAME / zoom:ZOOM",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=("slide", "layout"),
+        default="slide",
+        help="layout のとき、タイトル・見解・見出し・拡大範囲を同じ型の全スライドへ書く",
+    )
     parser.add_argument("--layout")
     parser.add_argument("--pptx")
     return parser.parse_args(argv)
@@ -86,10 +99,18 @@ def apply_edit(project: Project, args: argparse.Namespace) -> str:
             targets.append(binding)
         for binding in targets:
             binding.asset_id = None
+    shared = args.scope == "layout"
     if args.title is not None:
-        slide.title = args.title
+        if shared:
+            _store_layout_templates(project, slide, title=args.title)
+        elif args.title != slide.title:
+            slide.title = args.title
+            slide.title_locked = True
     if args.caption is not None:
-        _set_caption(project, slide, args.caption)
+        if shared:
+            _store_layout_templates(project, slide, caption=args.caption)
+        else:
+            _set_caption(project, slide, args.caption)
     if args.bind:
         frame_id, asset_id = args.bind
         if not any(asset.id == asset_id for asset in project.assets):
@@ -105,32 +126,41 @@ def apply_edit(project: Project, args: argparse.Namespace) -> str:
     if args.zoom_from:
         zoom_id, source_id = args.zoom_from
         _link_zoom(project, slide, zoom_id, source_id)
+    targets = _same_layout_slides(project, slide) if shared else [slide]
     if args.zoom_move:
         zoom_id, raw_x, raw_y = args.zoom_move
-        _move_zoom(project, slide, zoom_id, float(raw_x), float(raw_y))
+        _move_zoom_in(project, targets, zoom_id, float(raw_x), float(raw_y))
     if args.zoom_rect:
         zoom_id, raw_x, raw_y, raw_width, raw_height = args.zoom_rect
-        _move_zoom(
+        _move_zoom_in(
             project,
-            slide,
+            targets,
             zoom_id,
             float(raw_x),
             float(raw_y),
             width=float(raw_width),
             height=float(raw_height),
         )
-    later = _is_later_slide(project, slide)
-    if args.heading:
-        frame_id, text = args.heading
-        _set_binding(slide, frame_id, text=text, lock_heading=later)
-    if args.heading_place:
-        frame_id, place = args.heading_place
-        if place not in {"above", "below"}:
-            raise ValueError("見出しの位置は上か下です")
-        _set_binding(slide, frame_id, text_anchor=place, lock_heading=later)
-    if args.heading_size:
-        frame_id, raw_size = args.heading_size
-        _set_binding(slide, frame_id, font_pt=_text_size(raw_size), lock_heading=later)
+    if args.heading_place and args.heading_place[1] not in {"above", "below"}:
+        raise ValueError("見出しの位置は上か下です")
+    for target in targets:
+        lock = not shared and _is_later_slide(project, target)
+        if args.heading:
+            frame_id, text = args.heading
+            _set_binding(target, frame_id, text=text, lock_heading=lock)
+        if args.heading_place:
+            frame_id, place = args.heading_place
+            _set_binding(target, frame_id, text_anchor=place, lock_heading=lock)
+        if args.heading_size:
+            frame_id, raw_size = args.heading_size
+            _set_binding(target, frame_id, font_pt=_text_size(raw_size), lock_heading=lock)
+        if shared:
+            for frame_id in {
+                item[0] for item in (args.heading, args.heading_place, args.heading_size) if item
+            }:
+                for binding in target.bindings:
+                    if binding.element_id == frame_id:
+                        binding.heading_locked = False
     if args.caption_place:
         _set_caption_place(project, args.caption_place)
     if args.caption_use:
@@ -163,10 +193,139 @@ def apply_edit(project: Project, args: argparse.Namespace) -> str:
         _set_text_color(project, text_id, color)
     if args.zoom_color:
         zoom_id, color = args.zoom_color
-        _set_zoom_color(slide, zoom_id, color)
+        if shared:
+            for target in targets:
+                if any(roi.zoom_element_id == zoom_id for roi in target.rois):
+                    _set_zoom_color(target, zoom_id, color)
+        else:
+            _set_zoom_color(slide, zoom_id, color)
     if args.remove_text:
         _remove_free_text(project, args.remove_text)
+    for target in args.unlock or []:
+        _unlock(project, slide, target)
     return slide.id
+
+
+def _report_for(project: Project, slide: SlideInstance) -> ReportSlide | None:
+    return next((item for item in project.report_slides if item.slide is slide), None)
+
+
+def _same_layout_slides(project: Project, slide: SlideInstance) -> list[SlideInstance]:
+    """編集中のスライドと同じ型を使うスライド。編集中のスライドを先頭にする。"""
+    report = _report_for(project, slide)
+    if report is None:
+        return [slide]
+    others = [
+        item.slide
+        for item in project.report_slides
+        if item.layout_id == report.layout_id and item.slide is not slide
+    ]
+    return [slide, *others]
+
+
+def _move_zoom_in(
+    project: Project,
+    targets: list[SlideInstance],
+    zoom_id: str,
+    x: float,
+    y: float,
+    *,
+    width: float | None = None,
+    height: float | None = None,
+) -> None:
+    """拡大範囲を動かす。複数のスライドのときは全てへ同じ範囲を書き、個別の印を外す。"""
+    head, *rest = targets
+    _move_zoom(project, head, zoom_id, x, y, width=width, height=height)
+    if not rest:
+        return
+    for target in targets:
+        roi = next((item for item in target.rois if item.zoom_element_id == zoom_id), None)
+        if roi is None or roi.coord_space != CoordSpace.NORMALIZED:
+            continue
+        if target is not head:
+            _move_zoom(project, target, zoom_id, x, y, width=width, height=height)
+        roi.custom = False
+
+
+def _store_layout_templates(
+    project: Project,
+    slide: SlideInstance,
+    *,
+    title: str | None = None,
+    caption: str | None = None,
+) -> None:
+    """入力をテンプレートとして保存し、同じ型の固定していないスライドを書き直す。"""
+    from smart_report_builder.cli import expand, pick_templates
+
+    rule = project.content_master.assignment_rule
+    caption_node = pick_templates._caption_node(project.content_master.root)
+    current_caption = ""
+    if rule is not None and caption_node is not None:
+        current_caption = next(
+            (item.template for item in rule.text_templates if item.element_id == caption_node.id),
+            "",
+        )
+    pick_templates._store(
+        project,
+        title=title if title is not None else (rule.title_template if rule is not None else ""),
+        caption=caption if caption is not None else current_caption,
+    )
+    report = _report_for(project, slide)
+    if report is None:
+        return
+    targets = [item for item in project.report_slides if item.layout_id == report.layout_id]
+    if title is not None:
+        report.slide.title_locked = False
+    if caption is not None and caption_node is not None:
+        for binding in report.slide.bindings:
+            if binding.element_id == caption_node.id:
+                binding.text_locked = False
+    expand.rerender_labels(project, targets)
+
+
+def _unlock(project: Project, slide: SlideInstance, target: str) -> None:
+    """手修正の固定を外し、テンプレートや 1 枚目の設定へ戻す。"""
+    from smart_report_builder.cli import expand
+
+    kind, _, element_id = target.partition(":")
+    report = _report_for(project, slide)
+    if kind == "title":
+        slide.title_locked = False
+    elif kind in {"caption", "text"}:
+        if kind == "caption":
+            element_id = _caption_element_id(project) or ""
+        for binding in slide.bindings:
+            if binding.element_id == element_id:
+                binding.text_locked = False
+    elif kind == "heading":
+        binding = next((item for item in slide.bindings if item.element_id == element_id), None)
+        if binding is None:
+            return
+        binding.heading_locked = False
+        if project.report_slides and _is_later_slide(project, slide):
+            master = next(
+                (
+                    item
+                    for item in roi_edit.master_report(project).slide.bindings
+                    if item.element_id == element_id
+                ),
+                None,
+            )
+            binding.text = None if master is None else master.text
+            binding.text_anchor = None if master is None else master.text_anchor
+            binding.font_pt = None if master is None else master.font_pt
+        return
+    elif kind == "zoom":
+        for roi in slide.rois:
+            if roi.zoom_element_id == element_id:
+                roi.custom = False
+        if report is not None and not any(roi.custom for roi in slide.rois):
+            expand._copy_zoom_regions(project, only={report.id})
+        return
+    else:
+        raise ValueError("固定を外す対象は title / caption / text:ID / heading:FRAME / zoom:ZOOM です")
+    if report is not None and kind in {"title", "caption"}:
+        expand.rerender_labels(project, [report])
 
 
 def _resolve_slide(project: Project, slide_id: str | None) -> SlideInstance:
@@ -191,7 +350,18 @@ def _set_caption(project: Project, slide: SlideInstance, text: str) -> None:
     caption_id = _caption_element_id(project)
     if caption_id is None:
         raise ValueError("説明枠がありません")
-    _set_binding(slide, caption_id, text=text)
+    _set_locked_text(slide, caption_id, text)
+
+
+def _set_locked_text(slide: SlideInstance, element_id: str, text: str) -> None:
+    """文章を書き、変わったときだけ手修正の印を付ける。"""
+    current = next((item for item in slide.bindings if item.element_id == element_id), None)
+    if current is not None and (current.text or "") == text:
+        return
+    _set_binding(slide, element_id, text=text)
+    for binding in slide.bindings:
+        if binding.element_id == element_id:
+            binding.text_locked = True
 
 
 def _caption_element_id(project: Project) -> str | None:
@@ -210,7 +380,8 @@ def _caption_element_id(project: Project) -> str | None:
 
 
 def _is_later_slide(project: Project, slide: SlideInstance) -> bool:
-    return bool(project.report_slides) and project.report_slides[0].slide is not slide
+    first = roi_edit.master_report(project) if project.report_slides else None
+    return first is not None and first.slide is not slide
 
 
 def _set_binding(
@@ -400,6 +571,7 @@ def _link_zoom(project: Project, slide: SlideInstance, zoom_id: str, source_id: 
         current.name = f"{source.display_name}の拡大"
     if _is_later_slide(project, slide):
         current.custom = True
+    current.source_asset_id = _bound_asset(slide, source.id)
     slide.rois = [*others, current]
 
 
@@ -425,7 +597,15 @@ def _move_zoom(
     roi.y = _clamp_origin(y, roi.height)
     if _is_later_slide(project, slide):
         roi.custom = True
+    roi.source_asset_id = _bound_asset(slide, roi.source_element_id)
     record_roi_move(project, roi)
+
+
+def _bound_asset(slide: SlideInstance, element_id: str) -> str | None:
+    return next(
+        (item.asset_id for item in slide.bindings if item.element_id == element_id and item.asset_id),
+        None,
+    )
 
 
 def _clamp_origin(value: float, size: float) -> float:
@@ -507,7 +687,7 @@ def _set_free_text(project: Project, slide: SlideInstance, text_id: str, text: s
     if node is None:
         raise ValueError("テキストが見つからない")
     node.text = text
-    _set_binding(slide, text_id, text=text)
+    _set_locked_text(slide, text_id, text)
 
 
 def _find_caption(node) -> TextNode | None:

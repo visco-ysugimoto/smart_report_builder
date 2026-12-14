@@ -141,3 +141,110 @@ def test_save_counts_pptx_writes(tmp_path: Path) -> None:
         session2.open(str(project_path), str(layout_path), str(pptx_path))
         assert session2.save()["code"] == 0
         assert only.call_count == 1
+
+
+def test_same_path_export_skips_work_pptx(tmp_path: Path) -> None:
+    """export 先が作業用 pptx と同じなら write_pptx_slides は export 経路のみ。"""
+    project_path, layout_path, pptx_path = _paths(tmp_path)
+    save_project(create_report(), project_path)
+    session = EditSession()
+    session.open(str(project_path), str(layout_path), str(pptx_path))
+
+    with patch("smart_report_builder.edit_session.write_pptx_slides") as work_pptx, patch(
+        "smart_report_builder.cli.export_pptx.write_pptx_slides"
+    ) as export_pptx:
+        assert session.save(str(pptx_path))["code"] == 0
+        assert work_pptx.call_count == 0
+        assert export_pptx.call_count == 1
+
+
+def test_open_save_export_timing_and_layout_reuse(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """open / check-export / save(export) の配置回数と時間を計測する。"""
+    project_path, layout_path, pptx_path = _paths(tmp_path)
+    _moderate_project(tmp_path, slides=24, assets=40)
+    export = tmp_path / "export.pptx"
+
+    layout_calls = {"n": 0}
+    real_layout = es.layout_slide
+
+    def counting_layout(project):
+        layout_calls["n"] += 1
+        return real_layout(project)
+
+    with patch("smart_report_builder.edit_session.layout_slide", side_effect=counting_layout), patch(
+        "smart_report_builder.edit_session.write_pptx_slides"
+    ), patch("smart_report_builder.cli.export_pptx.write_pptx_slides"):
+        session = EditSession()
+        t0 = time.perf_counter()
+        session.open(str(project_path), str(layout_path), str(pptx_path))
+        open_ms = (time.perf_counter() - t0) * 1000
+        open_layouts = layout_calls["n"]
+
+        t1 = time.perf_counter()
+        check = session.check_export()
+        check_ms = (time.perf_counter() - t1) * 1000
+        assert check["code"] == 0, check["stderr"]
+        check_layouts = layout_calls["n"] - open_layouts
+
+        t2 = time.perf_counter()
+        saved = session.save(str(export))
+        save_ms = (time.perf_counter() - t2) * 1000
+        assert saved["code"] == 0, saved["stderr"]
+        save_layouts = layout_calls["n"] - open_layouts - check_layouts
+
+    print(
+        f"MEASURE open_save_export slides=24 "
+        f"open_ms={open_ms:.1f} check_ms={check_ms:.1f} save_export_ms={save_ms:.1f} "
+        f"layout_open={open_layouts} layout_check={check_layouts} layout_save={save_layouts}"
+    )
+    # check で埋めたキャッシュにより、直後の save は追加の layout_slide がほぼ不要。
+    assert open_layouts >= 1
+    assert check_layouts >= 1
+    assert save_layouts == 0
+    _ = capsys
+
+
+def test_layout_cache_recomputes_after_shared_layout_edit(tmp_path: Path) -> None:
+    """共有の型を変えた編集の後は、他スライドの配置キャッシュを使わない。"""
+    project_path, layout_path, pptx_path = _paths(tmp_path)
+    _moderate_project(tmp_path, slides=3, assets=12)
+    layout_calls = {"n": 0}
+    real_layout = es.layout_slide
+
+    def counting_layout(project):
+        layout_calls["n"] += 1
+        return real_layout(project)
+
+    with patch("smart_report_builder.edit_session.layout_slide", side_effect=counting_layout):
+        session = EditSession()
+        session.open(str(project_path), str(layout_path), str(pptx_path))
+        assert session.check_export()["code"] == 0
+
+        title = session.run(["edit-slide", str(project_path), "--slide", "slide-1", "--title", "個別"])
+        assert title["code"] == 0, title["stderr"]
+        layout_calls["n"] = 0
+        assert session.check_export()["code"] == 0
+        assert layout_calls["n"] == 0
+
+        shared = session.run(
+            ["edit-slide", str(project_path), "--slide", "slide-1", "--caption-place", "above"]
+        )
+        assert shared["code"] == 0, shared["stderr"]
+        layout_calls["n"] = 0
+        assert session.check_export()["code"] == 0
+        assert layout_calls["n"] == 2
+
+
+def test_check_export_omits_documents(tmp_path: Path) -> None:
+    project_path, layout_path, pptx_path = _paths(tmp_path)
+    save_project(create_report(), project_path)
+    session = EditSession()
+    session.open(str(project_path), str(layout_path), str(pptx_path))
+    reply = session.run(["check-export"])
+    assert reply["code"] == 0, reply["stderr"]
+    assert reply.get("project") is None
+    assert reply.get("layout") is None
+    issues = json.loads(reply["stdout"])
+    assert isinstance(issues, list)

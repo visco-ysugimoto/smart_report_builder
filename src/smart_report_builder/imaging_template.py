@@ -126,7 +126,10 @@ def materialize_template(project, directory: str | Path) -> None:
 
 
 def refresh_template_chrome(project, directory: str | Path | None = None) -> bool:
-    """既存ワークスペースの chrome.png / タイトル色をテンプレから描き直す。"""
+    """既存ワークスペースの chrome.png / タイトル色をテンプレから描き直す。
+
+    chrome.png がテンプレより新しく、必要な枠情報が既にあれば再描画（PowerPoint COM 含む）を省略する。
+    """
     design = project.design_master
     if design.orientation not in {"portrait", "landscape"}:
         return False
@@ -135,6 +138,11 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
         return False
     folder = Path(directory) if directory is not None else template.parent
     chrome = folder / "chrome.png"
+    if _chrome_cache_fresh(design, template, chrome):
+        design.chrome_image = str(chrome.resolve())
+        if not design.page_title:
+            design.page_title = DEFAULT_PAGE_TITLE
+        return True
     spec = read_imaging_template(template)
     render_chrome(spec, chrome, template_pptx=template)
     design.chrome_image = str(chrome.resolve())
@@ -149,6 +157,20 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
     if not design.page_title:
         design.page_title = DEFAULT_PAGE_TITLE
     return True
+
+
+def _chrome_cache_fresh(design, template: Path, chrome: Path) -> bool:
+    """テンプレ未変更かつ枠情報が揃っていれば chrome 再生成を省略できる。"""
+    if not chrome.is_file():
+        return False
+    if design.body is None or design.title_frame is None:
+        return False
+    if not design.title_shape_name or design.slide_width_pt <= 0 or design.slide_height_pt <= 0:
+        return False
+    try:
+        return template.stat().st_mtime_ns <= chrome.stat().st_mtime_ns
+    except OSError:
+        return False
 
 
 def render_chrome(

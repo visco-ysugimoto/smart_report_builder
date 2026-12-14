@@ -10,6 +10,7 @@ from smart_report_builder.imaging_template import (
     bundled_template,
     materialize_template,
     read_imaging_template,
+    refresh_template_chrome,
     render_chrome,
     slide_c_name,
 )
@@ -53,6 +54,32 @@ def test_chrome_includes_blue_header_band_and_white_title(tmp_path):
     # ロゴ付近が単色白ではない(実スライド書き出し or 図形合成)
     logo = image.getpixel((image.size[0] - 40, 40))
     assert logo != (255, 255, 255)
+
+
+def test_refresh_template_chrome_skips_when_mtime_fresh(tmp_path, monkeypatch):
+    """テンプレ未変更で枠情報が揃っていれば render_chrome を呼ばない。"""
+    project = create_report(paper="landscape", image_count=2)
+    materialize_template(project, tmp_path)
+    chrome = tmp_path / "chrome.png"
+    assert chrome.is_file()
+    before = chrome.read_bytes()
+    mtime = chrome.stat().st_mtime_ns
+
+    calls = {"n": 0}
+    real_render = render_chrome
+
+    def counting_render(*args, **kwargs):
+        calls["n"] += 1
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "smart_report_builder.imaging_template.render_chrome", counting_render
+    )
+    assert refresh_template_chrome(project, tmp_path) is True
+    assert calls["n"] == 0
+    assert chrome.read_bytes() == before
+    assert chrome.stat().st_mtime_ns == mtime
+    assert project.design_master.chrome_image == str(chrome.resolve())
 
 
 def test_imaging_pages_use_the_template_and_keep_the_other_slides(tmp_path):
