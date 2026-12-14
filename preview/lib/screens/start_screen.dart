@@ -9,6 +9,8 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show pickFolder, reportSession;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/state/error_text.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 /// Step 1: 評価案件フォルダを用意する入り口。
@@ -27,6 +29,7 @@ class _StartScreenState extends State<StartScreen> {
   EvaluationRequest? _request;
   EvaluationCase? _evaluationCase;
   String? _notice;
+  String? _noticeDetail;
   bool _noticeIsError = false;
 
   Future<void> _runOnce(Future<void> Function() action) async {
@@ -39,11 +42,21 @@ class _StartScreenState extends State<StartScreen> {
     }
   }
 
-  void _showNotice(String message, {required bool isError}) {
+  void _showNotice(String message, {required bool isError, String? detail}) {
     setState(() {
       _notice = message;
+      _noticeDetail = detail;
       _noticeIsError = isError;
     });
+  }
+
+  void _showErrorNotice(Object error, AppLocalizations l10n) {
+    final humanized = humanizeError(error, generic: l10n.errorGeneric);
+    _showNotice(
+      humanized.headline,
+      isError: true,
+      detail: humanized.detail,
+    );
   }
 
   Future<void> _readClipboard() async {
@@ -68,6 +81,7 @@ class _StartScreenState extends State<StartScreen> {
       _request = request;
       _evaluationCase = null;
       _notice = null;
+      _noticeDetail = null;
     });
   }
 
@@ -109,11 +123,17 @@ class _StartScreenState extends State<StartScreen> {
       return reportName;
     } on EvaluationFolderException catch (error) {
       if (!mounted) return null;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
       return null;
     } catch (error) {
       if (!mounted) return null;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
       return null;
     }
   }
@@ -269,10 +289,16 @@ class _StartScreenState extends State<StartScreen> {
       );
     } on EvaluationFolderException catch (error) {
       if (!mounted) return;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
     } catch (error) {
       if (!mounted) return;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
@@ -342,10 +368,16 @@ class _StartScreenState extends State<StartScreen> {
       _showNotice(l10n.evalFolderReused, isError: false);
     } on EvaluationFolderException catch (error) {
       if (!mounted) return;
-      _showNotice(_folderError(l10n, error), isError: true);
+      final folderMsg = _folderError(l10n, error);
+      final humanized = humanizeError(folderMsg, generic: l10n.errorGeneric);
+      _showNotice(
+        humanized.headline,
+        isError: true,
+        detail: humanized.detail,
+      );
     } catch (error) {
       if (!mounted) return;
-      _showNotice(error.toString(), isError: true);
+      _showErrorNotice(error, l10n);
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
@@ -393,11 +425,29 @@ class _StartScreenState extends State<StartScreen> {
           ),
           if (_notice != null) ...[
             const SizedBox(height: 12),
-            _NoticeBanner(message: _notice!, isError: _noticeIsError),
+            NoticeBanner(
+              kind: _noticeIsError ? NoticeKind.error : NoticeKind.success,
+              message: _notice!,
+              detail: _noticeDetail,
+              messageKey: _noticeIsError ? const Key('start-error') : null,
+              onDismiss: () => setState(() {
+                _notice = null;
+                _noticeDetail = null;
+              }),
+              autoDismiss: _noticeIsError
+                  ? null
+                  : const Duration(seconds: 6),
+            ),
           ],
           if (state.errorMessage != null) ...[
             const SizedBox(height: 12),
-            _NoticeBanner(message: state.errorMessage!, isError: true),
+            NoticeBanner(
+              kind: NoticeKind.error,
+              message: state.errorMessage!,
+              detail: state.errorDetail,
+              messageKey: const Key('start-error'),
+              onDismiss: state.dismissError,
+            ),
           ],
         ],
       ),
@@ -685,48 +735,6 @@ class _ChoiceChip extends StatelessWidget {
       label: Text(label),
       selected: selected,
       onSelected: (_) => onSelected(),
-    );
-  }
-}
-
-class _NoticeBanner extends StatelessWidget {
-  const _NoticeBanner({required this.message, required this.isError});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = isError ? scheme.error : scheme.primary;
-    final background = isError
-        ? scheme.errorContainer.withValues(alpha: 0.4)
-        : scheme.primaryContainer.withValues(alpha: 0.5);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isError ? Icons.error_outline : Icons.check_circle_outline,
-            color: color,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              key: const Key('start-error'),
-              style: TextStyle(
-                color: isError ? scheme.onErrorContainer : scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 
@@ -134,20 +135,20 @@ class ImageFactsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
+    final l10n = AppLocalizations.of(context);
     final service = AppScope.serviceOf(context);
     final busy = AppScope.stateOf(context).busy;
     final choices = <(String, String)>[
-      ('', japanese ? 'なし' : 'None'),
+      ('', l10n.noneLabel),
       ('OK', 'OK'),
       ('NG', 'NG'),
-      ('hold', japanese ? '保留' : 'Hold'),
+      ('hold', l10n.verdictHold),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          japanese ? '判定' : 'Verdict',
+          l10n.verdictLabel,
           style: Theme.of(context).textTheme.labelMedium,
         ),
         const SizedBox(height: 2),

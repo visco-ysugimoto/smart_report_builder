@@ -13,16 +13,15 @@ Future<bool> confirmUnsavedEdits(BuildContext context) async {
   if (state.busy || ModalRoute.of(context)?.isCurrent == false) return false;
   if (!state.hasOpenProject || (!reportSession.dirty && !state.hasPendingSlideEdit)) return true;
   final service = AppScope.serviceOf(context);
-  final japanese = Localizations.localeOf(context).languageCode == 'ja';
   final l10n = AppLocalizations.of(context);
   final save = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(japanese ? '未保存の編集があります' : 'You have unsaved changes'),
+      title: Text(l10n.unsavedEditsTitle),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.cancel)),
         TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(japanese ? '破棄して続ける' : 'Discard changes')),
+          child: Text(l10n.discardAndContinue)),
         FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(l10n.save)),
       ],
     ),
@@ -43,6 +42,8 @@ class StepHeader extends StatelessWidget {
     final service = AppScope.serviceOf(context);
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final dirty = reportSession.dirty || state.hasPendingSlideEdit;
+    final narrow = MediaQuery.sizeOf(context).width < 1100;
     return Container(
       height: AppDims.stepHeaderHeight,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -114,12 +115,52 @@ class StepHeader extends StatelessWidget {
                 label: Text(l10n.close),
               ),
             const SizedBox(width: 8),
-            FilledButton.icon(
-              key: const Key('header-save'),
-              onPressed: state.busy ? null : () => service.save(),
-              icon: Icon(reportSession.dirty || state.hasPendingSlideEdit
-                  ? Icons.save_as_outlined : Icons.save, size: 16),
-              label: Text(l10n.save),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              alignment: Alignment.centerRight,
+              child: dirty
+                  ? (narrow
+                        ? Tooltip(
+                            message: l10n.unsavedChanges,
+                            child: Icon(
+                              Icons.circle,
+                              size: 8,
+                              color: scheme.tertiary,
+                            ),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 8,
+                                color: scheme.tertiary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                l10n.unsavedChanges,
+                                key: const Key('header-dirty-label'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.tertiary,
+                                ),
+                              ),
+                            ],
+                          ))
+                  : const SizedBox.shrink(),
+            ),
+            if (dirty) const SizedBox(width: 8),
+            Tooltip(
+              message: l10n.saveTooltip,
+              child: FilledButton.icon(
+                key: const Key('header-save'),
+                onPressed: state.busy ? null : () => service.save(),
+                icon: Icon(
+                  dirty ? Icons.save_as_outlined : Icons.save,
+                  size: 16,
+                ),
+                label: Text(l10n.save),
+              ),
             ),
           ],
           const SizedBox(width: 8),

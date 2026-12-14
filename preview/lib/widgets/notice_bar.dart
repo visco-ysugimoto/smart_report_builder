@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 
 /// 作業領域の上に、高さ固定のメッセージ欄を1段取る。
 ///
@@ -10,14 +11,20 @@ class NoticeOverlay extends StatelessWidget {
     required this.error,
     required this.busy,
     required this.child,
+    this.errorDetail,
+    this.onDismissError,
+    this.onDismissStatus,
   });
 
   static const double rowHeight = 44;
 
   final String? status;
   final String? error;
+  final String? errorDetail;
   final bool busy;
   final Widget child;
+  final VoidCallback? onDismissError;
+  final VoidCallback? onDismissStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +34,14 @@ class NoticeOverlay extends StatelessWidget {
         SizedBox(
           key: const Key('notice-slot'),
           height: rowHeight,
-          child: NoticeBar(status: status, error: error, busy: busy),
+          child: NoticeBar(
+            status: status,
+            error: error,
+            errorDetail: errorDetail,
+            busy: busy,
+            onDismissError: onDismissError,
+            onDismissStatus: onDismissStatus,
+          ),
         ),
         Expanded(child: child),
       ],
@@ -42,53 +56,46 @@ class NoticeBar extends StatelessWidget {
     required this.status,
     required this.error,
     required this.busy,
+    this.errorDetail,
+    this.onDismissError,
+    this.onDismissStatus,
   });
 
   final String? status;
   final String? error;
+  final String? errorDetail;
   final bool busy;
+  final VoidCallback? onDismissError;
+  final VoidCallback? onDismissStatus;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isError = error != null;
-    final message = isError ? error! : (status ?? '');
-    if (message.isEmpty) return const SizedBox.shrink();
-    return Container(
+    final isError = error != null && error!.isNotEmpty;
+    final hasStatus = status != null && status!.isNotEmpty;
+    if (!isError && !hasStatus) return const SizedBox.shrink();
+
+    if (isError) {
+      return NoticeBanner(
+        key: const Key('notice-bar'),
+        kind: NoticeKind.error,
+        message: error!,
+        detail: errorDetail,
+        messageKey: const Key('notice-error'),
+        onDismiss: onDismissError,
+        dense: true,
+      );
+    }
+
+    final kind = busy ? NoticeKind.info : NoticeKind.success;
+    return NoticeBanner(
       key: const Key('notice-bar'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: isError
-          ? scheme.errorContainer.withValues(alpha: 0.4)
-          : scheme.primaryContainer.withValues(alpha: 0.5),
-      child: Row(
-        children: [
-          if (busy)
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else
-            Icon(
-              isError ? Icons.error_outline : Icons.info_outline,
-              size: 16,
-              color: isError ? scheme.error : scheme.primary,
-            ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              key: Key(isError ? 'notice-error' : 'notice-status'),
-              style: TextStyle(
-                color: isError
-                    ? scheme.onErrorContainer
-                    : scheme.onPrimaryContainer,
-                fontSize: 13,
-              ),
-            ),
-          ),
-        ],
-      ),
+      kind: kind,
+      message: status!,
+      messageKey: const Key('notice-status'),
+      onDismiss: onDismissStatus,
+      autoDismiss: busy ? null : const Duration(seconds: 6),
+      leadingBusy: busy,
+      dense: true,
     );
   }
 }

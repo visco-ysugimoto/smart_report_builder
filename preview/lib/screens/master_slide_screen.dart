@@ -3,9 +3,10 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/state/app_state.dart';
+import 'package:smart_report_preview/widgets/disabled_reason.dart';
 import 'package:smart_report_preview/widgets/finding_editor.dart';
 import 'package:smart_report_preview/widgets/layout_preset_bar.dart';
-import 'package:smart_report_preview/widgets/notice_bar.dart';
+import 'package:smart_report_preview/widgets/work_notice_slot.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/source_tray.dart';
 
@@ -24,26 +25,42 @@ class MasterSlideScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: NoticeOverlay(
-            status: state.statusMessage,
-            error: state.errorMessage,
-            busy: state.busy,
-            child: ImageTrayLayout(
-              step: WorkflowStep.master,
-              scope: 'master',
-              trayKey: const Key('master-source-tray'),
-              beside: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const LayoutPresetBar(),
-                        const SizedBox(height: 12),
-                        Expanded(
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
+          child: ImageTrayLayout(
+            step: WorkflowStep.master,
+            scope: 'master',
+            trayKey: const Key('master-source-tray'),
+            noticeStatus: state.statusMessage,
+            noticeError: state.errorMessage,
+            noticeErrorDetail: state.errorDetail,
+            noticeBusy: state.busy,
+            onDismissNoticeError: state.dismissError,
+            onDismissNoticeStatus: state.dismissStatus,
+            beside: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Expanded(child: LayoutPresetBar()),
+                          const SizedBox(width: 8),
+                          WorkNoticeSlot(
+                            status: state.statusMessage,
+                            error: state.errorMessage,
+                            errorDetail: state.errorDetail,
+                            busy: state.busy,
+                            onDismissError: state.dismissError,
+                            onDismissStatus: state.dismissStatus,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
                               child: SlideCanvas(
                                 key: const Key('master-canvas'),
                                 result: state.result,
@@ -113,17 +130,13 @@ class MasterSlideScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         _ExpandButton(
-                          enabled:
-                              !state.busy &&
-                              state.hasOpenProject &&
-                              state.totalLibraryImages >= 1,
+                          state: state,
                           onPressed: () => service.expandUsingLibrary(),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
@@ -133,24 +146,57 @@ class MasterSlideScreen extends StatelessWidget {
 }
 
 class _ExpandButton extends StatelessWidget {
-  const _ExpandButton({required this.enabled, required this.onPressed});
+  const _ExpandButton({required this.state, required this.onPressed});
 
-  final bool enabled;
+  final AppState state;
   final Future<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        key: const Key('expand-button'),
-        onPressed: enabled ? () => onPressed() : null,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-        ),
-        icon: const Icon(Icons.auto_awesome_motion, size: 20),
-        label: Text(l10n.expandWithTemplate),
+    final busy = state.busy;
+    final enabled =
+        !busy && state.hasOpenProject && state.totalLibraryImages >= 1;
+    final String? reason = () {
+      if (busy) return null;
+      if (!state.hasOpenProject) return l10n.expandNeedsProject;
+      if (state.totalLibraryImages < 1) return l10n.expandNeedsImages;
+      return null;
+    }();
+    final noneIncludedCaption = enabled && state.includedLibraryImages.isEmpty
+        ? l10n.expandNoneIncluded
+        : null;
+    return withDisabledReason(
+      enabled: enabled,
+      reason: reason,
+      showCaption: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('expand-button'),
+              onPressed: enabled ? () => onPressed() : null,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+              icon: const Icon(Icons.auto_awesome_motion, size: 20),
+              label: Text(l10n.expandWithTemplate),
+            ),
+          ),
+          if (noneIncludedCaption != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              noneIncludedCaption,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

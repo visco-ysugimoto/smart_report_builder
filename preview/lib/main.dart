@@ -1,7 +1,7 @@
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:smart_report_preview/app_shortcuts.dart';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -97,43 +97,34 @@ class _RootRouterState extends State<_RootRouter> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
-          if (state.hasOpenProject && !state.busy) service.save();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () {
-          service.undo();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyY, control: true): () {
-          service.redo();
-        },
+    return AppShortcutScope(
+      onSave: () {
+        if (state.hasOpenProject && !state.busy) service.save();
       },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          body: BusyOverlay(
-            busy: state.busy,
-            message: state.statusMessage ??
-                AppLocalizations.of(context).workingPleaseWait,
-            child: Column(
-              children: [
-                const StepHeader(),
-                Expanded(
-                  child: IndexedStack(
-                    index: state.step.index,
-                    sizing: StackFit.expand,
-                    children: const [
-                      StartScreen(),
-                      DocumentsScreen(),
-                      CameraStepScreen(),
-                      MasterSlideScreen(),
-                      ExpandScreen(),
-                    ],
-                  ),
+      onUndo: () => service.undo(),
+      onRedo: () => service.redo(),
+      child: Scaffold(
+        body: BusyOverlay(
+          busy: state.busy,
+          message: state.statusMessage ??
+              AppLocalizations.of(context).workingPleaseWait,
+          child: Column(
+            children: [
+              const StepHeader(),
+              Expanded(
+                child: IndexedStack(
+                  index: state.step.index,
+                  sizing: StackFit.expand,
+                  children: const [
+                    StartScreen(),
+                    DocumentsScreen(),
+                    CameraStepScreen(),
+                    MasterSlideScreen(),
+                    ExpandScreen(),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

@@ -91,4 +91,6 @@ class AppDims {
   static const double timelineWidth = 220;
   static const double stepHeaderHeight = 72;
   static const double gutter = 16;
+  static const double presetBarHeight = 48;
+  static const double noticeSlotHeight = 36;
 }

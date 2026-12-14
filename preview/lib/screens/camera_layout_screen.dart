@@ -7,6 +7,8 @@ import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/roi_persist.dart' show reportSession;
+import 'package:smart_report_preview/widgets/disabled_reason.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 
 /// 機器リストから作ったカメラレイアウトを直し、スライドへ書き込む。
 class CameraLayoutScreen extends StatefulWidget {
@@ -200,7 +202,6 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final current = _spec;
     if (current == null || _writing || _invalidFields) return;
     final l10n = AppLocalizations.of(context);
-    final japanese = Localizations.localeOf(context).languageCode == 'ja';
     _debounce?.cancel();
     _applyFields();
     setState(() => _writing = true);
@@ -226,7 +227,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         builder: (context) => AlertDialog(
           title: Text(l10n.layoutReload),
           content: SingleChildScrollView(child: Text(changes.isEmpty
-              ? (japanese ? '機器構成に変更はありません。' : 'Equipment list is unchanged.')
+              ? l10n.equipmentUnchanged
               : changes.join('\n'))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
@@ -604,15 +605,37 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final body = _loading
           ? Center(child: Text(l10n.layoutLoading))
           : spec == null || spec.stages.isEmpty
-          ? _Message(
-              text: _error ?? l10n.layoutNoStages,
-              retryLabel: _error == null ? null : l10n.layoutReload,
-              onRetry: _error == null ? null : () => unawaited(_load()),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NoticeBanner(
+                      kind: _error != null ? NoticeKind.error : NoticeKind.info,
+                      message: _error ?? l10n.layoutNoStages,
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => unawaited(_load()),
+                        child: Text(l10n.layoutReload),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             )
           : Column(
               children: [
                 if (_error != null)
-                  _Banner(message: _error!, isError: true),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: NoticeBanner(
+                      kind: NoticeKind.error,
+                      message: _error!,
+                    ),
+                  ),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -646,6 +669,21 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
     final canEdit = !_writing && !_loading;
     final canWrite = canEdit && !_invalidFields && !_previewing && _preview != null;
+    final layoutWriteReason = () {
+      if (_writing || _loading) return null;
+      if (_previewing) return l10n.layoutWriteNeedsPreview;
+      if (_invalidFields) return l10n.layoutWriteInvalid;
+      if (_preview == null) return l10n.layoutWriteNoPreview;
+      return null;
+    }();
+    final nextEnabled =
+        canEdit && !widget.continuing && widget.canContinue;
+    final layoutNextReason = () {
+      if (_writing || _loading || widget.continuing) return null;
+      if (!canEdit) return null;
+      if (!widget.canContinue) return l10n.layoutNextNeedsWrite;
+      return null;
+    }();
     return Column(
       children: [
         Expanded(
@@ -703,23 +741,34 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   ),
-                FilledButton(
-                  key: const Key('layout-write'),
-                  onPressed: canWrite ? () => unawaited(_writeSlides()) : null,
-                  child: Text(_writing ? l10n.layoutWriting : l10n.layoutWrite),
+                withDisabledReason(
+                  enabled: canWrite,
+                  reason: layoutWriteReason,
+                  child: FilledButton(
+                    key: const Key('layout-write'),
+                    onPressed:
+                        canWrite ? () => unawaited(_writeSlides()) : null,
+                    child: Text(
+                      _writing ? l10n.layoutWriting : l10n.layoutWrite,
+                    ),
+                  ),
                 ),
                 if (widget.onContinue != null) ...[
                   const SizedBox(width: 8),
-                  FilledButton.icon(
-                    key: const Key('layout-next'),
-                    onPressed: !canEdit || widget.continuing || !widget.canContinue
-                        ? null
-                        : () => unawaited(widget.onContinue!()),
-                    icon: const Icon(Icons.arrow_forward, size: 18),
-                    label: Text(
-                      widget.continuing
-                          ? l10n.openingResultEditor
-                          : l10n.stepNext,
+                  withDisabledReason(
+                    enabled: nextEnabled,
+                    reason: layoutNextReason,
+                    child: FilledButton.icon(
+                      key: const Key('layout-next'),
+                      onPressed: nextEnabled
+                          ? () => unawaited(widget.onContinue!())
+                          : null,
+                      icon: const Icon(Icons.arrow_forward, size: 18),
+                      label: Text(
+                        widget.continuing
+                            ? l10n.openingResultEditor
+                            : l10n.stepNext,
+                      ),
                     ),
                   ),
                 ],
@@ -1175,7 +1224,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                   ),
                   const SizedBox(height: 8),
                   for (final note in interference)
-                    _Banner(message: note, isError: false),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: NoticeBanner(
+                        kind: NoticeKind.warning,
+                        message: note,
+                        dense: true,
+                      ),
+                    ),
                   for (final note in rest)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
@@ -1373,59 +1429,5 @@ Widget _inlineNumber(
   );
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner({required this.message, required this.isError});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final background = isError
-        ? scheme.errorContainer
-        : scheme.tertiaryContainer;
-    final foreground =
-        isError ? scheme.onErrorContainer : scheme.onTertiaryContainer;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(message, style: TextStyle(color: foreground)),
-    );
-  }
-}
-
-class _Message extends StatelessWidget {
-  const _Message({required this.text, this.retryLabel, this.onRetry});
-
-  final String text;
-  final String? retryLabel;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(text),
-            if (onRetry != null && retryLabel != null) ...[
-              const SizedBox(height: 12),
-              FilledButton(onPressed: onRetry, child: Text(retryLabel!)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _numberError(BuildContext context) => Localizations.localeOf(context).languageCode == 'ja'
-    ? '数値を入力してください' : 'Enter a number';
+String _numberError(BuildContext context) =>
+    AppLocalizations.of(context).numberRequired;

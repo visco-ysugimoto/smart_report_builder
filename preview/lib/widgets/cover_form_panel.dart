@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
+import 'package:smart_report_preview/widgets/notice_banner.dart';
 
 /// 表紙入力と、入力内容の見た目プレビュー。
 class CoverFormPanel extends StatefulWidget {
@@ -190,10 +191,10 @@ class CoverFormPanelState extends State<CoverFormPanel> {
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    key: const Key('cover-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  NoticeBanner(
+                    kind: NoticeKind.error,
+                    message: _error!,
+                    messageKey: const Key('cover-error'),
                   ),
                 ],
               ],
@@ -283,7 +284,7 @@ class _CoverSlidePreview extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '評価レポート',
+                  l10n.coverPreviewHeading,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -306,7 +307,9 @@ class _CoverSlidePreview extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  values.result.isEmpty ? '（未記入）' : values.result,
+                  values.result.isEmpty
+                      ? l10n.coverPreviewEmptyResult
+                      : values.result,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     height: 1.35,
                   ),
@@ -314,7 +317,7 @@ class _CoverSlidePreview extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   values.opinion.isEmpty
-                      ? '（見解は未記入）'
+                      ? l10n.coverPreviewEmptyOpinion
                       : '${l10n.coverOpinion}：${values.opinion}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     height: 1.35,

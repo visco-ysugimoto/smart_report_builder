@@ -13,6 +13,8 @@ import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/widgets/disabled_reason.dart';
+import 'package:smart_report_preview/widgets/notice_bar.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 AppLocalizations get _l => AppLocale.current;
@@ -36,19 +38,41 @@ class ImageTrayLayout extends StatelessWidget {
     required this.scope,
     required this.trayKey,
     required this.beside,
+    this.noticeStatus,
+    this.noticeError,
+    this.noticeErrorDetail,
+    this.noticeBusy = false,
+    this.onDismissNoticeError,
+    this.onDismissNoticeStatus,
   });
 
   final WorkflowStep step;
   final String scope;
   final Key trayKey;
   final Widget beside;
+  final String? noticeStatus;
+  final String? noticeError;
+  final String? noticeErrorDetail;
+  final bool noticeBusy;
+  final VoidCallback? onDismissNoticeError;
+  final VoidCallback? onDismissNoticeStatus;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<TraySpan>(
       valueListenable: traySpan,
       builder: (context, span, _) {
-        final tray = SourceTray(key: trayKey, scope: scope);
+        final tray = SourceTray(
+          key: trayKey,
+          scope: scope,
+          showTopNotice: span == TraySpan.full,
+          noticeStatus: noticeStatus,
+          noticeError: noticeError,
+          noticeErrorDetail: noticeErrorDetail,
+          noticeBusy: noticeBusy,
+          onDismissNoticeError: onDismissNoticeError,
+          onDismissNoticeStatus: onDismissNoticeStatus,
+        );
         if (span == TraySpan.full) {
           return Padding(
             padding: const EdgeInsets.all(AppDims.gutter),
@@ -81,10 +105,27 @@ class ImageTrayLayout extends StatelessWidget {
 /// VTV / フォルダ / タスクファイルの 3 種を 3 つのアイコンから追加し、
 /// 取り込んだ画像をサムネイル縦リストで表示する。ドラッグで枠へ渡す。
 class SourceTray extends StatefulWidget {
-  const SourceTray({super.key, this.scope = 'tray'});
+  const SourceTray({
+    super.key,
+    this.scope = 'tray',
+    this.showTopNotice = false,
+    this.noticeStatus,
+    this.noticeError,
+    this.noticeErrorDetail,
+    this.noticeBusy = false,
+    this.onDismissNoticeError,
+    this.onDismissNoticeStatus,
+  });
 
   /// 画面を切り替えても同じキーが衝突しないようにする識別子。
   final String scope;
+  final bool showTopNotice;
+  final String? noticeStatus;
+  final String? noticeError;
+  final String? noticeErrorDetail;
+  final bool noticeBusy;
+  final VoidCallback? onDismissNoticeError;
+  final VoidCallback? onDismissNoticeStatus;
 
   @override
   State<SourceTray> createState() => _SourceTrayState();
@@ -134,6 +175,17 @@ class _SourceTrayState extends State<SourceTray> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.showTopNotice) ...[
+                    NoticeBar(
+                      status: widget.noticeStatus,
+                      error: widget.noticeError,
+                      errorDetail: widget.noticeErrorDetail,
+                      busy: widget.noticeBusy,
+                      onDismissError: widget.onDismissNoticeError,
+                      onDismissStatus: widget.onDismissNoticeStatus,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Row(
                     children: [
                       const Icon(Icons.photo_library_outlined, size: 20),
@@ -264,28 +316,41 @@ class _SourceTrayState extends State<SourceTray> {
                       },
                     ),
                   Expanded(child: _buildList(state)),
-                  if (image != null)
-                    OutlinedButton.icon(
-                      key: Key('${widget.scope}-assign-selected'),
-                      icon: const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        size: 16,
-                      ),
-                      label: Text(
-                        Localizations.localeOf(context).languageCode == 'ja'
-                            ? '選択した枠に配置'
-                            : 'Place in selected frame',
-                      ),
-                      onPressed:
-                          state.busy || _loading || !canAssign || frame == null
-                          ? null
-                          : () =>
-                                AppScope.serviceOf(context).assignLibraryImage(
-                                  frameId: frame,
-                                  image: image,
-                                  slideId: state.selectedSlideId,
-                                ),
+                  if (image != null) ...[
+                    Builder(
+                      builder: (context) {
+                        final l10n = AppLocalizations.of(context);
+                        final assignBusy = state.busy || _loading;
+                        final assignEnabled =
+                            !assignBusy && canAssign && frame != null;
+                        return withDisabledReason(
+                          enabled: assignEnabled,
+                          reason: assignEnabled || assignBusy
+                              ? null
+                              : l10n.assignNeedsSelection,
+                          child: OutlinedButton.icon(
+                            key: Key('${widget.scope}-assign-selected'),
+                            icon: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 16,
+                            ),
+                            label: Text(l10n.placeInSelectedFrame),
+                            onPressed: assignEnabled
+                                ? () {
+                                    final frameId = frame;
+                                    if (frameId == null) return;
+                                    AppScope.serviceOf(context).assignLibraryImage(
+                                      frameId: frameId,
+                                      image: image,
+                                      slideId: state.selectedSlideId,
+                                    );
+                                  }
+                                : null,
+                          ),
+                        );
+                      },
                     ),
+                  ],
                   // 展開後は配置済みの画像があるので、トレイを空にするのは 1 枚目の編集だけ。
                   if (state.librarySources.isNotEmpty &&
                       widget.scope != 'expand') ...[

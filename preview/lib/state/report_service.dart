@@ -26,6 +26,7 @@ class ReportService {
   final Map<(String, String), String> _importedPaths = {};
   Timer? _geometryDebounce;
   _PendingGeometry? _pendingGeometry;
+  Timer? _issueSummaryDebounce;
 
   /// 評価フォルダの撮像編集用ワークスペースを開く。無ければ作る。
   Future<void> openEvaluationEditor() async {
@@ -1389,6 +1390,73 @@ class ReportService {
       canUndo: reportSession.canUndo,
       canRedo: reportSession.canRedo,
     );
+    refreshIssueSummary();
+  }
+
+  /// タイムライン用の書き出し不足サマリ。UI 状態は変えず check-export だけ走らせる。
+  void refreshIssueSummary() {
+    _issueSummaryDebounce?.cancel();
+    if (!_state.hasOpenProject || _state.step != WorkflowStep.expand) {
+      _state.setIssueSummary(byPage: {}, total: 0, issues: const []);
+      return;
+    }
+    if (_state.busy || _state.hasPendingSlideEdit) {
+      _issueSummaryDebounce = Timer(
+        const Duration(milliseconds: 1500),
+        refreshIssueSummary,
+      );
+      return;
+    }
+    _issueSummaryDebounce = Timer(
+      const Duration(milliseconds: 1500),
+      () => unawaited(_runIssueSummaryCheck()),
+    );
+  }
+
+  Future<void> _runIssueSummaryCheck() async {
+    if (!_state.hasOpenProject || _state.step != WorkflowStep.expand) return;
+    if (_state.busy || _state.hasPendingSlideEdit) {
+      refreshIssueSummary();
+      return;
+    }
+    final issues = await _checkExportQuiet();
+    if (issues == null) return;
+    final json = _state.projectJson;
+    if (json == null) return;
+    late final pages;
+    try {
+      pages = parseReportPages(json).pages;
+    } on FormatException {
+      return;
+    }
+    final byPage = <String, int>{};
+    for (final issue in issues) {
+      final pageNum = issue['page'];
+      final index = pageNum is int
+          ? pageNum
+          : pageNum is num
+          ? pageNum.toInt()
+          : int.tryParse('$pageNum') ?? 0;
+      if (index < 1 || index > pages.length) continue;
+      final id = pages[index - 1].id;
+      byPage[id] = (byPage[id] ?? 0) + 1;
+    }
+    _state.setIssueSummary(byPage: byPage, total: issues.length, issues: issues);
+  }
+
+  Future<List<Map<String, dynamic>>?> _checkExportQuiet() async {
+    if (!_state.hasOpenProject) return null;
+    try {
+      final result = await reportSession.run(
+        _requirePython(_state.projectDirectory!),
+        ['check-export'],
+      );
+      if (result.exitCode != 0) return null;
+      return (jsonDecode(result.stdout as String) as List)
+          .cast<Map<String, dynamic>>();
+    } on Object {
+      return null;
+    }
   }
 
   void _throwOnError(ProcessResult res, String fallback) {

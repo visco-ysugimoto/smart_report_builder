@@ -8,7 +8,7 @@
   "ok": "OK",
   "save": "Save",
   "add": "Add",
-  "undoTooltip": "Undo (Ctrl+Z)",
+  "undoTooltip": "Undo (Ctrl+Z; edits text when a field is focused)",
   "redoTooltip": "Redo (Ctrl+Y)",
   "stepStart": "Case",
   "stepDocuments": "Cover and equipment",
@@ -517,5 +517,143 @@
   "layoutSectionDisplay": "Display",
   "layoutZoomIn": "Zoom in",
   "layoutZoomOut": "Zoom out",
-  "layoutZoomFit": "Fit to view"
+  "layoutZoomFit": "Fit to view",
+  "unsavedEditsTitle": "You have unsaved changes",
+  "discardAndContinue": "Discard changes",
+  "deleteAction": "Delete",
+  "deletePageTitle": "Delete page",
+  "deletePageBody": "Delete page {page}. You can undo this.",
+  "@deletePageBody": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "slideMenuMoveUp": "Move up",
+  "slideMenuMoveDown": "Move down",
+  "slideMenuDuplicate": "Duplicate",
+  "slideMenuAddEmptyAfter": "Add empty page after",
+  "slideMenuAddSectionAfter": "Add section page after",
+  "slideMenuActions": "Page actions",
+  "slideKindManual": "Manual",
+  "slideKindSection": "Section",
+  "inspectorScopeThisSlide": "This slide",
+  "inspectorScopeAllSlides": "All slides of this layout",
+  "inspectorHeadingLocked": "Heading fixed on this slide",
+  "inspectorZoomLocked": "Zoom region adjusted on this slide",
+  "inspectorMatchSlide1": "Match slide 1",
+  "inspectorBackToAuto": "Back to auto",
+  "inspectorLockedTooltip": "Edited by hand. Follows its image on re-expand and is not rewritten by templates.",
+  "inspectorHelpAllSlides": "Title and finding are saved as templates for every page of this layout. Variables such as {token} work. Pages you fixed by hand keep their text. Headings, zoom regions and frame sizes apply to every page.",
+  "@inspectorHelpAllSlides": {
+    "placeholders": {
+      "token": {"type": "String", "example": "{comment}"}
+    }
+  },
+  "inspectorHelpShared": "Shared by all slides: frame roles, caption position and height, text size and color, added text position.",
+  "inspectorAllBanner": "This layout applies to {count} pages",
+  "@inspectorAllBanner": {"placeholders": {"count": {"type": "int"}}},
+  "inspectorLockedPages": "Manually locked pages: {count} (skipped by template updates)",
+  "@inspectorLockedPages": {"placeholders": {"count": {"type": "int"}}},
+  "labelAllPages": "(all pages)",
+  "timelineIssueCount": "{count} export issues",
+  "@timelineIssueCount": {"placeholders": {"count": {"type": "int"}}},
+  "timelineIssueSummary": "{count} export issues",
+  "@timelineIssueSummary": {"placeholders": {"count": {"type": "int"}}},
+  "timelineIssueItem": "P. {page} · {elementId}",
+  "@timelineIssueItem": {
+    "placeholders": {
+      "page": {"type": "int"},
+      "elementId": {"type": "String"}
+    }
+  },
+  "zoomRegionsHint": "Drag a region to move it, or its lower-right corner to resize. \"All pages\" copies that page's region to every page.",
+  "zoomRegionsTitle": "Zoom regions",
+  "zoomRegionsEmpty": "No page has a zoom region.",
+  "zoomBadgeStale": "Stale",
+  "zoomBadgeCustom": "Custom",
+  "zoomApplyAllPages": "All pages",
+  "placeInSelectedFrame": "Place in selected frame",
+  "numberRequired": "Enter a number",
+  "coverPreviewHeading": "Evaluation report",
+  "coverPreviewEmptyResult": "(empty)",
+  "coverPreviewEmptyOpinion": "(finding empty)",
+  "reexpandKeepConfirm": "Keep the current {count} pages and append pages for unassigned images.",
+  "@reexpandKeepConfirm": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandRebuildAll": "Rebuild all…",
+  "exportWithWarnings": "Export with warnings",
+  "saveAsEllipsis": "Save as…",
+  "updateThisFile": "Update this file",
+  "kindTitle": "Title",
+  "kindFinding": "Finding",
+  "kindHeading": "Heading",
+  "kindZoomRegion": "Zoom region",
+  "kindPageLayout": "Page layout",
+  "reexpandKeepSummary": "Keeping {count} page(s).\nNew pages: {added}\nFinal pages: {total}",
+  "@reexpandKeepSummary": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "added": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "reexpandResetSummary": "Changed pages: {pages}\nRemoved from end: {deleted}\nFinal pages: {total}",
+  "@reexpandResetSummary": {
+    "placeholders": {
+      "pages": {"type": "String"},
+      "deleted": {"type": "String"},
+      "total": {"type": "String"}
+    }
+  },
+  "reexpandNone": "none",
+  "reexpandRetitlePages": "Pages with auto text rewritten: {count}",
+  "@reexpandRetitlePages": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandManualPages": "Manual / section pages: {count} (kept as they are)",
+  "@reexpandManualPages": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "reexpandDisplacedHeading": "Moved to the end (their preceding page is gone)",
+  "reexpandMovedHeading": "Pages moving with their edits",
+  "reexpandMovedItem": "  P. {from} -> P. {to}",
+  "@reexpandMovedItem": {
+    "placeholders": {
+      "from": {"type": "String"},
+      "to": {"type": "String"}
+    }
+  },
+  "reexpandResetManual": "Also reset manual edits (back to templates and slide 1)",
+  "reexpandAllKept": "All manual edits are kept.",
+  "reexpandLostCount": "{count} manual edit(s) will be lost",
+  "@reexpandLostCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "equipmentUnchanged": "Equipment list is unchanged.",
+  "noneLabel": "None",
+  "verdictLabel": "Verdict",
+  "verdictHold": "Hold",
+  "noticeDetails": "Details",
+  "noticeCopy": "Copy",
+  "noticeDismiss": "Dismiss",
+  "errorGeneric": "Something went wrong. Check the details.",
+  "expandNeedsImages": "Import images from Image sources on the left to expand",
+  "expandNeedsProject": "No project is open",
+  "expandNoneIncluded": "Check the images you want to use",
+  "layoutWriteNeedsPreview": "Wait until the preview finishes updating",
+  "layoutWriteInvalid": "Fix the fields with invalid numbers",
+  "layoutWriteNoPreview": "No preview yet. Change a value or press Reload",
+  "layoutNextNeedsWrite": "Write to the slide first",
+  "assignNeedsSelection": "Select an image on the left and a frame on the right first",
+  "unsavedChanges": "Unsaved changes",
+  "saveTooltip": "Save (Ctrl+S)"
 }

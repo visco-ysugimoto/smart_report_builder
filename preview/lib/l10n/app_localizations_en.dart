@@ -33,7 +33,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get add => 'Add';
 
   @override
-  String get undoTooltip => 'Undo (Ctrl+Z)';
+  String get undoTooltip => 'Undo (Ctrl+Z; edits text when a field is focused)';
 
   @override
   String get redoTooltip => 'Redo (Ctrl+Y)';
@@ -1701,4 +1701,275 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutZoomFit => 'Fit to view';
+
+  @override
+  String get unsavedEditsTitle => 'You have unsaved changes';
+
+  @override
+  String get discardAndContinue => 'Discard changes';
+
+  @override
+  String get deleteAction => 'Delete';
+
+  @override
+  String get deletePageTitle => 'Delete page';
+
+  @override
+  String deletePageBody(int page) {
+    return 'Delete page $page. You can undo this.';
+  }
+
+  @override
+  String get slideMenuMoveUp => 'Move up';
+
+  @override
+  String get slideMenuMoveDown => 'Move down';
+
+  @override
+  String get slideMenuDuplicate => 'Duplicate';
+
+  @override
+  String get slideMenuAddEmptyAfter => 'Add empty page after';
+
+  @override
+  String get slideMenuAddSectionAfter => 'Add section page after';
+
+  @override
+  String get slideMenuActions => 'Page actions';
+
+  @override
+  String get slideKindManual => 'Manual';
+
+  @override
+  String get slideKindSection => 'Section';
+
+  @override
+  String get inspectorScopeThisSlide => 'This slide';
+
+  @override
+  String get inspectorScopeAllSlides => 'All slides of this layout';
+
+  @override
+  String get inspectorHeadingLocked => 'Heading fixed on this slide';
+
+  @override
+  String get inspectorZoomLocked => 'Zoom region adjusted on this slide';
+
+  @override
+  String get inspectorMatchSlide1 => 'Match slide 1';
+
+  @override
+  String get inspectorBackToAuto => 'Back to auto';
+
+  @override
+  String get inspectorLockedTooltip =>
+      'Edited by hand. Follows its image on re-expand and is not rewritten by templates.';
+
+  @override
+  String inspectorHelpAllSlides(String token) {
+    return 'Title and finding are saved as templates for every page of this layout. Variables such as $token work. Pages you fixed by hand keep their text. Headings, zoom regions and frame sizes apply to every page.';
+  }
+
+  @override
+  String get inspectorHelpShared =>
+      'Shared by all slides: frame roles, caption position and height, text size and color, added text position.';
+
+  @override
+  String inspectorAllBanner(int count) {
+    return 'This layout applies to $count pages';
+  }
+
+  @override
+  String inspectorLockedPages(int count) {
+    return 'Manually locked pages: $count (skipped by template updates)';
+  }
+
+  @override
+  String get labelAllPages => '(all pages)';
+
+  @override
+  String timelineIssueCount(int count) {
+    return '$count export issues';
+  }
+
+  @override
+  String timelineIssueSummary(int count) {
+    return '$count export issues';
+  }
+
+  @override
+  String timelineIssueItem(int page, String elementId) {
+    return 'P. $page · $elementId';
+  }
+
+  @override
+  String get zoomRegionsHint =>
+      'Drag a region to move it, or its lower-right corner to resize. \"All pages\" copies that page\'s region to every page.';
+
+  @override
+  String get zoomRegionsTitle => 'Zoom regions';
+
+  @override
+  String get zoomRegionsEmpty => 'No page has a zoom region.';
+
+  @override
+  String get zoomBadgeStale => 'Stale';
+
+  @override
+  String get zoomBadgeCustom => 'Custom';
+
+  @override
+  String get zoomApplyAllPages => 'All pages';
+
+  @override
+  String get placeInSelectedFrame => 'Place in selected frame';
+
+  @override
+  String get numberRequired => 'Enter a number';
+
+  @override
+  String get coverPreviewHeading => 'Evaluation report';
+
+  @override
+  String get coverPreviewEmptyResult => '(empty)';
+
+  @override
+  String get coverPreviewEmptyOpinion => '(finding empty)';
+
+  @override
+  String reexpandKeepConfirm(int count) {
+    return 'Keep the current $count pages and append pages for unassigned images.';
+  }
+
+  @override
+  String get reexpandRebuildAll => 'Rebuild all…';
+
+  @override
+  String get exportWithWarnings => 'Export with warnings';
+
+  @override
+  String get saveAsEllipsis => 'Save as…';
+
+  @override
+  String get updateThisFile => 'Update this file';
+
+  @override
+  String get kindTitle => 'Title';
+
+  @override
+  String get kindFinding => 'Finding';
+
+  @override
+  String get kindHeading => 'Heading';
+
+  @override
+  String get kindZoomRegion => 'Zoom region';
+
+  @override
+  String get kindPageLayout => 'Page layout';
+
+  @override
+  String reexpandKeepSummary(int count, String added, String total) {
+    return 'Keeping $count page(s).\nNew pages: $added\nFinal pages: $total';
+  }
+
+  @override
+  String reexpandResetSummary(String pages, String deleted, String total) {
+    return 'Changed pages: $pages\nRemoved from end: $deleted\nFinal pages: $total';
+  }
+
+  @override
+  String get reexpandNone => 'none';
+
+  @override
+  String reexpandRetitlePages(int count) {
+    return 'Pages with auto text rewritten: $count';
+  }
+
+  @override
+  String reexpandManualPages(int count) {
+    return 'Manual / section pages: $count (kept as they are)';
+  }
+
+  @override
+  String get reexpandDisplacedHeading =>
+      'Moved to the end (their preceding page is gone)';
+
+  @override
+  String get reexpandMovedHeading => 'Pages moving with their edits';
+
+  @override
+  String reexpandMovedItem(String from, String to) {
+    return '  P. $from -> P. $to';
+  }
+
+  @override
+  String get reexpandResetManual =>
+      'Also reset manual edits (back to templates and slide 1)';
+
+  @override
+  String get reexpandAllKept => 'All manual edits are kept.';
+
+  @override
+  String reexpandLostCount(int count) {
+    return '$count manual edit(s) will be lost';
+  }
+
+  @override
+  String get equipmentUnchanged => 'Equipment list is unchanged.';
+
+  @override
+  String get noneLabel => 'None';
+
+  @override
+  String get verdictLabel => 'Verdict';
+
+  @override
+  String get verdictHold => 'Hold';
+
+  @override
+  String get noticeDetails => 'Details';
+
+  @override
+  String get noticeCopy => 'Copy';
+
+  @override
+  String get noticeDismiss => 'Dismiss';
+
+  @override
+  String get errorGeneric => 'Something went wrong. Check the details.';
+
+  @override
+  String get expandNeedsImages =>
+      'Import images from Image sources on the left to expand';
+
+  @override
+  String get expandNeedsProject => 'No project is open';
+
+  @override
+  String get expandNoneIncluded => 'Check the images you want to use';
+
+  @override
+  String get layoutWriteNeedsPreview =>
+      'Wait until the preview finishes updating';
+
+  @override
+  String get layoutWriteInvalid => 'Fix the fields with invalid numbers';
+
+  @override
+  String get layoutWriteNoPreview =>
+      'No preview yet. Change a value or press Reload';
+
+  @override
+  String get layoutNextNeedsWrite => 'Write to the slide first';
+
+  @override
+  String get assignNeedsSelection =>
+      'Select an image on the left and a frame on the right first';
+
+  @override
+  String get unsavedChanges => 'Unsaved changes';
+
+  @override
+  String get saveTooltip => 'Save (Ctrl+S)';
 }
