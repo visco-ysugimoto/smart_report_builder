@@ -650,6 +650,18 @@ abstract class AppLocalizations {
   /// **'結合'**
   String get mergeFrames;
 
+  /// No description provided for @mergeFramesHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ctrl+クリックで複数選択し、隣接する枠を結合できます'**
+  String get mergeFramesHint;
+
+  /// No description provided for @framesSelectedCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count} 枠を選択中'**
+  String framesSelectedCount(int count);
+
   /// No description provided for @splittingFrame.
   ///
   /// In ja, this message translates to:

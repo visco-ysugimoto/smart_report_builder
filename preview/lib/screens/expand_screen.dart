@@ -222,6 +222,7 @@ class ExpandScreen extends StatelessWidget {
                                 result: state.result,
                                 zoomResetId: state.selectedSlideId,
                                 selectedFrameId: state.selectedFrameId,
+                                selectedFrameIds: state.selectedFrameIds,
                                 selectedPart: state.selectedPart,
                                 textDeleteEnabled:
                                     inspectorFocus(state) ==

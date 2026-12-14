@@ -1762,7 +1762,7 @@ Future<String> mergeImageFrames({
   required String projectPath,
   required String layoutPath,
   required String pptxPath,
-  required String elementId,
+  required List<String> elementIds,
   String? slideId,
 }) async {
   final result = await runReportCommand(pythonExecutable, [
@@ -1770,7 +1770,7 @@ Future<String> mergeImageFrames({
     'smart_report_builder.roi_edit',
     'merge-frames',
     projectPath,
-    elementId,
+    ...elementIds,
     if (slideId != null && slideId.isNotEmpty) ...['--slide', slideId],
     '--layout',
     layoutPath,

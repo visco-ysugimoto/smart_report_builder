@@ -315,6 +315,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mergeFrames => 'Merge';
 
   @override
+  String get mergeFramesHint =>
+      'Ctrl+click to multi-select, then merge adjacent frames';
+
+  @override
+  String framesSelectedCount(int count) {
+    return '$count frames selected';
+  }
+
+  @override
   String get splittingFrame => 'Splitting the image frame';
 
   @override

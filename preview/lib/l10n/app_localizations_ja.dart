@@ -308,6 +308,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mergeFrames => '結合';
 
   @override
+  String get mergeFramesHint => 'Ctrl+クリックで複数選択し、隣接する枠を結合できます';
+
+  @override
+  String framesSelectedCount(int count) {
+    return '$count 枠を選択中';
+  }
+
+  @override
   String get splittingFrame => '画像枠を分割しています';
 
   @override

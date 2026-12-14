@@ -2754,7 +2754,7 @@ def _split_frame_command(argv: list[str]) -> int:
     from smart_report_builder.practical import split_image_frame
 
     parser = argparse.ArgumentParser(
-        description="Split one image frame into 1+2 nested stacks (left-right or top-bottom)"
+        description="Split one image frame into two equal halves (left-right or top-bottom)"
     )
     parser.add_argument("project")
     parser.add_argument("element_id")
@@ -2786,10 +2786,10 @@ def _merge_frames_command(argv: list[str]) -> int:
     from smart_report_builder.practical import merge_image_frames
 
     parser = argparse.ArgumentParser(
-        description="Merge a 1+2 split group back into one empty image frame"
+        description="Merge adjacent sibling image frames into one empty image frame"
     )
     parser.add_argument("project")
-    parser.add_argument("element_id")
+    parser.add_argument("element_ids", nargs="+", help="結合する画像枠 ID(2 つ以上)")
     parser.add_argument("--slide", help="このスライドだけ結合する")
     parser.add_argument("--layout")
     parser.add_argument("--pptx")
@@ -2800,7 +2800,7 @@ def _merge_frames_command(argv: list[str]) -> int:
             from smart_report_builder.cli.pick_layout import _prepare_one_slide
 
             _prepare_one_slide(project, args.slide)
-        frame_id = merge_image_frames(project, args.element_id)
+        frame_id = merge_image_frames(project, args.element_ids)
         _save_outputs(project, args.project, args.layout, args.pptx)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

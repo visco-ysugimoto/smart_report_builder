@@ -83,6 +83,7 @@ class AppState extends ChangeNotifier {
   final List<LibrarySource> _librarySources = [];
   String? _selectedLibraryImageId;
   String? _selectedFrameId;
+  final List<String> _selectedFrameIds = [];
   SelectedPart _selectedPart = SelectedPart.frame;
   String? _selectedSlideId;
   int _slideCount = 1;
@@ -134,6 +135,9 @@ class AppState extends ChangeNotifier {
   List<LibrarySource> get librarySources => List.unmodifiable(_librarySources);
   String? get selectedLibraryImageId => _selectedLibraryImageId;
   String? get selectedFrameId => _selectedFrameId;
+
+  /// 画像枠の複数選択。結合用。先頭以外は Ctrl クリックで足す。
+  List<String> get selectedFrameIds => List.unmodifiable(_selectedFrameIds);
 
   /// 同じ枠の、画像本体か見出しのどちらを選んでいるか。
   SelectedPart get selectedPart => _selectedPart;
@@ -306,6 +310,7 @@ class AppState extends ChangeNotifier {
     _layoutPath = layoutPath;
     _pptxPath = pptxPath;
     _selectedFrameId = null;
+    _selectedFrameIds.clear();
     _selectedPart = SelectedPart.frame;
     _selectedSlideId = null;
     notifyListeners();
@@ -424,6 +429,7 @@ class AppState extends ChangeNotifier {
     _projectJson = null;
     _step = WorkflowStep.start;
     _selectedFrameId = null;
+    _selectedFrameIds.clear();
     _selectedPart = SelectedPart.frame;
     _selectedSlideId = null;
     _slideCount = 1;
@@ -882,9 +888,45 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void selectFrame(String? id, {SelectedPart part = SelectedPart.frame}) {
+  void selectFrame(
+    String? id, {
+    SelectedPart part = SelectedPart.frame,
+    bool additive = false,
+  }) {
+    if (id == null) {
+      _selectedFrameId = null;
+      _selectedFrameIds.clear();
+      _selectedPart = SelectedPart.frame;
+      notifyListeners();
+      return;
+    }
+    if (additive && part == SelectedPart.frame) {
+      if (_selectedFrameIds.contains(id)) {
+        _selectedFrameIds.remove(id);
+        if (_selectedFrameIds.isEmpty) {
+          _selectedFrameId = null;
+          _selectedPart = SelectedPart.frame;
+        } else {
+          _selectedFrameId = _selectedFrameIds.last;
+          _selectedPart = SelectedPart.frame;
+        }
+      } else {
+        if (_selectedFrameId != null &&
+            !_selectedFrameIds.contains(_selectedFrameId)) {
+          _selectedFrameIds.add(_selectedFrameId!);
+        }
+        _selectedFrameIds.add(id);
+        _selectedFrameId = id;
+        _selectedPart = SelectedPart.frame;
+      }
+      notifyListeners();
+      return;
+    }
     _selectedFrameId = id;
-    _selectedPart = id == null ? SelectedPart.frame : part;
+    _selectedFrameIds
+      ..clear()
+      ..add(id);
+    _selectedPart = part;
     notifyListeners();
   }
 

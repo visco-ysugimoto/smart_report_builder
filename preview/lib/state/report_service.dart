@@ -356,9 +356,20 @@ class ReportService {
     }
   }
 
-  /// 分割した 1+2 の入れ子を 1 枚の空枠に戻す。
-  Future<void> mergeFrames({required String frameId, String? slideId}) async {
+  /// 選んだ隣接する画像枠を 1 枚の空枠に結合する。
+  Future<void> mergeFrames({
+    required List<String> frameIds,
+    String? slideId,
+  }) async {
     if (!_state.hasOpenProject) return;
+    final ids = [
+      for (final id in frameIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    ];
+    if (ids.length < 2) {
+      _state.setError(_l.cannotMergeFrames);
+      return;
+    }
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
     final allSlides =
@@ -372,7 +383,7 @@ class ReportService {
       final res = await reportSession.run(python, [
         'merge-frames',
         projectPath,
-        frameId,
+        ...ids,
         if (!allSlides && targetSlide.isNotEmpty) ...['--slide', targetSlide],
         '--layout',
         _state.layoutPath!,
@@ -382,7 +393,7 @@ class ReportService {
       _throwOnError(res, _l.cannotMergeFrames);
       final stdout = '${res.stdout}'.trim();
       final match = RegExp(r'^merged\s+(\S+)$').firstMatch(stdout);
-      final mergedId = match?.group(1) ?? frameId;
+      final mergedId = match?.group(1) ?? ids.first;
       await _refresh();
       _state.selectFrame(mergedId);
     } catch (exc) {
