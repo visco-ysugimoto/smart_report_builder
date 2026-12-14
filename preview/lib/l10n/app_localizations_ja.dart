@@ -299,6 +299,35 @@ class AppLocalizationsJa extends AppLocalizations {
   String get zoomImage => '拡大画像';
 
   @override
+  String get splitFrameLeftRight => '左右に分割';
+
+  @override
+  String get splitFrameTopBottom => '上下に分割';
+
+  @override
+  String get mergeFrames => '結合';
+
+  @override
+  String get mergeFramesHint => 'Ctrl+クリックで複数選択し、隣接する枠を結合できます';
+
+  @override
+  String framesSelectedCount(int count) {
+    return '$count 枠を選択中';
+  }
+
+  @override
+  String get splittingFrame => '画像枠を分割しています';
+
+  @override
+  String get mergingFrames => '画像枠を結合しています';
+
+  @override
+  String get cannotSplitFrame => '画像枠の分割に失敗しました';
+
+  @override
+  String get cannotMergeFrames => '画像枠の結合に失敗しました';
+
+  @override
   String get heading => '見出し';
 
   @override
@@ -1078,6 +1107,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get errDeleteFrame => '画像枠を削除できません';
+
+  @override
+  String get errSplitFrame => '画像枠を分割できません';
+
+  @override
+  String get errMergeFrames => '画像枠を結合できません';
 
   @override
   String get errChangeImageKind => '画像の種類を変更できません';

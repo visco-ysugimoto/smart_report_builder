@@ -23,6 +23,8 @@ from smart_report_builder.models import (
     ImageFrameNode,
     Inheritance,
     Roi,
+    StackDirection,
+    StackNode,
     TextNode,
     project_from_dict,
     project_to_dict,
@@ -43,9 +45,11 @@ from smart_report_builder.practical import (
     add_table_column,
     add_table_row,
     create_dataset,
+    merge_image_frames,
     remove_dataset_asset,
     remove_image_frame,
     set_image_frame_kind,
+    split_image_frame,
 )
 from smart_report_builder.project_factory import create_report
 from smart_report_builder.project_store import load_project, save_project
@@ -633,6 +637,146 @@ def test_set_image_frame_kind_switches_between_picture_and_zoom(tmp_path: Path):
         set_image_frame_kind(project, FRAME_OVERALL_ID, "cover")
     with pytest.raises(ValueError, match="画像枠が見つからない"):
         set_image_frame_kind(project, "missing", "image")
+
+
+def test_split_image_frame_halves_left_and_right(tmp_path: Path):
+    image = _png(tmp_path / "overall.png", (800, 400))
+    compare = _png(tmp_path / "comparison.png", (400, 800))
+    project = build_two_image_project(image, compare)
+    before = next(item for item in layout_slide(project).elements if item.element_id == FRAME_OVERALL_ID)
+
+    ids = split_image_frame(project, FRAME_OVERALL_ID, "left-right")
+    assert ids == [FRAME_OVERALL_ID, "frame-1"]
+    group = _find_split_stack(project)
+    assert group is not None
+    assert group.direction == StackDirection.HORIZONTAL
+    assert [child.id for child in group.children] == ids
+    assert project.slide.bindings  # 主枠の割当は残る
+    assert any(item.element_id == FRAME_OVERALL_ID for item in project.slide.bindings)
+
+    result = layout_slide(project)
+    placed = {item.element_id: item for item in result.elements if item.kind == "image_frame"}
+    left = placed[FRAME_OVERALL_ID]
+    right = placed[ids[1]]
+    assert left.frame.x == pytest.approx(before.frame.x, abs=1.0)
+    assert left.frame.width == pytest.approx(before.frame.width / 2, abs=8.0)
+    assert right.frame.x > left.frame.x + left.frame.width - 1
+    assert right.frame.y == pytest.approx(left.frame.y, abs=1.0)
+    assert right.frame.height == pytest.approx(left.frame.height, abs=1.0)
+
+
+def test_split_image_frame_halves_top_and_bottom(tmp_path: Path):
+    image = _png(tmp_path / "overall.png", (800, 400))
+    project = build_two_image_project(image, tmp_path / "comparison.png")
+    _png(tmp_path / "comparison.png", (400, 800))
+    ids = split_image_frame(project, FRAME_COMPARE_ID, "top-bottom")
+    assert ids[0] == FRAME_COMPARE_ID
+    group = _find_split_stack(project)
+    assert group is not None
+    assert group.direction == StackDirection.VERTICAL
+    assert [child.id for child in group.children] == ids
+    result = layout_slide(project)
+    top = next(item for item in result.elements if item.element_id == FRAME_COMPARE_ID)
+    bottom = next(item for item in result.elements if item.element_id == ids[1])
+    assert bottom.frame.y > top.frame.y
+    assert bottom.frame.x == pytest.approx(top.frame.x, abs=1.0)
+    assert bottom.frame.width == pytest.approx(top.frame.width, abs=1.0)
+
+
+def test_split_right_then_vertical_makes_left_one_right_two(tmp_path: Path):
+    image = _png(tmp_path / "overall.png", (800, 400))
+    project = create_report(image_count=1, arrangement="horizontal")
+    ids = split_image_frame(project, "frame-1", "left-right")
+    right_ids = split_image_frame(project, ids[1], "top-bottom")
+    outer = _find_split_stack(project)
+    assert outer is not None
+    assert outer.direction == StackDirection.HORIZONTAL
+    assert outer.children[0].id == "frame-1"
+    nested = outer.children[1]
+    assert isinstance(nested, StackNode)
+    assert nested.direction == StackDirection.VERTICAL
+    assert [child.id for child in nested.children] == right_ids
+    result = layout_slide(project)
+    left = next(item for item in result.elements if item.element_id == "frame-1")
+    top = next(item for item in result.elements if item.element_id == right_ids[0])
+    bottom = next(item for item in result.elements if item.element_id == right_ids[1])
+    assert top.frame.x > left.frame.x
+    assert bottom.frame.y > top.frame.y
+
+
+def test_merge_image_frames_clears_images_and_rois(tmp_path: Path):
+    image = _png(tmp_path / "overall.png", (800, 400))
+    project = build_roi_project(image)
+    assert project.slide.rois
+    ids = split_image_frame(project, FRAME_OVERALL_ID, "left-right")
+    project.slide.bindings = [
+        Binding(element_id=FRAME_OVERALL_ID, asset_id="asset-overall"),
+        Binding(element_id=ids[1], asset_id="asset-overall"),
+    ]
+    project.slide.rois = [
+        Roi(
+            id="roi-split",
+            name="分割後",
+            source_element_id=ids[1],
+            x=0.1,
+            y=0.1,
+            width=0.2,
+            height=0.2,
+        )
+    ]
+    merged = merge_image_frames(project, ids)
+    assert merged == FRAME_OVERALL_ID
+    assert _find_split_stack(project) is None
+    assert _frame(project, FRAME_OVERALL_ID).fit_mode == FitMode.CONTAIN
+    assert all(item.element_id not in ids for item in project.slide.bindings)
+    assert project.slide.rois == []
+    assert image.exists()
+    placed_ids = {item.element_id for item in layout_slide(project).elements if item.kind == "image_frame"}
+    assert FRAME_OVERALL_ID in placed_ids
+    assert ids[1] not in placed_ids
+    with pytest.raises(ValueError, match="2 つ以上"):
+        merge_image_frames(project, [FRAME_OVERALL_ID])
+    three = create_report(image_count=3, arrangement="horizontal")
+    with pytest.raises(ValueError, match="隣接"):
+        merge_image_frames(three, ["frame-1", "frame-3"])
+
+
+def test_pick_layout_resets_split_frames(tmp_path: Path):
+    from smart_report_builder.cli import pick_layout
+
+    image = _png(tmp_path / "overall.png", (800, 400))
+    project = build_two_image_project(image, tmp_path / "comparison.png")
+    _png(tmp_path / "comparison.png", (400, 800))
+    project_path = tmp_path / "project.json"
+    from smart_report_builder.project_store import save_project
+
+    save_project(project, project_path)
+    assert pick_layout.run([str(project_path), "--preset", "horizontal-2"]) == 0
+    reloaded = load_project(project_path)
+    split_image_frame(reloaded, "frame-1", "left-right")
+    save_project(reloaded, project_path)
+    assert pick_layout.run([str(project_path), "--preset", "horizontal-2"]) == 0
+    reset = load_project(project_path)
+    root_images = reset.content_master.root.children[0]
+    assert isinstance(root_images, StackNode)
+    assert all(isinstance(child, ImageFrameNode) for child in root_images.children)
+    assert [child.id for child in root_images.children] == ["frame-1", "frame-2"]
+    assert not any(isinstance(child, StackNode) for child in root_images.children)
+
+
+def _find_split_stack(project) -> StackNode | None:
+    def walk(node):
+        if isinstance(node, StackNode) and node.id.startswith("stack-split-") and not node.id.startswith(
+            "stack-split-inner-"
+        ):
+            return node
+        for child in getattr(node, "children", []):
+            found = walk(child)
+            if found is not None:
+                return found
+        return None
+
+    return walk(project.content_master.root)
 
 
 def _frame(project, element_id: str) -> ImageFrameNode:

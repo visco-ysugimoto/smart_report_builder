@@ -66,6 +66,7 @@ class MasterSlideScreen extends StatelessWidget {
                                 result: state.result,
                                 zoomResetId: state.selectedSlideId ?? 'master',
                                 selectedFrameId: state.selectedFrameId,
+                                selectedFrameIds: state.selectedFrameIds,
                                 selectedPart: state.selectedPart,
                                 textDeleteEnabled:
                                     inspectorFocus(state) ==

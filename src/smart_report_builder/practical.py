@@ -16,6 +16,7 @@ from smart_report_builder.models import (
     Element,
     Dataset,
     FitMode,
+    GAP_PT,
     GridNode,
     Binding,
     ImageFrameNode,
@@ -566,6 +567,120 @@ def remove_image_frame(project: Project, element_id: str) -> str:
     return element_id
 
 
+_SPLIT_ARRANGEMENTS = {
+    "left-right": StackDirection.HORIZONTAL,
+    "top-bottom": StackDirection.VERTICAL,
+}
+
+
+def split_image_frame(
+    project: Project,
+    element_id: str,
+    arrangement: str = "left-right",
+) -> list[str]:
+    """選択した画像枠を左右または上下の 2 枚に二等分する。
+
+    left-right: 左と右。top-bottom: 上と下。
+    元の枠は手前(左/上)に残し、向かい側に空の画像枠を 1 つ足す。
+    左1+右2 にしたいときは、左右分割のあと右側を上下分割する。
+    """
+    if arrangement not in _SPLIT_ARRANGEMENTS:
+        raise ValueError("分割の向きは left-right か top-bottom です")
+    frame = _find_image_frame(project.content_master.root, element_id)
+    if frame is None:
+        raise ValueError("画像枠が見つからない")
+    if frame.fit_mode != FitMode.CONTAIN:
+        raise ValueError("この画像枠は分割できません")
+    parent = _image_frame_parent(project.content_master.root, element_id)
+    if parent is None:
+        raise ValueError("この画像枠は分割できません")
+    _clear_free_rects(parent)
+    frame.free_rect = None
+    used = [item.id for item in _walk(project.content_master.root)]
+    secondary_id = _next_id("frame-", used)
+    taken = {item.display_name for item in _image_frames(project.content_master.root)}
+    secondary = ImageFrameNode(
+        id=secondary_id,
+        role_id="image",
+        display_name=_kind_display_name("image", secondary_id, taken),
+        fit_mode=FitMode.CONTAIN,
+    )
+    gap = parent.gap_pt if isinstance(parent, (StackNode, GridNode)) else GAP_PT
+    group = StackNode(
+        id=_next_id("stack-split-", [*used, secondary_id]),
+        direction=_SPLIT_ARRANGEMENTS[arrangement],
+        gap_pt=gap,
+        children=[frame, secondary],
+    )
+    if not _replace_child(parent, element_id, group):
+        raise ValueError("この画像枠は分割できません")
+    return [frame.id, secondary_id]
+
+
+def merge_image_frames(project: Project, element_ids: Sequence[str]) -> str:
+    """同じ親の連続した画像枠を 1 枚の空枠に結合する。
+
+    同一 Stack/Grid の直下で、子並び上で隣接する画像枠だけを結合する
+    (分割でできた左右・上下は必ずこの条件を満たす)。
+    対象枠の画像割当と ROI は削除する(素材ファイルは残す)。
+    """
+    ordered = [item.strip() for item in element_ids if item and item.strip()]
+    # 重複を除き、呼び出し順を保つ
+    unique: list[str] = []
+    for frame_id in ordered:
+        if frame_id not in unique:
+            unique.append(frame_id)
+    if len(unique) < 2:
+        raise ValueError("結合するには枠を 2 つ以上選んでください")
+    root = project.content_master.root
+    parents = [_image_frame_parent(root, frame_id) for frame_id in unique]
+    if any(parent is None for parent in parents):
+        raise ValueError("画像枠が見つからない")
+    parent = parents[0]
+    if parent is None or any(item is not parent for item in parents):
+        raise ValueError("同じ並びに隣接する画像枠だけ結合できます")
+    indexes: list[int] = []
+    for frame_id in unique:
+        index = next(
+            (
+                i
+                for i, child in enumerate(parent.children)
+                if isinstance(child, ImageFrameNode) and child.id == frame_id
+            ),
+            None,
+        )
+        if index is None:
+            raise ValueError("同じ並びに隣接する画像枠だけ結合できます")
+        indexes.append(index)
+    start, end = min(indexes), max(indexes)
+    span = parent.children[start : end + 1]
+    if len(span) != len(unique):
+        raise ValueError("同じ並びに隣接する画像枠だけ結合できます")
+    if not all(isinstance(child, ImageFrameNode) for child in span):
+        raise ValueError("同じ並びに隣接する画像枠だけ結合できます")
+    if {child.id for child in span} != set(unique):
+        raise ValueError("同じ並びに隣接する画像枠だけ結合できます")
+    # 並び順の先頭を主枠にする
+    primary = span[0]
+    assert isinstance(primary, ImageFrameNode)
+    frame_ids = {child.id for child in span}
+    project.slide.bindings = [
+        item for item in project.slide.bindings if item.element_id not in frame_ids
+    ]
+    project.slide.rois = [
+        item
+        for item in project.slide.rois
+        if item.source_element_id not in frame_ids
+        and item.zoom_element_id not in frame_ids
+    ]
+    primary.free_rect = None
+    primary.role_id = "image"
+    primary.fit_mode = FitMode.CONTAIN
+    parent.children[start : end + 1] = [primary]
+    _flatten_trivial_split(root, parent)
+    return primary.id
+
+
 def _drop_empty_zoom_block(project: Project) -> None:
     root = project.content_master.root
     if not isinstance(root, StackNode):
@@ -590,6 +705,57 @@ def _find_image_frame(node: Element, element_id: str) -> ImageFrameNode | None:
             if found is not None:
                 return found
     return None
+
+
+def _image_frame_parent(node: Element, element_id: str) -> StackNode | GridNode | None:
+    if not isinstance(node, (StackNode, GridNode)):
+        return None
+    for child in node.children:
+        if isinstance(child, ImageFrameNode) and child.id == element_id:
+            return node
+        found = _image_frame_parent(child, element_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _clear_free_rects(node: StackNode | GridNode) -> None:
+    for child in node.children:
+        if isinstance(child, ImageFrameNode):
+            child.free_rect = None
+
+
+def _replace_child(parent: StackNode | GridNode, element_id: str, replacement: Element) -> bool:
+    for index, child in enumerate(parent.children):
+        if isinstance(child, ImageFrameNode) and child.id == element_id:
+            parent.children[index] = replacement
+            return True
+    return False
+
+
+def _replace_node(root: Element, target: Element, replacement: Element) -> bool:
+    if root is target:
+        return False
+    if not isinstance(root, (StackNode, GridNode)):
+        return False
+    for index, child in enumerate(root.children):
+        if child is target:
+            root.children[index] = replacement
+            return True
+        if _replace_node(child, target, replacement):
+            return True
+    return False
+
+
+def _flatten_trivial_split(root: Element, node: StackNode | GridNode) -> None:
+    """分割でできた Stack が画像枠 1 枚だけになったら、親へ繰り上げる。"""
+    if not isinstance(node, StackNode):
+        return
+    if not node.id.startswith("stack-split-"):
+        return
+    if len(node.children) != 1 or not isinstance(node.children[0], ImageFrameNode):
+        return
+    _replace_node(root, node, node.children[0])
 
 
 def _detach_image_frame(node: Element, element_id: str) -> bool:

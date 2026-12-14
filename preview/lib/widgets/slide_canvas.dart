@@ -28,6 +28,7 @@ class SlideCanvas extends StatefulWidget {
   const SlideCanvas({
     required this.result,
     this.selectedFrameId,
+    this.selectedFrameIds = const [],
     this.selectedPart = SelectedPart.frame,
     this.onSelectFrame,
     this.onDropLibraryImage,
@@ -43,8 +44,10 @@ class SlideCanvas extends StatefulWidget {
 
   final LayoutResult? result;
   final String? selectedFrameId;
+  final List<String> selectedFrameIds;
   final SelectedPart selectedPart;
-  final void Function(String? id, {SelectedPart part})? onSelectFrame;
+  final void Function(String? id, {SelectedPart part, bool additive})?
+  onSelectFrame;
   final Future<void> Function(String frameId, LibraryImage image)?
   onDropLibraryImage;
   final Future<void> Function(
@@ -224,10 +227,19 @@ class _SlideCanvasState extends State<SlideCanvas> {
                     result: current,
                     scale: scale,
                     selectedFrameId: widget.selectedFrameId,
+                    selectedFrameIds: widget.selectedFrameIds,
                     selectedPart: widget.selectedPart,
                     onSelectFrame:
-                        (id, {SelectedPart part = SelectedPart.frame}) {
-                          widget.onSelectFrame?.call(id, part: part);
+                        (
+                          id, {
+                          SelectedPart part = SelectedPart.frame,
+                          bool additive = false,
+                        }) {
+                          widget.onSelectFrame?.call(
+                            id,
+                            part: part,
+                            additive: additive,
+                          );
                         },
                     onDropLibraryImage: widget.onDropLibraryImage,
                     onMoveZoomRegion: widget.onMoveZoomRegion,
@@ -370,6 +382,7 @@ class _SlideBoard extends StatefulWidget {
     required this.result,
     required this.scale,
     required this.selectedFrameId,
+    required this.selectedFrameIds,
     required this.selectedPart,
     required this.onSelectFrame,
     required this.onDropLibraryImage,
@@ -382,8 +395,10 @@ class _SlideBoard extends StatefulWidget {
   final LayoutResult result;
   final double scale;
   final String? selectedFrameId;
+  final List<String> selectedFrameIds;
   final SelectedPart selectedPart;
-  final void Function(String? id, {SelectedPart part}) onSelectFrame;
+  final void Function(String? id, {SelectedPart part, bool additive})
+  onSelectFrame;
   final Future<void> Function(String frameId, LibraryImage image)?
   onDropLibraryImage;
   final Future<void> Function(
@@ -437,13 +452,29 @@ class _SlideBoardState extends State<_SlideBoard> {
   LayoutResult get result => widget.result;
   double get scale => widget.scale;
   String? get selectedFrameId => widget.selectedFrameId;
+  List<String> get selectedFrameIds => widget.selectedFrameIds;
   SelectedPart get selectedPart => widget.selectedPart;
-  void Function(String? id, {SelectedPart part}) get onSelectFrame =>
-      widget.onSelectFrame;
+  void Function(String? id, {SelectedPart part, bool additive})
+  get onSelectFrame => widget.onSelectFrame;
   Future<void> Function(String textId, double height)? get onCaptionHeight =>
       widget.onCaptionHeight;
   Future<void> Function(String frameId, LibraryImage image)?
   get onDropLibraryImage => widget.onDropLibraryImage;
+
+  bool _isFrameSelected(String id) =>
+      selectedFrameIds.contains(id) || selectedFrameId == id;
+
+  void _selectFrame(
+    String? id, {
+    SelectedPart part = SelectedPart.frame,
+  }) {
+    final additive =
+        part == SelectedPart.frame &&
+        id != null &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed);
+    onSelectFrame(id, part: part, additive: additive);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -525,7 +556,7 @@ class _SlideBoardState extends State<_SlideBoard> {
 
   List<Widget> _frame(BuildContext context, PlacedElement element) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = element.elementId == selectedFrameId;
+    final selected = _isFrameSelected(element.elementId);
     final hasImage = element.contentRect != null && element.assetPath != null;
     final child = DragTarget<LibraryImage>(
       onWillAcceptWithDetails: (_) => element.fitMode == 'contain',
@@ -536,17 +567,17 @@ class _SlideBoardState extends State<_SlideBoard> {
         final isHovering = candidate.isNotEmpty;
         if (hasImage && !isHovering) return const SizedBox.expand();
         return GestureDetector(
-          onTap: () => onSelectFrame(element.elementId),
+          onTap: () => _selectFrame(element.elementId),
           child: Container(
             decoration: BoxDecoration(
               color: isHovering
                   ? scheme.primaryContainer.withValues(alpha: 0.3)
                   : scheme.surfaceContainerLow,
               border: Border.all(
-                color: isHovering
+                color: isHovering || selected
                     ? scheme.primary
                     : scheme.outline.withValues(alpha: 0.6),
-                width: isHovering ? 2 : 1,
+                width: isHovering || selected ? 2 : 1,
               ),
             ),
             child: hasImage
@@ -583,8 +614,11 @@ class _SlideBoardState extends State<_SlideBoard> {
         );
       },
     );
-    final imageSelected = selected && selectedPart == SelectedPart.frame;
-    final headingSelected = selected && selectedPart == SelectedPart.heading;
+    final headingSelected =
+        element.elementId == selectedFrameId &&
+        selectedPart == SelectedPart.heading &&
+        selectedFrameIds.length <= 1;
+    final imageSelected = selected && !headingSelected;
     final accessibleChild = Semantics(
       label: element.displayName,
       button: true,
@@ -602,7 +636,7 @@ class _SlideBoardState extends State<_SlideBoard> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () =>
-                onSelectFrame(element.elementId, part: SelectedPart.heading),
+                _selectFrame(element.elementId, part: SelectedPart.heading),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: headingSelected
@@ -667,7 +701,7 @@ class _SlideBoardState extends State<_SlideBoard> {
       children: [
         Positioned.fill(
           child: GestureDetector(
-            onTap: () => onSelectFrame(element.elementId),
+            onTap: () => _selectFrame(element.elementId),
             onPanStart: element.groupFrame == null
                 ? null
                 : (_) => _beginPicture(element),
@@ -757,7 +791,7 @@ class _SlideBoardState extends State<_SlideBoard> {
       _picW = box.width;
       _picH = box.height;
     });
-    onSelectFrame(element.elementId);
+    _selectFrame(element.elementId);
   }
 
   void _movePicture(Offset delta) {
@@ -949,7 +983,7 @@ class _SlideBoardState extends State<_SlideBoard> {
           children: [
             Positioned.fill(
               child: GestureDetector(
-                onTap: () => onSelectFrame(element.elementId),
+                onTap: () => _selectFrame(element.elementId),
                 child: box,
               ),
             ),
@@ -970,7 +1004,7 @@ class _SlideBoardState extends State<_SlideBoard> {
         children: [
           Positioned.fill(
             child: GestureDetector(
-              onTap: () => onSelectFrame(element.elementId),
+              onTap: () => _selectFrame(element.elementId),
               onPanStart: (_) => _beginTextDrag(element),
               onPanUpdate: (details) => _dragText(details.delta),
               onPanEnd: (_) => _commitTextDrag(),
@@ -1016,7 +1050,7 @@ class _SlideBoardState extends State<_SlideBoard> {
       _textW = frame.width;
       _textH = frame.height;
     });
-    onSelectFrame(element.elementId);
+    _selectFrame(element.elementId);
   }
 
   void _dragText(Offset delta) {
@@ -1572,6 +1606,7 @@ class SelectedFrameProperties extends StatelessWidget {
           frame: frame,
           sourceFrames: sources,
           linkedRoi: roi,
+          selectedFrameIds: state.selectedFrameIds,
           imageControls: part == SelectedPart.frame,
           headings: part == SelectedPart.heading,
           onRoleChange: (id, role) => service.pickRole(frameId: id, role: role),
@@ -1593,6 +1628,9 @@ class SelectedFrameProperties extends StatelessWidget {
             width: width,
             height: height,
           ),
+          onSplitFrame: (id, arrangement) =>
+              service.splitFrame(frameId: id, arrangement: arrangement),
+          onMergeFrames: (ids) => service.mergeFrames(frameIds: ids),
           onClose: () => state.selectFrame(null),
         ),
         if (part == SelectedPart.frame && fact != null) ...[
@@ -1610,6 +1648,7 @@ class FramePropertyPanel extends StatelessWidget {
     required this.frame,
     required this.sourceFrames,
     required this.linkedRoi,
+    this.selectedFrameIds = const [],
     required this.imageControls,
     required this.headings,
     required this.onRoleChange,
@@ -1619,12 +1658,15 @@ class FramePropertyPanel extends StatelessWidget {
     required this.onHeadingPlace,
     required this.onHeadingSize,
     required this.onResizeFrame,
+    required this.onSplitFrame,
+    required this.onMergeFrames,
     required this.onClose,
   });
 
   final PlacedElement frame;
   final List<PlacedElement> sourceFrames;
   final PlacedElement? linkedRoi;
+  final List<String> selectedFrameIds;
   final bool imageControls;
   final bool headings;
   final Future<void> Function(String frameId, String role)? onRoleChange;
@@ -1642,6 +1684,8 @@ class FramePropertyPanel extends StatelessWidget {
     double height,
   )?
   onResizeFrame;
+  final Future<void> Function(String frameId, String arrangement)? onSplitFrame;
+  final Future<void> Function(List<String> frameIds)? onMergeFrames;
   final VoidCallback onClose;
 
   @override
@@ -1714,6 +1758,56 @@ class FramePropertyPanel extends StatelessWidget {
                 }
               },
             ),
+            if (currentRole == 'image') ...[
+              const SizedBox(height: 8),
+              if (selectedFrameIds.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    _l.framesSelectedCount(selectedFrameIds.length),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              Text(
+                _l.mergeFramesHint,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (selectedFrameIds.length <= 1) ...[
+                    OutlinedButton(
+                      key: Key('frame-split-left-right:${frame.elementId}'),
+                      onPressed: onSplitFrame == null
+                          ? null
+                          : () => onSplitFrame!(frame.elementId, 'left-right'),
+                      child: Text(_l.splitFrameLeftRight),
+                    ),
+                    OutlinedButton(
+                      key: Key('frame-split-top-bottom:${frame.elementId}'),
+                      onPressed: onSplitFrame == null
+                          ? null
+                          : () => onSplitFrame!(frame.elementId, 'top-bottom'),
+                      child: Text(_l.splitFrameTopBottom),
+                    ),
+                  ],
+                  OutlinedButton(
+                    key: Key('frame-merge:${frame.elementId}'),
+                    onPressed:
+                        onMergeFrames == null || selectedFrameIds.length < 2
+                        ? null
+                        : () => onMergeFrames!(selectedFrameIds),
+                    child: Text(_l.mergeFrames),
+                  ),
+                ],
+              ),
+            ],
           ],
           if (headings || imageControls) ...[
             const SizedBox(height: 6),

@@ -317,6 +317,92 @@ class ReportService {
     }
   }
 
+  /// 選択した画像枠を 1+2 の入れ子に分割する。
+  Future<void> splitFrame({
+    required String frameId,
+    String arrangement = 'left-right',
+    String? slideId,
+  }) async {
+    if (!_state.hasOpenProject) return;
+    final projectPath = _state.projectPath!;
+    final python = _requirePython(_state.projectDirectory!);
+    final allSlides =
+        _state.editAllSlides &&
+        _state.step == WorkflowStep.expand &&
+        _state.slideCount > 1;
+    final targetSlide =
+        slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1';
+    _state.setBusy(true, status: _l.splittingFrame);
+    try {
+      final res = await reportSession.run(python, [
+        'split-frame',
+        projectPath,
+        frameId,
+        '--arrangement',
+        arrangement,
+        if (!allSlides && targetSlide.isNotEmpty) ...['--slide', targetSlide],
+        '--layout',
+        _state.layoutPath!,
+        '--pptx',
+        _state.pptxPath!,
+      ]);
+      _throwOnError(res, _l.cannotSplitFrame);
+      await _refresh();
+      _state.selectFrame(frameId);
+    } catch (exc) {
+      _state.setError(exc.toString());
+    } finally {
+      _state.setBusy(false);
+    }
+  }
+
+  /// 選んだ隣接する画像枠を 1 枚の空枠に結合する。
+  Future<void> mergeFrames({
+    required List<String> frameIds,
+    String? slideId,
+  }) async {
+    if (!_state.hasOpenProject) return;
+    final ids = [
+      for (final id in frameIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    ];
+    if (ids.length < 2) {
+      _state.setError(_l.cannotMergeFrames);
+      return;
+    }
+    final projectPath = _state.projectPath!;
+    final python = _requirePython(_state.projectDirectory!);
+    final allSlides =
+        _state.editAllSlides &&
+        _state.step == WorkflowStep.expand &&
+        _state.slideCount > 1;
+    final targetSlide =
+        slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1';
+    _state.setBusy(true, status: _l.mergingFrames);
+    try {
+      final res = await reportSession.run(python, [
+        'merge-frames',
+        projectPath,
+        ...ids,
+        if (!allSlides && targetSlide.isNotEmpty) ...['--slide', targetSlide],
+        '--layout',
+        _state.layoutPath!,
+        '--pptx',
+        _state.pptxPath!,
+      ]);
+      _throwOnError(res, _l.cannotMergeFrames);
+      final stdout = '${res.stdout}'.trim();
+      final match = RegExp(r'^merged\s+(\S+)$').firstMatch(stdout);
+      final mergedId = match?.group(1) ?? ids.first;
+      await _refresh();
+      _state.selectFrame(mergedId);
+    } catch (exc) {
+      _state.setError(exc.toString());
+    } finally {
+      _state.setBusy(false);
+    }
+  }
+
   /// タイトル・見解のテンプレートを保存する。
   Future<void> setTemplates({String? title, String? caption}) async {
     if (!_state.hasOpenProject) return;

@@ -46,7 +46,7 @@ void main() {
                 skippedElementIds: [],
                 previewMode: 'content',
               ),
-              onSelectFrame: (_, {part = SelectedPart.frame}) {},
+              onSelectFrame: (_, {part = SelectedPart.frame, additive = false}) {},
             ),
           ),
         ),

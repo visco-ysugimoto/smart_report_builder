@@ -306,6 +306,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get zoomImage => 'Zoomed image';
 
   @override
+  String get splitFrameLeftRight => 'Split left / right';
+
+  @override
+  String get splitFrameTopBottom => 'Split top / bottom';
+
+  @override
+  String get mergeFrames => 'Merge';
+
+  @override
+  String get mergeFramesHint =>
+      'Ctrl+click to multi-select, then merge adjacent frames';
+
+  @override
+  String framesSelectedCount(int count) {
+    return '$count frames selected';
+  }
+
+  @override
+  String get splittingFrame => 'Splitting the image frame';
+
+  @override
+  String get mergingFrames => 'Merging the image frames';
+
+  @override
+  String get cannotSplitFrame => 'Could not split the image frame';
+
+  @override
+  String get cannotMergeFrames => 'Could not merge the image frames';
+
+  @override
   String get heading => 'Heading';
 
   @override
@@ -1097,6 +1127,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errDeleteFrame => 'Could not delete the image frame';
+
+  @override
+  String get errSplitFrame => 'Could not split the image frame';
+
+  @override
+  String get errMergeFrames => 'Could not merge the image frames';
 
   @override
   String get errChangeImageKind => 'Could not change the image kind';
