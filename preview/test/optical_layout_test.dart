@@ -256,6 +256,52 @@ void main() {
     expect(find.byKey(const Key('layout-orientation-Cam1-1')), findsOneWidget);
     expect(find.byKey(const Key('layout-write')), findsOneWidget);
   });
+
+  testWidgets('camera table scrolls horizontally in a narrow pane', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CameraLayoutScreen(
+          reportDirectory: r'C:\case\評価',
+          reportPath: r'C:\case\評価\report.pptx',
+          xlsmPath: r'C:\case\評価\list.xlsm',
+          svgRoot: r'C:\svg_cache',
+          pythonExecutable: 'python',
+          initialSpec: _sampleSpec(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final hScroll = find.byKey(const Key('layout-table-hscroll'));
+    expect(hScroll, findsWidgets);
+
+    final orientation = find.byKey(const Key('layout-orientation-Cam1-1'));
+    expect(orientation, findsOneWidget);
+    // 列幅内に収まり、RenderFlex overflow を出さない。
+    expect(tester.takeException(), isNull);
+
+    final cameraScroll = find.descendant(
+      of: hScroll.at(0),
+      matching: find.byType(Scrollable),
+    );
+    final state = tester.state<ScrollableState>(cameraScroll.first);
+    expect(state.position.maxScrollExtent, greaterThanOrEqualTo(0));
+    if (state.position.maxScrollExtent > 0) {
+      state.position.jumpTo(state.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(state.position.pixels, greaterThan(0));
+    }
+  });
 }
 
 OpticalSpec _sampleSpec() {

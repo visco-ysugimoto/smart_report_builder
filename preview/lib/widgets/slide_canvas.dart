@@ -86,6 +86,8 @@ class _SlideCanvasState extends State<SlideCanvas> {
   static const _maxZoom = 4.0;
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'slide-canvas');
+  final ScrollController _hScroll = ScrollController();
+  final ScrollController _vScroll = ScrollController();
   double _zoom = 1.0;
 
   @override
@@ -93,12 +95,16 @@ class _SlideCanvasState extends State<SlideCanvas> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoomResetId != widget.zoomResetId) {
       _zoom = 1.0;
+      if (_hScroll.hasClients) _hScroll.jumpTo(0);
+      if (_vScroll.hasClients) _vScroll.jumpTo(0);
     }
   }
 
   @override
   void dispose() {
     _focusNode.dispose();
+    _hScroll.dispose();
+    _vScroll.dispose();
     super.dispose();
   }
 
@@ -233,14 +239,33 @@ class _SlideCanvasState extends State<SlideCanvas> {
                 final percent = (100 * _zoom).round();
                 Widget canvasChild;
                 if (_zoom > 1.0) {
-                  canvasChild = Scrollbar(
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Scrollbar(
-                        thumbVisibility: true,
-                        child: SingleChildScrollView(
-                          child: board,
+                  // 入れ子の Scrollbar は ScrollController が無いとつまみが動かない。
+                  canvasChild = ScrollConfiguration(
+                    behavior: const MaterialScrollBehavior().copyWith(
+                      dragDevices: {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.trackpad,
+                        PointerDeviceKind.stylus,
+                      },
+                    ),
+                    child: Scrollbar(
+                      controller: _hScroll,
+                      thumbVisibility: true,
+                      notificationPredicate: (notification) =>
+                          notification.metrics.axis == Axis.horizontal,
+                      child: SingleChildScrollView(
+                        controller: _hScroll,
+                        scrollDirection: Axis.horizontal,
+                        child: Scrollbar(
+                          controller: _vScroll,
+                          thumbVisibility: true,
+                          notificationPredicate: (notification) =>
+                              notification.metrics.axis == Axis.vertical,
+                          child: SingleChildScrollView(
+                            controller: _vScroll,
+                            child: board,
+                          ),
                         ),
                       ),
                     ),

@@ -962,14 +962,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
     return _scrollableLayoutTable(
       const {
+        // Yu Gothic UI などで入力装飾が狭幅列にはみ出さないよう余裕を取る。
         0: FixedColumnWidth(96),
         1: FixedColumnWidth(168),
-        2: FixedColumnWidth(128),
-        3: FixedColumnWidth(104),
-        4: FixedColumnWidth(104),
-        5: FixedColumnWidth(104),
-        6: FixedColumnWidth(120),
-        7: FixedColumnWidth(140),
+        2: FixedColumnWidth(132),
+        3: FixedColumnWidth(116),
+        4: FixedColumnWidth(116),
+        5: FixedColumnWidth(116),
+        6: FixedColumnWidth(156),
+        7: FixedColumnWidth(160),
       },
       [
         _headerCells([
@@ -1011,7 +1012,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-orientation-${camera.id}'),
                 isExpanded: true,
                 initialValue: camera.orientation == 90 ? 90 : 0,
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   DropdownMenuItem(
                     value: 0,
@@ -1054,12 +1059,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     return _scrollableLayoutTable(
       const {
         0: FixedColumnWidth(116),
-        1: FixedColumnWidth(140),
-        2: FixedColumnWidth(132),
-        3: FixedColumnWidth(132),
-        4: FixedColumnWidth(104),
-        5: FixedColumnWidth(104),
-        6: FixedColumnWidth(140),
+        1: FixedColumnWidth(148),
+        2: FixedColumnWidth(148),
+        3: FixedColumnWidth(140),
+        4: FixedColumnWidth(116),
+        5: FixedColumnWidth(116),
+        6: FixedColumnWidth(160),
       },
       [
         _headerCells([
@@ -1081,7 +1086,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-base-${light.id}:${baseValue(light)}'),
                 isExpanded: true,
                 initialValue: baseValue(light),
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   for (final base in bases)
                     DropdownMenuItem(value: base, child: Text(base)),
@@ -1100,7 +1109,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 key: Key('layout-kind-${light.id}:${kindValue(light)}'),
                 isExpanded: true,
                 initialValue: kindValue(light),
-                decoration: const InputDecoration(),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
                 items: [
                   DropdownMenuItem(
                     value: 'front',
@@ -1443,33 +1456,66 @@ Widget _scrollableLayoutTable(
   Map<int, TableColumnWidth> columns,
   List<List<Widget>> rows,
 ) {
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      var minWidth = 0.0;
-      for (final width in columns.values) {
-        if (width is FixedColumnWidth) {
-          minWidth += width.value;
+  return _HorizScrollTable(columns: columns, rows: rows);
+}
+
+class _HorizScrollTable extends StatefulWidget {
+  const _HorizScrollTable({required this.columns, required this.rows});
+
+  final Map<int, TableColumnWidth> columns;
+  final List<List<Widget>> rows;
+
+  @override
+  State<_HorizScrollTable> createState() => _HorizScrollTableState();
+}
+
+class _HorizScrollTableState extends State<_HorizScrollTable> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var minWidth = 0.0;
+        for (final width in widget.columns.values) {
+          if (width is FixedColumnWidth) {
+            minWidth += width.value;
+          }
         }
-      }
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: constraints.maxWidth > minWidth
-                ? constraints.maxWidth
-                : minWidth,
+        final needsScroll = minWidth > constraints.maxWidth;
+        return Scrollbar(
+          controller: _controller,
+          thumbVisibility: needsScroll,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: SingleChildScrollView(
+            key: const Key('layout-table-hscroll'),
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: constraints.maxWidth > minWidth
+                    ? constraints.maxWidth
+                    : minWidth,
+              ),
+              child: Table(
+                columnWidths: widget.columns,
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  for (final row in widget.rows) TableRow(children: row),
+                ],
+              ),
+            ),
           ),
-          child: Table(
-            columnWidths: columns,
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-            children: [
-              for (final row in rows) TableRow(children: row),
-            ],
-          ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 List<Widget> _headerCells(List<String> labels) {
@@ -1511,6 +1557,8 @@ Widget _inlineNumber(
       controller: controller,
       onChanged: onChanged,
       decoration: InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         hintText: hint,
         errorText: invalidOpticalNumber(controller.text)
             ? _numberError(context)
