@@ -1718,6 +1718,77 @@ Future<void> removeImageFrame({
   }
 }
 
+Future<List<String>> splitImageFrame({
+  required String pythonExecutable,
+  required String projectPath,
+  required String layoutPath,
+  required String pptxPath,
+  required String elementId,
+  String arrangement = 'left-right',
+  String? slideId,
+}) async {
+  final result = await runReportCommand(pythonExecutable, [
+    '-m',
+    'smart_report_builder.roi_edit',
+    'split-frame',
+    projectPath,
+    elementId,
+    '--arrangement',
+    arrangement,
+    if (slideId != null && slideId.isNotEmpty) ...['--slide', slideId],
+    '--layout',
+    layoutPath,
+    '--pptx',
+    pptxPath,
+  ]);
+  if (result.exitCode != 0) {
+    final message = '${result.stderr}'.trim();
+    throw FormatException(message.isEmpty ? _l.errSplitFrame : message);
+  }
+  final line = '${result.stdout}'.trim();
+  final match = RegExp(r'^split\s+(.+)$').firstMatch(line);
+  if (match == null) {
+    throw FormatException(_l.errSplitFrame);
+  }
+  return match
+      .group(1)!
+      .split(RegExp(r'\s+'))
+      .where((item) => item.isNotEmpty)
+      .toList();
+}
+
+Future<String> mergeImageFrames({
+  required String pythonExecutable,
+  required String projectPath,
+  required String layoutPath,
+  required String pptxPath,
+  required String elementId,
+  String? slideId,
+}) async {
+  final result = await runReportCommand(pythonExecutable, [
+    '-m',
+    'smart_report_builder.roi_edit',
+    'merge-frames',
+    projectPath,
+    elementId,
+    if (slideId != null && slideId.isNotEmpty) ...['--slide', slideId],
+    '--layout',
+    layoutPath,
+    '--pptx',
+    pptxPath,
+  ]);
+  if (result.exitCode != 0) {
+    final message = '${result.stderr}'.trim();
+    throw FormatException(message.isEmpty ? _l.errMergeFrames : message);
+  }
+  final line = '${result.stdout}'.trim();
+  final match = RegExp(r'^merged\s+(\S+)$').firstMatch(line);
+  if (match == null) {
+    throw FormatException(_l.errMergeFrames);
+  }
+  return match.group(1)!;
+}
+
 Future<void> setImageFrameKind({
   required String pythonExecutable,
   required String projectPath,

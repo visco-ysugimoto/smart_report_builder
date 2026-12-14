@@ -16,6 +16,7 @@ from smart_report_builder.models import (
     Element,
     Dataset,
     FitMode,
+    GAP_PT,
     GridNode,
     Binding,
     ImageFrameNode,
@@ -566,6 +567,100 @@ def remove_image_frame(project: Project, element_id: str) -> str:
     return element_id
 
 
+_SPLIT_ARRANGEMENTS = {
+    "left-right": (StackDirection.HORIZONTAL, StackDirection.VERTICAL),
+    "top-bottom": (StackDirection.VERTICAL, StackDirection.HORIZONTAL),
+}
+
+
+def split_image_frame(
+    project: Project,
+    element_id: str,
+    arrangement: str = "left-right",
+) -> list[str]:
+    """選択した画像枠を、1 枚 + 向かい側 2 枚の入れ子 Stack に分割する。
+
+    left-right: 左 1 枚 + 右 2 段。top-bottom: 上 1 枚 + 下 2 枚。
+    元の枠は主枠(左または上)として残し、向かい側に空の画像枠を 2 つ足す。
+    """
+    if arrangement not in _SPLIT_ARRANGEMENTS:
+        raise ValueError("分割の向きは left-right か top-bottom です")
+    frame = _find_image_frame(project.content_master.root, element_id)
+    if frame is None:
+        raise ValueError("画像枠が見つからない")
+    if frame.fit_mode != FitMode.CONTAIN:
+        raise ValueError("この画像枠は分割できません")
+    parent = _image_frame_parent(project.content_master.root, element_id)
+    if parent is None:
+        raise ValueError("この画像枠は分割できません")
+    _clear_free_rects(parent)
+    frame.free_rect = None
+    used = [item.id for item in _walk(project.content_master.root)]
+    first_id = _next_id("frame-", used)
+    second_id = _next_id("frame-", [*used, first_id])
+    secondary_ids = [first_id, second_id]
+    taken = {item.display_name for item in _image_frames(project.content_master.root)}
+    secondaries: list[ImageFrameNode] = []
+    for frame_id in secondary_ids:
+        node = ImageFrameNode(
+            id=frame_id,
+            role_id="image",
+            display_name=_kind_display_name("image", frame_id, taken),
+            fit_mode=FitMode.CONTAIN,
+        )
+        taken.add(node.display_name)
+        secondaries.append(node)
+    outer_dir, inner_dir = _SPLIT_ARRANGEMENTS[arrangement]
+    gap = parent.gap_pt if isinstance(parent, (StackNode, GridNode)) else GAP_PT
+    inner = StackNode(
+        id=_next_id("stack-split-inner-", used),
+        direction=inner_dir,
+        gap_pt=gap,
+        children=list(secondaries),
+    )
+    used = [*used, first_id, second_id, inner.id]
+    group = StackNode(
+        id=_next_id("stack-split-", used),
+        direction=outer_dir,
+        gap_pt=gap,
+        children=[frame, inner],
+    )
+    if not _replace_child(parent, element_id, group):
+        raise ValueError("この画像枠は分割できません")
+    return [frame.id, *secondary_ids]
+
+
+def merge_image_frames(project: Project, element_id: str) -> str:
+    """分割でできた 1+2 の入れ子を 1 枚の空枠に戻す。
+
+    対象グループ内の画像割当と ROI は削除する(素材ファイルは残す)。
+    """
+    root = project.content_master.root
+    group = _find_split_group(root, element_id)
+    if group is None:
+        raise ValueError("この画像枠は結合できません")
+    frames = _image_frames(group)
+    if not frames:
+        raise ValueError("この画像枠は結合できません")
+    primary = frames[0]
+    frame_ids = {item.id for item in frames}
+    project.slide.bindings = [
+        item for item in project.slide.bindings if item.element_id not in frame_ids
+    ]
+    project.slide.rois = [
+        item
+        for item in project.slide.rois
+        if item.source_element_id not in frame_ids
+        and item.zoom_element_id not in frame_ids
+    ]
+    primary.free_rect = None
+    primary.role_id = "image"
+    primary.fit_mode = FitMode.CONTAIN
+    if not _replace_node(root, group, primary):
+        raise ValueError("この画像枠は結合できません")
+    return primary.id
+
+
 def _drop_empty_zoom_block(project: Project) -> None:
     root = project.content_master.root
     if not isinstance(root, StackNode):
@@ -589,6 +684,79 @@ def _find_image_frame(node: Element, element_id: str) -> ImageFrameNode | None:
             found = _find_image_frame(child, element_id)
             if found is not None:
                 return found
+    return None
+
+
+def _image_frame_parent(node: Element, element_id: str) -> StackNode | GridNode | None:
+    if not isinstance(node, (StackNode, GridNode)):
+        return None
+    for child in node.children:
+        if isinstance(child, ImageFrameNode) and child.id == element_id:
+            return node
+        found = _image_frame_parent(child, element_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _clear_free_rects(node: StackNode | GridNode) -> None:
+    for child in node.children:
+        if isinstance(child, ImageFrameNode):
+            child.free_rect = None
+
+
+def _replace_child(parent: StackNode | GridNode, element_id: str, replacement: Element) -> bool:
+    for index, child in enumerate(parent.children):
+        if isinstance(child, ImageFrameNode) and child.id == element_id:
+            parent.children[index] = replacement
+            return True
+    return False
+
+
+def _replace_node(root: Element, target: Element, replacement: Element) -> bool:
+    if root is target:
+        return False
+    if not isinstance(root, (StackNode, GridNode)):
+        return False
+    for index, child in enumerate(root.children):
+        if child is target:
+            root.children[index] = replacement
+            return True
+        if _replace_node(child, target, replacement):
+            return True
+    return False
+
+
+def _is_one_plus_two_split(node: Element) -> bool:
+    if not isinstance(node, StackNode) or len(node.children) != 2:
+        return False
+    primary, nested = node.children
+    if not isinstance(primary, ImageFrameNode) or not isinstance(nested, StackNode):
+        return False
+    if len(nested.children) != 2:
+        return False
+    if not all(isinstance(child, ImageFrameNode) for child in nested.children):
+        return False
+    if node.direction == StackDirection.HORIZONTAL:
+        return nested.direction == StackDirection.VERTICAL
+    if node.direction == StackDirection.VERTICAL:
+        return nested.direction == StackDirection.HORIZONTAL
+    return False
+
+
+def _contains_frame(node: Element, element_id: str) -> bool:
+    return _find_image_frame(node, element_id) is not None
+
+
+def _find_split_group(node: Element, element_id: str) -> StackNode | None:
+    if not isinstance(node, (StackNode, GridNode)):
+        return None
+    for child in node.children:
+        found = _find_split_group(child, element_id)
+        if found is not None:
+            return found
+    if isinstance(node, StackNode) and _is_one_plus_two_split(node) and _contains_frame(node, element_id):
+        return node
     return None
 
 

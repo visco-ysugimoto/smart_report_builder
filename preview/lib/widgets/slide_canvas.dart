@@ -1593,6 +1593,9 @@ class SelectedFrameProperties extends StatelessWidget {
             width: width,
             height: height,
           ),
+          onSplitFrame: (id, arrangement) =>
+              service.splitFrame(frameId: id, arrangement: arrangement),
+          onMergeFrames: (id) => service.mergeFrames(frameId: id),
           onClose: () => state.selectFrame(null),
         ),
         if (part == SelectedPart.frame && fact != null) ...[
@@ -1619,6 +1622,8 @@ class FramePropertyPanel extends StatelessWidget {
     required this.onHeadingPlace,
     required this.onHeadingSize,
     required this.onResizeFrame,
+    required this.onSplitFrame,
+    required this.onMergeFrames,
     required this.onClose,
   });
 
@@ -1642,6 +1647,8 @@ class FramePropertyPanel extends StatelessWidget {
     double height,
   )?
   onResizeFrame;
+  final Future<void> Function(String frameId, String arrangement)? onSplitFrame;
+  final Future<void> Function(String frameId)? onMergeFrames;
   final VoidCallback onClose;
 
   @override
@@ -1714,6 +1721,36 @@ class FramePropertyPanel extends StatelessWidget {
                 }
               },
             ),
+            if (currentRole == 'image') ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    key: Key('frame-split-left-right:${frame.elementId}'),
+                    onPressed: onSplitFrame == null
+                        ? null
+                        : () => onSplitFrame!(frame.elementId, 'left-right'),
+                    child: Text(_l.splitFrameLeftRight),
+                  ),
+                  OutlinedButton(
+                    key: Key('frame-split-top-bottom:${frame.elementId}'),
+                    onPressed: onSplitFrame == null
+                        ? null
+                        : () => onSplitFrame!(frame.elementId, 'top-bottom'),
+                    child: Text(_l.splitFrameTopBottom),
+                  ),
+                  OutlinedButton(
+                    key: Key('frame-merge:${frame.elementId}'),
+                    onPressed: onMergeFrames == null
+                        ? null
+                        : () => onMergeFrames!(frame.elementId),
+                    child: Text(_l.mergeFrames),
+                  ),
+                ],
+              ),
+            ],
           ],
           if (headings || imageControls) ...[
             const SizedBox(height: 6),

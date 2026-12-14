@@ -632,6 +632,48 @@ abstract class AppLocalizations {
   /// **'拡大画像'**
   String get zoomImage;
 
+  /// No description provided for @splitFrameLeftRight.
+  ///
+  /// In ja, this message translates to:
+  /// **'左右に分割'**
+  String get splitFrameLeftRight;
+
+  /// No description provided for @splitFrameTopBottom.
+  ///
+  /// In ja, this message translates to:
+  /// **'上下に分割'**
+  String get splitFrameTopBottom;
+
+  /// No description provided for @mergeFrames.
+  ///
+  /// In ja, this message translates to:
+  /// **'結合'**
+  String get mergeFrames;
+
+  /// No description provided for @splittingFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を分割しています'**
+  String get splittingFrame;
+
+  /// No description provided for @mergingFrames.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を結合しています'**
+  String get mergingFrames;
+
+  /// No description provided for @cannotSplitFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠の分割に失敗しました'**
+  String get cannotSplitFrame;
+
+  /// No description provided for @cannotMergeFrames.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠の結合に失敗しました'**
+  String get cannotMergeFrames;
+
   /// No description provided for @heading.
   ///
   /// In ja, this message translates to:
@@ -2059,6 +2101,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'画像枠を削除できません'**
   String get errDeleteFrame;
+
+  /// No description provided for @errSplitFrame.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を分割できません'**
+  String get errSplitFrame;
+
+  /// No description provided for @errMergeFrames.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像枠を結合できません'**
+  String get errMergeFrames;
 
   /// No description provided for @errChangeImageKind.
   ///

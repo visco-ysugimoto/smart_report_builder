@@ -969,6 +969,10 @@ def main(argv: list[str] | None = None) -> int:
         return _add_frame_command(args[1:])
     if args and args[0] == "remove-frame":
         return _remove_frame_command(args[1:])
+    if args and args[0] == "split-frame":
+        return _split_frame_command(args[1:])
+    if args and args[0] == "merge-frames":
+        return _merge_frames_command(args[1:])
     if args and args[0] == "set-frame-kind":
         return _set_frame_kind_command(args[1:])
     if args and args[0] == "create-dataset":
@@ -2743,6 +2747,65 @@ def _remove_frame_command(argv: list[str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     print(f"removed {frame_id}")
+    return 0
+
+
+def _split_frame_command(argv: list[str]) -> int:
+    from smart_report_builder.practical import split_image_frame
+
+    parser = argparse.ArgumentParser(
+        description="Split one image frame into 1+2 nested stacks (left-right or top-bottom)"
+    )
+    parser.add_argument("project")
+    parser.add_argument("element_id")
+    parser.add_argument(
+        "--arrangement",
+        default="left-right",
+        choices=sorted(("left-right", "top-bottom")),
+    )
+    parser.add_argument("--slide", help="このスライドだけ分割する")
+    parser.add_argument("--layout")
+    parser.add_argument("--pptx")
+    args = parser.parse_args(argv)
+    try:
+        project = load_project(args.project)
+        if args.slide:
+            from smart_report_builder.cli.pick_layout import _prepare_one_slide
+
+            _prepare_one_slide(project, args.slide)
+        frame_ids = split_image_frame(project, args.element_id, args.arrangement)
+        _save_outputs(project, args.project, args.layout, args.pptx)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"split {' '.join(frame_ids)}")
+    return 0
+
+
+def _merge_frames_command(argv: list[str]) -> int:
+    from smart_report_builder.practical import merge_image_frames
+
+    parser = argparse.ArgumentParser(
+        description="Merge a 1+2 split group back into one empty image frame"
+    )
+    parser.add_argument("project")
+    parser.add_argument("element_id")
+    parser.add_argument("--slide", help="このスライドだけ結合する")
+    parser.add_argument("--layout")
+    parser.add_argument("--pptx")
+    args = parser.parse_args(argv)
+    try:
+        project = load_project(args.project)
+        if args.slide:
+            from smart_report_builder.cli.pick_layout import _prepare_one_slide
+
+            _prepare_one_slide(project, args.slide)
+        frame_id = merge_image_frames(project, args.element_id)
+        _save_outputs(project, args.project, args.layout, args.pptx)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"merged {frame_id}")
     return 0
 
 

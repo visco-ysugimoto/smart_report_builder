@@ -317,6 +317,81 @@ class ReportService {
     }
   }
 
+  /// 選択した画像枠を 1+2 の入れ子に分割する。
+  Future<void> splitFrame({
+    required String frameId,
+    String arrangement = 'left-right',
+    String? slideId,
+  }) async {
+    if (!_state.hasOpenProject) return;
+    final projectPath = _state.projectPath!;
+    final python = _requirePython(_state.projectDirectory!);
+    final allSlides =
+        _state.editAllSlides &&
+        _state.step == WorkflowStep.expand &&
+        _state.slideCount > 1;
+    final targetSlide =
+        slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1';
+    _state.setBusy(true, status: _l.splittingFrame);
+    try {
+      final res = await reportSession.run(python, [
+        'split-frame',
+        projectPath,
+        frameId,
+        '--arrangement',
+        arrangement,
+        if (!allSlides && targetSlide.isNotEmpty) ...['--slide', targetSlide],
+        '--layout',
+        _state.layoutPath!,
+        '--pptx',
+        _state.pptxPath!,
+      ]);
+      _throwOnError(res, _l.cannotSplitFrame);
+      await _refresh();
+      _state.selectFrame(frameId);
+    } catch (exc) {
+      _state.setError(exc.toString());
+    } finally {
+      _state.setBusy(false);
+    }
+  }
+
+  /// 分割した 1+2 の入れ子を 1 枚の空枠に戻す。
+  Future<void> mergeFrames({required String frameId, String? slideId}) async {
+    if (!_state.hasOpenProject) return;
+    final projectPath = _state.projectPath!;
+    final python = _requirePython(_state.projectDirectory!);
+    final allSlides =
+        _state.editAllSlides &&
+        _state.step == WorkflowStep.expand &&
+        _state.slideCount > 1;
+    final targetSlide =
+        slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1';
+    _state.setBusy(true, status: _l.mergingFrames);
+    try {
+      final res = await reportSession.run(python, [
+        'merge-frames',
+        projectPath,
+        frameId,
+        if (!allSlides && targetSlide.isNotEmpty) ...['--slide', targetSlide],
+        '--layout',
+        _state.layoutPath!,
+        '--pptx',
+        _state.pptxPath!,
+      ]);
+      _throwOnError(res, _l.cannotMergeFrames);
+      final stdout = '${res.stdout}'.trim();
+      final match = RegExp(r'^merged\s+(\S+)$').firstMatch(stdout);
+      final mergedId = match?.group(1) ?? frameId;
+      await _refresh();
+      _state.selectFrame(mergedId);
+    } catch (exc) {
+      _state.setError(exc.toString());
+    } finally {
+      _state.setBusy(false);
+    }
+  }
+
   /// タイトル・見解のテンプレートを保存する。
   Future<void> setTemplates({String? title, String? caption}) async {
     if (!_state.hasOpenProject) return;
