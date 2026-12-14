@@ -98,7 +98,17 @@ String? _resolve(String? path, String? base) {
 }
 
 Future<void> showZoomGallery(BuildContext context) {
-  return showDialog<void>(context: context, builder: (_) => const ZoomGalleryDialog());
+  // showDialog の builder は Navigator 配下のため、home 内の AppScope が届かない。
+  final state = AppScope.stateOf(context);
+  final service = AppScope.serviceOf(context);
+  return showDialog<void>(
+    context: context,
+    builder: (_) => AppScope(
+      state: state,
+      service: service,
+      child: const ZoomGalleryDialog(),
+    ),
+  );
 }
 
 /// 全ページの拡大範囲を並べ、ドラッグで合わせる。
