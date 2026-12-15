@@ -6,8 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_LIST_SITE = "https://viscotech-my.sharepoint.com/personal/ysugimoto_visco-tech_com"
-DEFAULT_LIST_ID = "9368fc65-4cf5-4bfd-9dbe-3519212e3209"
+# 配布物に個人サイトを埋め込まない。呼び出し側で --site / --list-id を渡す。
+DEFAULT_LIST_SITE = ""
+DEFAULT_LIST_ID = ""
 
 
 def sync_script_path() -> Path:
@@ -27,6 +28,8 @@ def sync_svg_list(
     timeout_sec: int = 3600,
 ) -> tuple[int, str]:
     """List を out_dir に同期する。(exit_code, 結合ログ)。"""
+    if not str(site).strip() or not str(list_id).strip():
+        return 1, "SharePoint の --site と --list-id を指定してください（個人サイトの既定値はありません）。"
     script = sync_script_path()
     if not script.is_file():
         return 1, f"同期スクリプトがありません: {script}"
@@ -73,8 +76,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = argparse.ArgumentParser(prog="sync-svg-list")
     p.add_argument("--out", required=True, help="svg_cache の出力先")
-    p.add_argument("--site", default=DEFAULT_LIST_SITE)
-    p.add_argument("--list-id", default=DEFAULT_LIST_ID)
+    p.add_argument("--site", default=DEFAULT_LIST_SITE, help="組織の SharePoint サイト URL")
+    p.add_argument("--list-id", default=DEFAULT_LIST_ID, help="テンプレート図形 List の GUID")
     a = p.parse_args(argv)
     code, text = sync_svg_list(a.out, a.site, a.list_id)
     if text:
