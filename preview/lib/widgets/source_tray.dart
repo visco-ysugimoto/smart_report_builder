@@ -135,15 +135,68 @@ class _SourceTrayState extends State<SourceTray> {
   final TextEditingController _search = TextEditingController();
   final TextEditingController _vtvGroup = TextEditingController(text: '1');
   final TextEditingController _vtvTask = TextEditingController(text: '1');
+  final ScrollController _listScroll = ScrollController();
   int _ordinal = 1;
   bool _loading = false;
+  String? _revealedLinkedImageId;
 
   @override
   void dispose() {
     _search.dispose();
     _vtvGroup.dispose();
     _vtvTask.dispose();
+    _listScroll.dispose();
     super.dispose();
+  }
+
+  void _scheduleRevealLinkedSource(AppState state) {
+    final frameId = state.selectedFrameId;
+    final linkedId = frameId == null
+        ? null
+        : libraryImageIdForBoundFrame(
+            frameId: frameId,
+            projectJson: state.projectJson,
+            projectDirectory: state.projectDirectory,
+            preferredSlideId: state.selectedSlideId,
+            sources: state.librarySources,
+          );
+    if (linkedId == _revealedLinkedImageId) return;
+    _revealedLinkedImageId = linkedId;
+    if (linkedId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _revealedLinkedImageId != linkedId) return;
+      unawaited(_revealLinkedImage(linkedId, state));
+    });
+  }
+
+  /// 遅延構築のグリッド向けに、表示順インデックスから概算位置へスクロールする。
+  Future<void> _revealLinkedImage(String imageId, AppState state) async {
+    if (!_listScroll.hasClients) return;
+    final query = _search.text.trim().toLowerCase();
+    final ordered = <String>[];
+    for (final source in state.librarySources) {
+      for (final group in source.groups) {
+        final images = query.isEmpty
+            ? group.images
+            : group.images
+                  .where((image) => image.name.toLowerCase().contains(query))
+                  .toList();
+        for (final image in images) {
+          ordered.add(image.id);
+        }
+      }
+    }
+    final index = ordered.indexOf(imageId);
+    if (index < 0) return;
+    final max = _listScroll.position.maxScrollExtent;
+    if (max <= 0) return;
+    final ratio = ordered.length <= 1 ? 0.0 : index / (ordered.length - 1);
+    final rough = (max * ratio).clamp(0.0, max);
+    await _listScroll.animateTo(
+      rough,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
@@ -156,6 +209,16 @@ class _SourceTrayState extends State<SourceTray> {
         : libraryImageIdsMatchingNameFilter(state.librarySources, filter);
     final image = state.selectedLibraryImage;
     final frame = state.selectedFrameId;
+    final linkedImageId = frame == null
+        ? null
+        : libraryImageIdForBoundFrame(
+            frameId: frame,
+            projectJson: state.projectJson,
+            projectDirectory: state.projectDirectory,
+            preferredSlideId: state.selectedSlideId,
+            sources: state.librarySources,
+          );
+    _scheduleRevealLinkedSource(state);
     final canAssign =
         state.result?.elements.any(
           (element) =>
@@ -315,7 +378,7 @@ class _SourceTrayState extends State<SourceTray> {
                         );
                       },
                     ),
-                  Expanded(child: _buildList(state)),
+                  Expanded(child: _buildList(state, linkedImageId: linkedImageId)),
                   if (image != null) ...[
                     Builder(
                       builder: (context) {
@@ -404,7 +467,7 @@ class _SourceTrayState extends State<SourceTray> {
     );
   }
 
-  Widget _buildList(AppState state) {
+  Widget _buildList(AppState state, {required String? linkedImageId}) {
     final query = _search.text.trim().toLowerCase();
     final sources = state.librarySources;
     if (sources.isEmpty) {
@@ -538,6 +601,7 @@ class _SourceTrayState extends State<SourceTray> {
                             scope: widget.scope,
                             image: image,
                             selected: image.id == state.selectedLibraryImageId,
+                            linked: image.id == linkedImageId,
                             onTap: () => state.selectLibraryImage(image.id),
                             onIncluded: (included) => state
                                 .setLibraryImageIncluded(image.id, included),
@@ -577,6 +641,7 @@ class _SourceTrayState extends State<SourceTray> {
       padding: const EdgeInsets.only(right: 16),
       child: CustomScrollView(
         key: Key('${widget.scope}-list'),
+        controller: _listScroll,
         slivers: slivers,
       ),
     );
@@ -1802,6 +1867,7 @@ class _Thumbnail extends StatelessWidget {
     required this.onDelete,
     required this.source,
     this.highlighted = false,
+    this.linked = false,
   });
 
   final String scope;
@@ -1813,19 +1879,24 @@ class _Thumbnail extends StatelessWidget {
   final LibrarySource source;
   final bool highlighted;
 
+  /// スライド枠の選択に対応する画像ソース側の強調。選択中は保持する。
+  final bool linked;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final borderColor = highlighted
-        ? scheme.primary
-        : (selected ? scheme.primary : scheme.outlineVariant);
+    final emphasize = highlighted || linked || selected;
+    final borderColor = emphasize ? scheme.primary : scheme.outlineVariant;
     final tile = Container(
+      key: linked ? Key('$scope-linked:${image.id}') : null,
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
+        color: linked
+            ? scheme.primaryContainer.withValues(alpha: 0.55)
+            : Colors.grey.shade100,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: borderColor,
-          width: selected || highlighted ? 2 : 1,
+          width: emphasize ? 2 : 1,
         ),
       ),
       clipBehavior: Clip.antiAlias,
