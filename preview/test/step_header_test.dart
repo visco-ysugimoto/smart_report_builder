@@ -90,6 +90,22 @@ void main() {
     expect(find.text('保存先とひな形の設定'), findsNothing);
   });
 
+  testWidgets('shows an update badge near settings when the list differs', (
+    tester,
+  ) async {
+    final state = AppState();
+    await pumpAtDesktopSize(tester, state);
+    expect(find.byKey(const Key('header-settings-update-badge')), findsNothing);
+
+    state.setSvgListHasUpdates(true);
+    await tester.pump();
+    expect(find.byKey(const Key('header-settings-update-badge')), findsOneWidget);
+
+    state.setSvgListHasUpdates(false);
+    await tester.pump();
+    expect(find.byKey(const Key('header-settings-update-badge')), findsNothing);
+  });
+
   testWidgets('opens a finished step and leaves a later step closed', (
     tester,
   ) async {

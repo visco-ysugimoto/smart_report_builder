@@ -2903,26 +2903,86 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgSync.
   ///
   /// In ja, this message translates to:
-  /// **'List から同期'**
+  /// **'リスト更新'**
   String get settingsSvgSync;
 
   /// No description provided for @settingsSvgSyncing.
   ///
   /// In ja, this message translates to:
-  /// **'同期しています…'**
+  /// **'確認・更新しています…'**
   String get settingsSvgSyncing;
 
   /// No description provided for @settingsSvgSyncDone.
   ///
   /// In ja, this message translates to:
-  /// **'同期が完了しました'**
+  /// **'リストを更新しました'**
   String get settingsSvgSyncDone;
 
   /// No description provided for @settingsSvgSyncFailed.
   ///
   /// In ja, this message translates to:
-  /// **'List の同期に失敗しました'**
+  /// **'リストの更新に失敗しました'**
   String get settingsSvgSyncFailed;
+
+  /// No description provided for @settingsSvgChecking.
+  ///
+  /// In ja, this message translates to:
+  /// **'差分を確認しています…'**
+  String get settingsSvgChecking;
+
+  /// No description provided for @settingsSvgUpdateTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストの更新'**
+  String get settingsSvgUpdateTitle;
+
+  /// No description provided for @settingsSvgUpdateBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'SharePoint のリストとキャッシュに次の差分があります。更新しますか？'**
+  String get settingsSvgUpdateBody;
+
+  /// No description provided for @settingsSvgUpdateNone.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストとキャッシュに差分はありません。'**
+  String get settingsSvgUpdateNone;
+
+  /// No description provided for @settingsSvgUpdateConfirm.
+  ///
+  /// In ja, this message translates to:
+  /// **'キャッシュを更新'**
+  String get settingsSvgUpdateConfirm;
+
+  /// No description provided for @settingsSvgAdded.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加 ({count})'**
+  String settingsSvgAdded(int count);
+
+  /// No description provided for @settingsSvgChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'変更 ({count})'**
+  String settingsSvgChanged(int count);
+
+  /// No description provided for @settingsSvgRemoved.
+  ///
+  /// In ja, this message translates to:
+  /// **'削除 ({count})'**
+  String settingsSvgRemoved(int count);
+
+  /// No description provided for @settingsSvgUpdateBadge.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストに更新があります'**
+  String get settingsSvgUpdateBadge;
+
+  /// No description provided for @settingsSvgMoreItems.
+  ///
+  /// In ja, this message translates to:
+  /// **'ほか {count} 件'**
+  String settingsSvgMoreItems(int count);
 
   /// No description provided for @settingsLayoutColors.
   ///

@@ -164,12 +164,35 @@ class StepHeader extends StatelessWidget {
             ),
           ],
           const SizedBox(width: 8),
-          IconButton(
-            key: const Key('header-settings'),
-            tooltip: l10n.settingsTooltip,
-            visualDensity: VisualDensity.compact,
-            onPressed: () => showReportSettingsDialog(context),
-            icon: const Icon(Icons.settings_outlined, size: 20),
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                key: const Key('header-settings'),
+                tooltip: state.svgListHasUpdates
+                    ? l10n.settingsSvgUpdateBadge
+                    : l10n.settingsTooltip,
+                visualDensity: VisualDensity.compact,
+                onPressed: () => showReportSettingsDialog(context),
+                icon: const Icon(Icons.settings_outlined, size: 20),
+              ),
+              if (state.svgListHasUpdates)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: IgnorePointer(
+                    child: Container(
+                      key: const Key('header-settings-update-badge'),
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: scheme.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
           _LanguageButton(l10n: l10n),
         ],

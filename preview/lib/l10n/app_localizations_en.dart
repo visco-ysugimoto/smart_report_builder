@@ -1554,16 +1554,55 @@ class AppLocalizationsEn extends AppLocalizations {
       'Where synced part drawings are stored. When empty, the app data svg_cache folder is used. The line below is the current default path.';
 
   @override
-  String get settingsSvgSync => 'Sync from List';
+  String get settingsSvgSync => 'Update list';
 
   @override
-  String get settingsSvgSyncing => 'Syncing…';
+  String get settingsSvgSyncing => 'Checking / updating…';
 
   @override
-  String get settingsSvgSyncDone => 'Sync finished';
+  String get settingsSvgSyncDone => 'List cache updated';
 
   @override
-  String get settingsSvgSyncFailed => 'Could not sync from the List';
+  String get settingsSvgSyncFailed => 'Could not update the list cache';
+
+  @override
+  String get settingsSvgChecking => 'Checking for differences…';
+
+  @override
+  String get settingsSvgUpdateTitle => 'Update list cache';
+
+  @override
+  String get settingsSvgUpdateBody =>
+      'The SharePoint list and local cache differ as follows. Update the cache?';
+
+  @override
+  String get settingsSvgUpdateNone => 'The list and cache are already in sync.';
+
+  @override
+  String get settingsSvgUpdateConfirm => 'Update cache';
+
+  @override
+  String settingsSvgAdded(int count) {
+    return 'Added ($count)';
+  }
+
+  @override
+  String settingsSvgChanged(int count) {
+    return 'Changed ($count)';
+  }
+
+  @override
+  String settingsSvgRemoved(int count) {
+    return 'Removed ($count)';
+  }
+
+  @override
+  String get settingsSvgUpdateBadge => 'List updates available';
+
+  @override
+  String settingsSvgMoreItems(int count) {
+    return '$count more';
+  }
 
   @override
   String get settingsLayoutColors => 'Layout colors';
