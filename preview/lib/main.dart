@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/app_shortcuts.dart';
 import 'package:smart_report_preview/app_settings.dart';
+import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/screens/camera_step_screen.dart';
@@ -21,6 +23,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLocale.instance.load();
   await AppSettings.instance.load();
+  // 上書き途中停止の previous を起動時に復旧／掃除する。
+  final caseRoot = AppSettings.instance.defaults.caseRootOrDefault.trim();
+  if (caseRoot.isNotEmpty) {
+    await cleanupOrphanCaseStaging(Directory(caseRoot));
+  }
   runApp(const PreviewApp());
 }
 
