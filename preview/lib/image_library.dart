@@ -196,6 +196,102 @@ LibrarySource? librarySourceFromProject({
   );
 }
 
+/// スライド枠に割り当てられた素材に対応する、画像ソース側の画像 ID。
+///
+/// 未割り当て、またはトレイに無い場合は null。
+String? libraryImageIdForBoundFrame({
+  required String frameId,
+  required String? projectJson,
+  required String? projectDirectory,
+  required String? preferredSlideId,
+  required Iterable<LibrarySource> sources,
+}) {
+  if (frameId.isEmpty || projectJson == null) return null;
+  final decoded = jsonDecode(projectJson);
+  if (decoded is! Map) return null;
+  final assetId = _boundAssetIdForFrame(
+    decoded,
+    frameId: frameId,
+    preferredSlideId: preferredSlideId,
+  );
+  if (assetId == null || assetId.isEmpty) return null;
+
+  for (final source in sources) {
+    for (final group in source.groups) {
+      for (final image in group.images) {
+        if (image.assetId == assetId) return image.id;
+      }
+    }
+  }
+
+  final assets = decoded['assets'];
+  if (assets is! List || projectDirectory == null) return null;
+  String? storedPath;
+  for (final raw in assets.whereType<Map>()) {
+    if (raw['id']?.toString() == assetId) {
+      storedPath = raw['path']?.toString();
+      break;
+    }
+  }
+  if (storedPath == null || storedPath.isEmpty) return null;
+  final resolved = _normalizedPath(
+    _resolveStoredPath(storedPath, projectDirectory),
+  );
+  for (final source in sources) {
+    for (final group in source.groups) {
+      for (final image in group.images) {
+        final path = image.filePath;
+        if (path != null && _normalizedPath(path) == resolved) {
+          return image.id;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+String? _boundAssetIdForFrame(
+  Map decoded, {
+  required String frameId,
+  required String? preferredSlideId,
+}) {
+  String? fromBindings(Object? bindings) {
+    if (bindings is! List) return null;
+    for (final binding in bindings.whereType<Map>()) {
+      if (binding['elementId']?.toString() != frameId) continue;
+      final assetId = binding['assetId']?.toString();
+      if (assetId != null && assetId.isNotEmpty) return assetId;
+    }
+    return null;
+  }
+
+  final slides = decoded['slides'];
+  if (slides is List) {
+    Map? preferred;
+    for (final raw in slides.whereType<Map>()) {
+      if (raw['id']?.toString() == preferredSlideId) {
+        preferred = raw;
+        break;
+      }
+    }
+    if (preferred != null) {
+      final hit = fromBindings(
+        preferred['slide'] is Map ? (preferred['slide'] as Map)['bindings'] : null,
+      );
+      if (hit != null) return hit;
+    }
+    for (final raw in slides.whereType<Map>()) {
+      final slide = raw['slide'];
+      if (slide is! Map) continue;
+      final hit = fromBindings(slide['bindings']);
+      if (hit != null) return hit;
+    }
+  }
+  final single = decoded['slide'];
+  if (single is Map) return fromBindings(single['bindings']);
+  return null;
+}
+
 class _ProjectAsset {
   const _ProjectAsset({
     required this.assetId,
