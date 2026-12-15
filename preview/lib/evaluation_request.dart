@@ -175,6 +175,7 @@ Future<EvaluationCase> createEvaluationCase({
   if (!await root.exists()) {
     throw EvaluationFolderException(EvaluationFolderFailure.rootMissing);
   }
+  await cleanupOrphanCaseStaging(root);
   final existing = findExistingCase(root, request.projectNo);
   if (existing != null && !overwrite) {
     return EvaluationCase(
@@ -191,11 +192,19 @@ Future<EvaluationCase> createEvaluationCase({
   final created = Directory(
     '${root.path}${Platform.pathSeparator}${request.folderName}',
   );
+  // ひな形コピーと上書き時の旧案件退避用。切り替え／復元が確認できるまで previous は消さない。
   final staging = await root.createTemp('.srb-case-');
   final separator = Platform.pathSeparator;
   final prepared = Directory('${staging.path}${separator}new');
   Directory? backup;
+  var switchConfirmed = false;
+  var restoreConfirmed = false;
   try {
+    await _writeStagingTarget(
+      staging,
+      folderName: request.folderName,
+      projectNo: request.projectNo,
+    );
     await prepared.create();
     await for (final entity in template.list(followLinks: false)) {
       if (entity is! Directory) continue;
@@ -216,12 +225,16 @@ Future<EvaluationCase> createEvaluationCase({
       backup = await existing.rename('${staging.path}${separator}previous');
     }
     try {
-      if (await created.exists()) throw FileSystemException('Destination exists', created.path);
+      if (await created.exists()) {
+        throw FileSystemException('Destination exists', created.path);
+      }
       await prepared.rename(created.path);
+      switchConfirmed = true;
     } catch (_) {
       if (backup != null) {
         await backup.rename(existing!.path);
         backup = null;
+        restoreConfirmed = true;
       }
       rethrow;
     }
@@ -232,7 +245,13 @@ Future<EvaluationCase> createEvaluationCase({
       error.toString(),
     );
   } finally {
-    if (backup == null) await staging.delete(recursive: true);
+    // previous が残っている途中停止状態では消さず、次回の掃除／復旧に委ねる。
+    if (switchConfirmed || restoreConfirmed || backup == null) {
+      final previous = Directory('${staging.path}${separator}previous');
+      if (switchConfirmed || restoreConfirmed || !await previous.exists()) {
+        await _deleteQuietly(staging);
+      }
+    }
   }
   final clock = now ?? DateTime.now();
   return EvaluationCase(
@@ -461,11 +480,107 @@ Directory? findExistingCase(Directory root, String projectNo) {
   for (final entity in root.listSync(followLinks: false)) {
     if (entity is! Directory) continue;
     final name = _baseName(entity.path);
+    if (name.startsWith('.srb-case-')) continue;
     if (name == exact || name.startsWith(prefix)) {
       return Directory(entity.path);
     }
   }
   return null;
+}
+
+/// 中断などで残った `.srb-case-*` を評価ルートから掃除／復旧する。
+///
+/// `previous` がある場合は、新フォルダへの切り替え確認か旧フォルダ復元が
+/// できるまで削除しない。削除できた staging 件数を返す。
+Future<int> cleanupOrphanCaseStaging(Directory root) async {
+  if (!await root.exists()) return 0;
+  var removed = 0;
+  await for (final entity in root.list(followLinks: false)) {
+    if (entity is! Directory) continue;
+    if (!_baseName(entity.path).startsWith('.srb-case-')) continue;
+    final staging = Directory(entity.path);
+    final canDelete = await _resolveOrphanStaging(root, staging);
+    if (!canDelete) continue;
+    await _deleteQuietly(staging);
+    if (!await staging.exists()) removed += 1;
+  }
+  return removed;
+}
+
+/// staging の行き先を記録する（途中停止時の復旧用）。
+Future<void> _writeStagingTarget(
+  Directory staging, {
+  required String folderName,
+  required String projectNo,
+}) async {
+  final file = File(
+    '${staging.path}${Platform.pathSeparator}target.json',
+  );
+  await file.writeAsString(
+    jsonEncode({
+      'folderName': folderName,
+      'projectNo': projectNo,
+    }),
+  );
+}
+
+Map<String, String>? _readStagingTarget(Directory staging) {
+  final file = File(
+    '${staging.path}${Platform.pathSeparator}target.json',
+  );
+  if (!file.existsSync()) return null;
+  try {
+    final decoded = jsonDecode(file.readAsStringSync());
+    if (decoded is! Map) return null;
+    final folderName = decoded['folderName']?.toString();
+    final projectNo = decoded['projectNo']?.toString();
+    if (folderName == null || folderName.isEmpty) return null;
+    return {
+      'folderName': folderName,
+      'projectNo': projectNo ?? '',
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+/// orphan staging を復旧し、staging ごと消してよいか返す。
+///
+/// - `previous` なし → 消してよい
+/// - 案件フォルダが既にある → 切り替え済みなので previous は破棄してよい
+/// - 案件フォルダが無い → previous を復元できれば消してよい。復元不能なら残す
+Future<bool> _resolveOrphanStaging(Directory root, Directory staging) async {
+  final separator = Platform.pathSeparator;
+  final previous = Directory('${staging.path}${separator}previous');
+  if (!await previous.exists()) return true;
+
+  final target = _readStagingTarget(staging);
+  final folderName = target?['folderName'];
+  if (folderName == null || folderName.isEmpty) {
+    // 行き先不明の previous は唯一のコピーの可能性があるので残す。
+    return false;
+  }
+  final caseDir = Directory('${root.path}$separator$folderName');
+  if (await caseDir.exists()) {
+    // 新フォルダへの切り替え済み → previous は破棄してよい。
+    return true;
+  }
+  try {
+    await previous.rename(caseDir.path);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _deleteQuietly(Directory directory) async {
+  try {
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  } catch (_) {
+    // ロック中などは次の作成時に orphan 掃除で再試行する。
+  }
 }
 
 Future<Directory?> _templateFolder(Directory root, String? masterFolder) async {
