@@ -473,10 +473,40 @@
   "settingsSvgListRequired": "Enter both the List site URL and the List ID.",
   "settingsSvgCache": "Sync cache folder",
   "settingsSvgCacheHint": "Where synced part drawings are stored. When empty, the app data svg_cache folder is used. The line below is the current default path.",
-  "settingsSvgSync": "Sync from List",
-  "settingsSvgSyncing": "Syncing…",
-  "settingsSvgSyncDone": "Sync finished",
-  "settingsSvgSyncFailed": "Could not sync from the List",
+  "settingsSvgSync": "Update list",
+  "settingsSvgSyncing": "Checking / updating…",
+  "settingsSvgSyncDone": "List cache updated",
+  "settingsSvgSyncFailed": "Could not update the list cache",
+  "settingsSvgChecking": "Checking for differences…",
+  "settingsSvgUpdateTitle": "Update list cache",
+  "settingsSvgUpdateBody": "The SharePoint list and local cache differ as follows. Update the cache?",
+  "settingsSvgUpdateNone": "The list and cache are already in sync.",
+  "settingsSvgUpdateConfirm": "Update cache",
+  "settingsSvgAdded": "Added ({count})",
+  "@settingsSvgAdded": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgChanged": "Changed ({count})",
+  "@settingsSvgChanged": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgRemoved": "Removed ({count})",
+  "@settingsSvgRemoved": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgUpdateBadge": "List updates available",
+  "settingsSvgMoreItems": "{count} more",
+  "@settingsSvgMoreItems": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "settingsLayoutColors": "Layout colors",
   "settingsLayoutColorsHint": "Pick a swatch or open the color map. Use \"Use default\" to reset.",
   "settingsDimColor": "Dimension lines",

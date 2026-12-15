@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart'
     show pickFolder, pickPptxFile, pythonExecutableNearLayout, reportSession;
+import 'package:smart_report_preview/state/app_scope.dart';
+import 'package:smart_report_preview/svg_list_update.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 
 /// 案件フォルダの作成先と、縦横テンプレート・部品図・色の既定を変える。
@@ -159,7 +162,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   alignment: Alignment.centerLeft,
                   child: FilledButton.tonal(
                     key: const Key('settings-sync-list'),
-                    onPressed: _syncing ? null : () => _syncList(),
+                    onPressed: _syncing ? null : () => _updateList(),
                     child: Text(_syncing ? l10n.settingsSvgSyncing : l10n.settingsSvgSync),
                   ),
                 ),
@@ -255,37 +258,156 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return '';
   }
 
-  Future<void> _syncList() async {
+  ({String site, String listId})? _resolvedListIds(AppLocalizations l10n) {
+    final site = _svgListSite.text.trim().isEmpty
+        ? defaultSvgListSite
+        : _svgListSite.text.trim();
+    final listId = _svgListId.text.trim().isEmpty
+        ? defaultSvgListId
+        : _svgListId.text.trim();
+    if (site.isEmpty || listId.isEmpty) {
+      setState(() {
+        _syncing = false;
+        _error = l10n.settingsSvgListRequired;
+      });
+      return null;
+    }
+    return (site: site, listId: listId);
+  }
+
+  Future<void> _updateList() async {
     final l10n = AppLocalizations.of(context);
     final out = _resolvedSvgRoot();
     if (out.isEmpty) {
       setState(() => _error = l10n.settingsPathMissing);
       return;
     }
+    final ids = _resolvedListIds(l10n);
+    if (ids == null) return;
     setState(() {
       _syncing = true;
       _error = null;
-      _syncNote = null;
+      _syncNote = l10n.settingsSvgChecking;
+    });
+    try {
+      final diff = await checkSvgListUpdates(
+        cacheDir: out,
+        site: ids.site,
+        listId: ids.listId,
+      );
+      if (!mounted) return;
+      if (diff == null) {
+        setState(() {
+          _syncing = false;
+          _error = l10n.settingsSvgSyncFailed;
+          _syncNote = null;
+        });
+        return;
+      }
+      if (!diff.hasUpdates) {
+        setState(() {
+          _syncing = false;
+          _syncNote = l10n.settingsSvgUpdateNone;
+        });
+        _clearBadge();
+        return;
+      }
+      setState(() => _syncNote = null);
+      final approved = await _confirmDiff(diff);
+      if (!mounted) return;
+      if (approved != true) {
+        setState(() => _syncing = false);
+        return;
+      }
+      await _applySync(
+        out: out,
+        site: ids.site,
+        listId: ids.listId,
+        approvedRemoved: diff.removed,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        _error = error.toString();
+        _syncNote = null;
+      });
+    }
+  }
+
+  Future<bool?> _confirmDiff(SvgListDiff diff) {
+    final l10n = AppLocalizations.of(context);
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('settings-svg-diff-dialog'),
+          title: Text(l10n.settingsSvgUpdateTitle),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.settingsSvgUpdateBody),
+                  const SizedBox(height: 12),
+                  _DiffSection(
+                    title: l10n.settingsSvgAdded(diff.added.length),
+                    paths: diff.added,
+                    moreLabel: l10n.settingsSvgMoreItems,
+                  ),
+                  _DiffSection(
+                    title: l10n.settingsSvgChanged(diff.changed.length),
+                    paths: diff.changed,
+                    moreLabel: l10n.settingsSvgMoreItems,
+                  ),
+                  _DiffSection(
+                    title: l10n.settingsSvgRemoved(diff.removed.length),
+                    paths: diff.removed,
+                    moreLabel: l10n.settingsSvgMoreItems,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('settings-svg-diff-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.settingsSvgUpdateConfirm),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _applySync({
+    required String out,
+    required String site,
+    required String listId,
+    required List<String> approvedRemoved,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _syncing = true;
+      _error = null;
+      _syncNote = l10n.settingsSvgSyncing;
     });
     try {
       await Directory(out).create(recursive: true);
+      final approvedFile = File(
+        '$out${Platform.pathSeparator}approved_removed.json',
+      );
+      await approvedFile.writeAsString(jsonEncode(approvedRemoved));
       final python = pythonExecutableNearLayout(
             '${Directory.current.path}${Platform.pathSeparator}layout.json',
           ) ??
           'python';
-      final site = _svgListSite.text.trim().isEmpty
-          ? defaultSvgListSite
-          : _svgListSite.text.trim();
-      final listId = _svgListId.text.trim().isEmpty
-          ? defaultSvgListId
-          : _svgListId.text.trim();
-      if (site.isEmpty || listId.isEmpty) {
-        setState(() {
-          _syncing = false;
-          _error = l10n.settingsSvgListRequired;
-        });
-        return;
-      }
       final result = await reportSession.run(python, [
         'sync-svg-list',
         '--out',
@@ -294,6 +416,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         site,
         '--list-id',
         listId,
+        '--approved-removed-json',
+        approvedFile.path,
       ]);
       if (!mounted) return;
       final note = result.stdout.toString().trim().isNotEmpty
@@ -303,9 +427,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _syncing = false;
         if (result.exitCode != 0) {
           _error = note.isEmpty ? l10n.settingsSvgSyncFailed : note;
+          _syncNote = null;
         } else {
           _syncNote = note.isEmpty ? l10n.settingsSvgSyncDone : note;
           if (_svgRoot.text.trim().isEmpty) _svgRoot.text = out;
+          _clearBadge();
         }
       });
     } catch (error) {
@@ -313,8 +439,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       setState(() {
         _syncing = false;
         _error = error.toString();
+        _syncNote = null;
       });
     }
+  }
+
+  void _clearBadge() {
+    final scope = context.getInheritedWidgetOfExactType<AppScope>();
+    scope?.notifier?.setSvgListHasUpdates(false);
   }
 
   Future<void> _save() async {
@@ -380,6 +512,39 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final text = raw.trim();
     if (text.isEmpty) return true;
     return RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(text);
+  }
+}
+
+class _DiffSection extends StatelessWidget {
+  const _DiffSection({
+    required this.title,
+    required this.paths,
+    required this.moreLabel,
+  });
+
+  final String title;
+  final List<String> paths;
+  final String Function(int count) moreLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    if (paths.isEmpty) return const SizedBox.shrink();
+    const previewLimit = 8;
+    final shown = paths.take(previewLimit).toList();
+    final rest = paths.length - shown.length;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 4),
+          for (final path in shown) Text('• $path', style: style),
+          if (rest > 0) Text(moreLabel(rest), style: style),
+        ],
+      ),
+    );
   }
 }
 
@@ -482,4 +647,3 @@ class _TextField extends StatelessWidget {
     );
   }
 }
-

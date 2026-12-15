@@ -1522,16 +1522,54 @@ class AppLocalizationsJa extends AppLocalizations {
       '同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。';
 
   @override
-  String get settingsSvgSync => 'List から同期';
+  String get settingsSvgSync => 'リスト更新';
 
   @override
-  String get settingsSvgSyncing => '同期しています…';
+  String get settingsSvgSyncing => '確認・更新しています…';
 
   @override
-  String get settingsSvgSyncDone => '同期が完了しました';
+  String get settingsSvgSyncDone => 'リストを更新しました';
 
   @override
-  String get settingsSvgSyncFailed => 'List の同期に失敗しました';
+  String get settingsSvgSyncFailed => 'リストの更新に失敗しました';
+
+  @override
+  String get settingsSvgChecking => '差分を確認しています…';
+
+  @override
+  String get settingsSvgUpdateTitle => 'リストの更新';
+
+  @override
+  String get settingsSvgUpdateBody => 'SharePoint のリストとキャッシュに次の差分があります。更新しますか？';
+
+  @override
+  String get settingsSvgUpdateNone => 'リストとキャッシュに差分はありません。';
+
+  @override
+  String get settingsSvgUpdateConfirm => 'キャッシュを更新';
+
+  @override
+  String settingsSvgAdded(int count) {
+    return '追加 ($count)';
+  }
+
+  @override
+  String settingsSvgChanged(int count) {
+    return '変更 ($count)';
+  }
+
+  @override
+  String settingsSvgRemoved(int count) {
+    return '削除 ($count)';
+  }
+
+  @override
+  String get settingsSvgUpdateBadge => 'リストに更新があります';
+
+  @override
+  String settingsSvgMoreItems(int count) {
+    return 'ほか $count 件';
+  }
 
   @override
   String get settingsLayoutColors => 'レイアウトの色';

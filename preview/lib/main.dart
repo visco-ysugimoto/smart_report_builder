@@ -13,6 +13,7 @@ import 'package:smart_report_preview/screens/start_screen.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/state/report_service.dart';
+import 'package:smart_report_preview/svg_list_update.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/busy_overlay.dart';
 import 'package:smart_report_preview/widgets/step_header.dart';
@@ -21,6 +22,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLocale.instance.load();
   await AppSettings.instance.load();
+  // 保存先が空のときだけ同梱キャッシュをシード（失敗しても起動は続行）。
+  try {
+    await seedBundledSvgCacheIfEmpty();
+  } catch (_) {}
   runApp(const PreviewApp());
 }
 
@@ -39,6 +44,14 @@ class _PreviewAppState extends State<PreviewApp> {
   void initState() {
     super.initState();
     AppLocale.instance.addListener(_onLocale);
+    // SharePoint 差分はバックグラウンド。失敗時は印を出さず起動を妨げない。
+    Future<void>(() async {
+      final diff = await checkSvgListUpdates();
+      if (!mounted) return;
+      if (diff != null && diff.hasUpdates) {
+        _state.setSvgListHasUpdates(true);
+      }
+    });
   }
 
   @override

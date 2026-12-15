@@ -502,10 +502,40 @@
   "settingsSvgListRequired": "List のサイト URL と List ID を入力してください。",
   "settingsSvgCache": "同期キャッシュ先",
   "settingsSvgCacheHint": "同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。",
-  "settingsSvgSync": "List から同期",
-  "settingsSvgSyncing": "同期しています…",
-  "settingsSvgSyncDone": "同期が完了しました",
-  "settingsSvgSyncFailed": "List の同期に失敗しました",
+  "settingsSvgSync": "リスト更新",
+  "settingsSvgSyncing": "確認・更新しています…",
+  "settingsSvgSyncDone": "リストを更新しました",
+  "settingsSvgSyncFailed": "リストの更新に失敗しました",
+  "settingsSvgChecking": "差分を確認しています…",
+  "settingsSvgUpdateTitle": "リストの更新",
+  "settingsSvgUpdateBody": "SharePoint のリストとキャッシュに次の差分があります。更新しますか？",
+  "settingsSvgUpdateNone": "リストとキャッシュに差分はありません。",
+  "settingsSvgUpdateConfirm": "キャッシュを更新",
+  "settingsSvgAdded": "追加 ({count})",
+  "@settingsSvgAdded": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgChanged": "変更 ({count})",
+  "@settingsSvgChanged": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgRemoved": "削除 ({count})",
+  "@settingsSvgRemoved": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "settingsSvgUpdateBadge": "リストに更新があります",
+  "settingsSvgMoreItems": "ほか {count} 件",
+  "@settingsSvgMoreItems": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "settingsLayoutColors": "レイアウトの色",
   "settingsLayoutColorsHint": "色見本から選ぶか、カラーマップで指定します。「標準に戻す」で初期色に戻します。",
   "settingsDimColor": "寸法線",
