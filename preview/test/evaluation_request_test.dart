@@ -230,6 +230,29 @@ $_example
       overwritten.reportName,
       request.reportNameFor(DateTime(2027, 11, 5)),
     );
+    expect(_stagingDirs(root), isEmpty);
+  });
+
+  test('removes leftover .srb-case staging folders on the next create', () async {
+    final root = await Directory.systemTemp.createTemp('eval_orphan_');
+    addTearDown(() => root.delete(recursive: true));
+    final template = Directory('${root.path}\\●新規フォルダ　コピーしてお使いください');
+    await Directory('${template.path}\\評価').create(recursive: true);
+    final orphan = await Directory('${root.path}\\.srb-case-leftover').create();
+    await Directory('${orphan.path}\\previous').create();
+    await File('${orphan.path}\\previous\\old.txt').writeAsString('stale');
+
+    final cleaned = await cleanupOrphanCaseStaging(root);
+    expect(cleaned, 1);
+    expect(orphan.existsSync(), isFalse);
+
+    final request = parseEvaluationRequest(_example)!;
+    await createEvaluationCase(
+      request: request,
+      rootPath: root.path,
+      now: DateTime(2027, 11, 4),
+    );
+    expect(_stagingDirs(root), isEmpty);
   });
 
   test('backs up an existing report and keeps its name', () async {
@@ -337,6 +360,17 @@ $_example
       isFalse,
     );
   });
+}
+
+List<Directory> _stagingDirs(Directory root) {
+  return root
+      .listSync(followLinks: false)
+      .whereType<Directory>()
+      .where((dir) {
+        final name = dir.path.split(Platform.pathSeparator).last;
+        return name.startsWith('.srb-case-');
+      })
+      .toList();
 }
 
 String _decodeUtf16Le(List<int> bytes) {

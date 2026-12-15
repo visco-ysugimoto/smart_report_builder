@@ -175,6 +175,7 @@ Future<EvaluationCase> createEvaluationCase({
   if (!await root.exists()) {
     throw EvaluationFolderException(EvaluationFolderFailure.rootMissing);
   }
+  await cleanupOrphanCaseStaging(root);
   final existing = findExistingCase(root, request.projectNo);
   if (existing != null && !overwrite) {
     return EvaluationCase(
@@ -191,6 +192,7 @@ Future<EvaluationCase> createEvaluationCase({
   final created = Directory(
     '${root.path}${Platform.pathSeparator}${request.folderName}',
   );
+  // ひな形コピーと上書き時の旧案件退避用。完了後は必ず削除する。
   final staging = await root.createTemp('.srb-case-');
   final separator = Platform.pathSeparator;
   final prepared = Directory('${staging.path}${separator}new');
@@ -232,7 +234,8 @@ Future<EvaluationCase> createEvaluationCase({
       error.toString(),
     );
   } finally {
-    if (backup == null) await staging.delete(recursive: true);
+    // 上書き成功時も previous 付き staging を残さない（旧挙動の削除と同等）。
+    await _deleteQuietly(staging);
   }
   final clock = now ?? DateTime.now();
   return EvaluationCase(
@@ -461,11 +464,38 @@ Directory? findExistingCase(Directory root, String projectNo) {
   for (final entity in root.listSync(followLinks: false)) {
     if (entity is! Directory) continue;
     final name = _baseName(entity.path);
+    if (name.startsWith('.srb-case-')) continue;
     if (name == exact || name.startsWith(prefix)) {
       return Directory(entity.path);
     }
   }
   return null;
+}
+
+/// 中断などで残った `.srb-case-*` 一時フォルダを評価ルートから消す。
+///
+/// 削除できた件数を返す（ロック中で残ったものは数えない）。
+Future<int> cleanupOrphanCaseStaging(Directory root) async {
+  if (!await root.exists()) return 0;
+  var removed = 0;
+  await for (final entity in root.list(followLinks: false)) {
+    if (entity is! Directory) continue;
+    if (!_baseName(entity.path).startsWith('.srb-case-')) continue;
+    final target = Directory(entity.path);
+    await _deleteQuietly(target);
+    if (!await target.exists()) removed += 1;
+  }
+  return removed;
+}
+
+Future<void> _deleteQuietly(Directory directory) async {
+  try {
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  } catch (_) {
+    // ロック中などは次の作成時に orphan 掃除で再試行する。
+  }
 }
 
 Future<Directory?> _templateFolder(Directory root, String? masterFolder) async {
