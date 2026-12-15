@@ -115,4 +115,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.calls, ['remove:slide-3']);
   });
+
+  testWidgets('issue summary chip fits a narrow timeline header', (tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if ('${details.exception}'.contains('overflowed')) {
+        errors.add(details);
+      }
+      previous?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = previous);
+
+    final state = AppState();
+    state.updateDocuments(projectJson: _projectJson());
+    state.selectSlide('slide-1');
+    state.setIssueSummary(
+      byPage: const {'slide-1': 2, 'slide-3': 1},
+      total: 46,
+      issues: const [],
+    );
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        service: RecordingService(),
+        child: MaterialApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SizedBox(width: 200, child: ThumbnailStrip()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('timeline-issue-summary')), findsOneWidget);
+    expect(errors, isEmpty);
+  });
 }
