@@ -125,6 +125,14 @@ void main() {
     expect(defaults.templateFor('16x9'), isNull);
     expect(defaults.svgListSiteOrDefault, isEmpty);
     expect(defaults.svgListIdOrDefault, isEmpty);
+    expect(defaults.svgListClientIdOrDefault, isEmpty);
+    expect(defaults.svgListAuthModeOrDefault, svgAuthModeWebLogin);
+    expect(isUsableSvgClientId(''), isFalse);
+    expect(isUsableSvgClientId(retiredPnpClientId), isFalse);
+    expect(
+      isUsableSvgClientId('{11111111-2222-3333-4444-555555555555}'),
+      isTrue,
+    );
     expect(defaultSvgListSite, isEmpty);
     expect(defaultSvgListId, isEmpty);
   });

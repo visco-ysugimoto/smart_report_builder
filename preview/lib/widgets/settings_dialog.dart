@@ -48,6 +48,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _svgListId = TextEditingController(
     text: AppSettings.instance.defaults.svgListId,
   );
+  late final TextEditingController _svgListClientId = TextEditingController(
+    text: AppSettings.instance.defaults.svgListClientId,
+  );
+  late String _svgListAuthMode =
+      AppSettings.instance.defaults.svgListAuthModeOrDefault;
   late String _dimColor = AppSettings.instance.defaults.dimColorOrDefault;
   late String _axisColor = AppSettings.instance.defaults.axisColorOrDefault;
   late String _lightLabelColor =
@@ -68,6 +73,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _svgRoot.dispose();
     _svgListSite.dispose();
     _svgListId.dispose();
+    _svgListClientId.dispose();
     super.dispose();
   }
 
@@ -150,6 +156,39 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   hint: l10n.settingsSvgListIdHint,
                   controller: _svgListId,
                 ),
+                Text(l10n.settingsSvgAuthMode, style: Theme.of(context).textTheme.titleSmall),
+                RadioListTile<String>(
+                  key: const Key('settings-auth-weblogin'),
+                  value: svgAuthModeWebLogin,
+                  groupValue: _svgListAuthMode,
+                  title: Text(l10n.settingsSvgAuthWebLogin),
+                  subtitle: Text(l10n.settingsSvgAuthWebLoginHint),
+                  onChanged: _syncing
+                      ? null
+                      : (value) {
+                          if (value == null) return;
+                          setState(() => _svgListAuthMode = value);
+                        },
+                ),
+                RadioListTile<String>(
+                  key: const Key('settings-auth-interactive'),
+                  value: svgAuthModeInteractive,
+                  groupValue: _svgListAuthMode,
+                  title: Text(l10n.settingsSvgAuthInteractive),
+                  subtitle: Text(l10n.settingsSvgAuthInteractiveHint),
+                  onChanged: _syncing
+                      ? null
+                      : (value) {
+                          if (value == null) return;
+                          setState(() => _svgListAuthMode = value);
+                        },
+                ),
+                if (_svgListAuthMode == svgAuthModeInteractive)
+                  _TextField(
+                    label: l10n.settingsSvgClientId,
+                    hint: l10n.settingsSvgClientIdHint,
+                    controller: _svgListClientId,
+                  ),
                 _PathField(
                   label: l10n.settingsSvgCache,
                   hint:
@@ -258,13 +297,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return '';
   }
 
-  ({String site, String listId})? _resolvedListIds(AppLocalizations l10n) {
+  ({String site, String listId, String clientId, String authMode})?
+  _resolvedListIds(AppLocalizations l10n) {
     final site = _svgListSite.text.trim().isEmpty
         ? defaultSvgListSite
         : _svgListSite.text.trim();
     final listId = _svgListId.text.trim().isEmpty
         ? defaultSvgListId
         : _svgListId.text.trim();
+    final clientId = normalizeClientId(_svgListClientId.text);
+    final authMode = normalizeSvgAuthMode(_svgListAuthMode);
     if (site.isEmpty || listId.isEmpty) {
       setState(() {
         _syncing = false;
@@ -272,7 +314,40 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       });
       return null;
     }
-    return (site: site, listId: listId);
+    if (authMode == svgAuthModeInteractive && !isUsableSvgClientId(clientId)) {
+      setState(() {
+        _syncing = false;
+        _error = l10n.settingsSvgClientIdRequired;
+      });
+      return null;
+    }
+    return (site: site, listId: listId, clientId: clientId, authMode: authMode);
+  }
+
+  String _syncErrorText(AppLocalizations l10n, SvgListDiff? diff) {
+    switch (diff?.error) {
+      case 'client_id_required':
+        return l10n.settingsSvgClientIdRequired;
+      case 'use_weblogin':
+        return l10n.settingsSvgUseWebLogin;
+      case 'pnp_missing':
+        return l10n.settingsSvgPnpMissing;
+      case 'pnp_weblogin_unavailable':
+        return l10n.settingsSvgPnpWebLoginUnavailable;
+      case 'download_failed':
+      case 'swap_failed':
+        final message = diff?.message?.trim() ?? '';
+        return message.isNotEmpty ? message : l10n.settingsSvgSyncFailed;
+      case 'auth_or_connect':
+        final message = diff?.message?.trim() ?? '';
+        if (message.toLowerCase().contains('canceled')) {
+          return l10n.settingsSvgSignInFailed;
+        }
+        return message.isNotEmpty ? message : l10n.settingsSvgSyncFailed;
+      default:
+        final message = diff?.message?.trim() ?? '';
+        return message.isNotEmpty ? message : l10n.settingsSvgSyncFailed;
+    }
   }
 
   Future<void> _updateList() async {
@@ -294,12 +369,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         cacheDir: out,
         site: ids.site,
         listId: ids.listId,
+        clientId: ids.clientId,
+        authMode: ids.authMode,
       );
       if (!mounted) return;
-      if (diff == null) {
+      if (diff == null || !diff.ok) {
         setState(() {
           _syncing = false;
-          _error = l10n.settingsSvgSyncFailed;
+          _error = _syncErrorText(l10n, diff);
           _syncNote = null;
         });
         return;
@@ -323,6 +400,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         out: out,
         site: ids.site,
         listId: ids.listId,
+        clientId: ids.clientId,
+        authMode: ids.authMode,
         approvedRemoved: diff.removed,
       );
     } catch (error) {
@@ -390,6 +469,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     required String out,
     required String site,
     required String listId,
+    required String clientId,
+    required String authMode,
     required List<String> approvedRemoved,
   }) async {
     final l10n = AppLocalizations.of(context);
@@ -416,6 +497,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         site,
         '--list-id',
         listId,
+        '--client-id',
+        clientId,
+        '--auth-mode',
+        authMode,
         '--approved-removed-json',
         approvedFile.path,
       ]);
@@ -495,6 +580,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           svgSource: _svgSource,
           svgListSite: _svgListSite.text.trim(),
           svgListId: _svgListId.text.trim(),
+          svgListClientId: _svgListClientId.text.trim(),
+          svgListAuthMode: _svgListAuthMode,
           dimColor: _dimColor.trim(),
           axisColor: _axisColor.trim(),
           lightLabelColor: _lightLabelColor.trim(),

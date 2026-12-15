@@ -14,6 +14,31 @@ const svgSourceOffline = 'offline';
 const defaultSvgListSite = '';
 const defaultSvgListId = '';
 
+/// サインイン窓で接続する。アプリ登録は不要。
+const svgAuthModeWebLogin = 'WebLogin';
+
+/// 自社 Entra アプリ ID で接続する。
+const svgAuthModeInteractive = 'Interactive';
+
+String normalizeSvgAuthMode(String value) {
+  if (value.trim().toLowerCase() == svgAuthModeInteractive.toLowerCase()) {
+    return svgAuthModeInteractive;
+  }
+  return svgAuthModeWebLogin;
+}
+
+/// Microsoft が削除した PnP Management Shell の共通アプリ ID。テナントに存在しない。
+const retiredPnpClientId = '31359c7f-bd7e-475c-86db-fdb8c937548e';
+
+String normalizeClientId(String value) {
+  return value.trim().replaceAll('{', '').replaceAll('}', '');
+}
+
+bool isUsableSvgClientId(String value) {
+  final id = normalizeClientId(value).toLowerCase();
+  return id.isNotEmpty && id != retiredPnpClientId;
+}
+
 const defaultDimColor = '#C000C0';
 const defaultAxisColor = '#0070C0';
 const defaultLightLabelColor = '#008000';
@@ -29,6 +54,8 @@ class ReportDefaults {
     this.svgSource = svgSourceOnline,
     this.svgListSite = '',
     this.svgListId = '',
+    this.svgListClientId = '',
+    this.svgListAuthMode = '',
     this.dimColor = '',
     this.axisColor = '',
     this.lightLabelColor = '',
@@ -58,6 +85,12 @@ class ReportDefaults {
   /// List の GUID（空なら既定の「テンプレート図形」）。
   final String svgListId;
 
+  /// 自社 Entra アプリのアプリケーション (クライアント) ID。
+  final String svgListClientId;
+
+  /// [svgAuthModeWebLogin] または [svgAuthModeInteractive]。空なら WebLogin。
+  final String svgListAuthMode;
+
   /// 寸法線の色 #RRGGBB（空なら既定の紫）。
   final String dimColor;
 
@@ -84,6 +117,12 @@ class ReportDefaults {
   String get svgListIdOrDefault {
     return _blankToNull(svgListId) ?? defaultSvgListId;
   }
+
+  String get svgListClientIdOrDefault {
+    return normalizeClientId(svgListClientId);
+  }
+
+  String get svgListAuthModeOrDefault => normalizeSvgAuthMode(svgListAuthMode);
 
   String get dimColorOrDefault => _blankToNull(dimColor) ?? defaultDimColor;
   String get axisColorOrDefault => _blankToNull(axisColor) ?? defaultAxisColor;
@@ -134,6 +173,8 @@ class ReportDefaults {
     String? svgSource,
     String? svgListSite,
     String? svgListId,
+    String? svgListClientId,
+    String? svgListAuthMode,
     String? dimColor,
     String? axisColor,
     String? lightLabelColor,
@@ -147,6 +188,8 @@ class ReportDefaults {
       svgSource: svgSource ?? this.svgSource,
       svgListSite: svgListSite ?? this.svgListSite,
       svgListId: svgListId ?? this.svgListId,
+      svgListClientId: svgListClientId ?? this.svgListClientId,
+      svgListAuthMode: svgListAuthMode ?? this.svgListAuthMode,
       dimColor: dimColor ?? this.dimColor,
       axisColor: axisColor ?? this.axisColor,
       lightLabelColor: lightLabelColor ?? this.lightLabelColor,
@@ -168,6 +211,8 @@ class ReportDefaults {
     put('svgSource', svgSource);
     put('svgListSite', svgListSite);
     put('svgListId', svgListId);
+    put('svgListClientId', svgListClientId);
+    put('svgListAuthMode', svgListAuthMode);
     put('dimColor', dimColor);
     put('axisColor', axisColor);
     put('lightLabelColor', lightLabelColor);
@@ -191,6 +236,8 @@ class ReportDefaults {
       svgSource: source.isEmpty ? svgSourceOnline : source,
       svgListSite: read('svgListSite'),
       svgListId: read('svgListId'),
+      svgListClientId: read('svgListClientId'),
+      svgListAuthMode: read('svgListAuthMode'),
       dimColor: read('dimColor'),
       axisColor: read('axisColor'),
       lightLabelColor: read('lightLabelColor'),
@@ -246,6 +293,8 @@ class AppSettings extends ChangeNotifier {
           : value.svgSource.trim(),
       svgListSite: value.svgListSite.trim(),
       svgListId: value.svgListId.trim(),
+      svgListClientId: normalizeClientId(value.svgListClientId),
+      svgListAuthMode: normalizeSvgAuthMode(value.svgListAuthMode),
       dimColor: value.dimColor.trim(),
       axisColor: value.axisColor.trim(),
       lightLabelColor: value.lightLabelColor.trim(),

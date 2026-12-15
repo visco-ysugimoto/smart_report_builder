@@ -2948,6 +2948,72 @@ abstract class AppLocalizations {
   /// **'List の GUID。SharePoint の List 設定から確認します。空欄のままだと同期できません。'**
   String get settingsSvgListIdHint;
 
+  /// No description provided for @settingsSvgClientId.
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリ ID（クライアント ID）'**
+  String get settingsSvgClientId;
+
+  /// No description provided for @settingsSvgClientIdHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'Entra のアプリ登録にあるアプリケーション ID。リダイレクト URI は http://localhost、SharePoint の委任アクセス許可は AllSites.Read。'**
+  String get settingsSvgClientIdHint;
+
+  /// No description provided for @settingsSvgClientIdRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'自社の Entra アプリ ID を入力してください。31359c7f-… の PnP 共通アプリは Microsoft が削除したため使えません。'**
+  String get settingsSvgClientIdRequired;
+
+  /// No description provided for @settingsSvgAuthMode.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続方式'**
+  String get settingsSvgAuthMode;
+
+  /// No description provided for @settingsSvgAuthWebLogin.
+  ///
+  /// In ja, this message translates to:
+  /// **'WebLogin'**
+  String get settingsSvgAuthWebLogin;
+
+  /// No description provided for @settingsSvgAuthWebLoginHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'サインイン窓で普段どおり Microsoft にサインインします。管理者の許可は不要です。'**
+  String get settingsSvgAuthWebLoginHint;
+
+  /// No description provided for @settingsSvgAuthInteractive.
+  ///
+  /// In ja, this message translates to:
+  /// **'Interactive'**
+  String get settingsSvgAuthInteractive;
+
+  /// No description provided for @settingsSvgAuthInteractiveHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'自社の Entra アプリ ID で接続します。管理者の許可が必要なことがあります。'**
+  String get settingsSvgAuthInteractiveHint;
+
+  /// No description provided for @settingsSvgUseWebLogin.
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリ登録では接続できません。接続方式を WebLogin に切り替えて、もう一度リスト更新を押してください。'**
+  String get settingsSvgUseWebLogin;
+
+  /// No description provided for @settingsSvgPnpMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'PnP.PowerShell が入っていません。自動ではインストールしません。'**
+  String get settingsSvgPnpMissing;
+
+  /// No description provided for @settingsSvgPnpWebLoginUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'インストール済みの PnP.PowerShell では WebLogin が使えません。自動では更新しません。'**
+  String get settingsSvgPnpWebLoginUnavailable;
+
   /// No description provided for @settingsSvgListRequired.
   ///
   /// In ja, this message translates to:
@@ -2993,8 +3059,14 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgChecking.
   ///
   /// In ja, this message translates to:
-  /// **'差分を確認しています…'**
+  /// **'差分を確認しています。サインイン窓が開いたら、普段どおり Microsoft にサインインしてください。'**
   String get settingsSvgChecking;
+
+  /// No description provided for @settingsSvgSignInFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'Microsoft へのサインインが完了しませんでした。開いたブラウザでサインインしてから、もう一度リスト更新を押してください。'**
+  String get settingsSvgSignInFailed;
 
   /// No description provided for @settingsSvgUpdateTitle.
   ///
