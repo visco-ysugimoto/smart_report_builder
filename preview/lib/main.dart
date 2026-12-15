@@ -53,7 +53,7 @@ class _PreviewAppState extends State<PreviewApp> {
     AppLocale.instance.addListener(_onLocale);
     // SharePoint 差分はバックグラウンド。失敗時は印を出さず起動を妨げない。
     Future<void>(() async {
-      final diff = await checkSvgListUpdates();
+      final diff = await checkSvgListUpdates(allowLoginPrompt: false);
       if (!mounted) return;
       if (diff != null && diff.hasUpdates) {
         _state.setSvgListHasUpdates(true);

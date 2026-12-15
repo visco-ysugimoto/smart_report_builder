@@ -7,36 +7,70 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 配布物に個人サイトを埋め込まない。呼び出し側で --site / --list-id を渡す。
+# 配布物に個人サイトや他人のアプリ ID を埋め込まない。
+# 呼び出し側で --site / --list-id を渡す。Interactive のときだけ --client-id。
 DEFAULT_LIST_SITE = ""
 DEFAULT_LIST_ID = ""
+DEFAULT_CLIENT_ID = ""
+AUTH_MODE_WEBLOGIN = "WebLogin"
+AUTH_MODE_INTERACTIVE = "Interactive"
+USE_WEBLOGIN_MESSAGE = (
+    "アプリ登録では接続できません。設定の接続方式を WebLogin に切り替えて、"
+    "もう一度リスト更新を押してください。"
+)
+CABLE_CARRY_PREFIX = "cable_svg/"
 
 
-def sync_script_path() -> Path:
-    """リポジトリの tools/sync_svg_list.ps1 を探す。"""
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        candidate = parent / "tools" / "sync_svg_list.ps1"
-        if candidate.is_file():
-            return candidate
-    return here.parents[3] / "tools" / "sync_svg_list.ps1"
+def normalize_auth_mode(value: str | None) -> str:
+    if str(value or "").strip().lower() == AUTH_MODE_INTERACTIVE.lower():
+        return AUTH_MODE_INTERACTIVE
+    return AUTH_MODE_WEBLOGIN
 
 
-def _run_script(
+def friendly_connect_message(raw: str) -> str | None:
+    """Interactive のアプリ未登録・管理者同意エラーは、生の AADSTS を返さない。"""
+    text = raw or ""
+    if "AADSTS700016" in text or "AADSTS65001" in text:
+        return USE_WEBLOGIN_MESSAGE
+    return None
+
+
+def final_cache_rels(remote_rels: set[str] | list[str], local_rels: set[str] | list[str]) -> set[str]:
+    """入れ替え後に残す相対パス。リストの図に加え、リストに無い cable_svg を引き継ぐ。"""
+    remote = {str(p).replace("\\", "/") for p in remote_rels}
+    kept = set(remote)
+    for raw in local_rels:
+        rel = str(raw).replace("\\", "/")
+        if rel.startswith(CABLE_CARRY_PREFIX) and rel not in remote:
+            kept.add(rel)
+    return kept
+
+
+def visible_removed_rels(remote_rels: set[str] | list[str], local_rels: set[str] | list[str]) -> list[str]:
+    """差分の削除候補。引き継ぐ cable_svg は消えないので出さない。"""
+    remote = {str(p).replace("\\", "/") for p in remote_rels}
+    local = {str(p).replace("\\", "/") for p in local_rels}
+    return sorted(
+        rel
+        for rel in local
+        if rel not in remote and not rel.startswith(CABLE_CARRY_PREFIX)
+    )
+
+
+def build_sync_command(
     *,
+    script: Path,
     out_dir: Path,
     site: str,
     list_id: str,
+    client_id: str,
+    auth_mode: str,
     check_only: bool,
     prune: bool,
-    timeout_sec: int,
-    approved_removed: list[str] | None = None,
-) -> tuple[int, str, dict[str, object] | None]:
-    script = sync_script_path()
-    if not script.is_file():
-        return 1, f"同期スクリプトがありません: {script}", None
-    out_dir.mkdir(parents=True, exist_ok=True)
-    result_json = out_dir / ("check_list.json" if check_only else "sync_result.json")
+    result_json: Path,
+    approved_removed_json: Path | None = None,
+) -> list[str]:
+    mode = normalize_auth_mode(auth_mode)
     cmd = [
         "powershell",
         "-NoProfile",
@@ -50,13 +84,61 @@ def _run_script(
         site,
         "-ListId",
         list_id,
+        "-AuthMode",
+        mode,
         "-ResultJson",
         str(result_json),
     ]
+    if mode == AUTH_MODE_INTERACTIVE:
+        cmd.extend(["-ClientId", client_id])
     if check_only:
         cmd.append("-CheckOnly")
     if prune:
         cmd.append("-Prune")
+    if approved_removed_json is not None:
+        cmd.extend(["-ApprovedRemovedJson", str(approved_removed_json)])
+    return cmd
+
+
+def sync_script_path() -> Path:
+    """リポジトリの tools/sync_svg_list.ps1 を探す。"""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = parent / "tools" / "sync_svg_list.ps1"
+        if candidate.is_file():
+            return candidate
+    return here.parents[3] / "tools" / "sync_svg_list.ps1"
+
+
+def _apply_friendly_auth(payload: dict[str, object] | None, combined: str) -> dict[str, object] | None:
+    message = friendly_connect_message(combined)
+    if payload is None or message is None:
+        return payload
+    rewritten = dict(payload)
+    rewritten["ok"] = False
+    rewritten["error"] = "use_weblogin"
+    rewritten["message"] = message
+    return rewritten
+
+
+def _run_script(
+    *,
+    out_dir: Path,
+    site: str,
+    list_id: str,
+    client_id: str,
+    auth_mode: str,
+    check_only: bool,
+    prune: bool,
+    timeout_sec: int,
+    approved_removed: list[str] | None = None,
+) -> tuple[int, str, dict[str, object] | None]:
+    script = sync_script_path()
+    if not script.is_file():
+        return 1, f"同期スクリプトがありません: {script}", None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result_json = out_dir / ("check_list.json" if check_only else "sync_result.json")
+    approved_path: Path | None = None
     if approved_removed is not None:
         approved_path = out_dir / "approved_removed.json"
         approved_path.write_text(
@@ -66,7 +148,18 @@ def _run_script(
             ),
             encoding="utf-8",
         )
-        cmd.extend(["-ApprovedRemovedJson", str(approved_path)])
+    cmd = build_sync_command(
+        script=script,
+        out_dir=out_dir,
+        site=site,
+        list_id=list_id,
+        client_id=client_id,
+        auth_mode=auth_mode,
+        check_only=check_only,
+        prune=prune,
+        result_json=result_json,
+        approved_removed_json=approved_path,
+    )
     try:
         proc = subprocess.run(
             cmd,
@@ -94,24 +187,38 @@ def _run_script(
                 payload = decoded
         except (OSError, json.JSONDecodeError):
             payload = None
+    payload = _apply_friendly_auth(payload, combined)
     return proc.returncode, combined, payload
+
+
+def _missing_credentials(site: str, list_id: str, auth_mode: str, client_id: str) -> str | None:
+    if not str(site).strip() or not str(list_id).strip():
+        return "SharePoint の --site と --list-id を指定してください。"
+    if normalize_auth_mode(auth_mode) == AUTH_MODE_INTERACTIVE and not str(client_id).strip():
+        return "Interactive では --client-id を指定してください。WebLogin なら不要です。"
+    return None
 
 
 def sync_svg_list(
     out_dir: str | Path,
     site: str = DEFAULT_LIST_SITE,
     list_id: str = DEFAULT_LIST_ID,
+    client_id: str = DEFAULT_CLIENT_ID,
+    auth_mode: str = AUTH_MODE_WEBLOGIN,
     timeout_sec: int = 3600,
     prune: bool = True,
     approved_removed: list[str] | None = None,
 ) -> tuple[int, str]:
     """List を out_dir に同期する。(exit_code, 結合ログ)。"""
-    if not str(site).strip() or not str(list_id).strip():
-        return 1, "SharePoint の --site と --list-id を指定してください（個人サイトの既定値はありません）。"
+    missing = _missing_credentials(site, list_id, auth_mode, client_id)
+    if missing:
+        return 1, missing
     code, text, _ = _run_script(
         out_dir=Path(out_dir),
         site=site,
         list_id=list_id,
+        client_id=client_id,
+        auth_mode=auth_mode,
         check_only=False,
         prune=prune,
         timeout_sec=timeout_sec,
@@ -124,15 +231,20 @@ def check_svg_list(
     out_dir: str | Path,
     site: str = DEFAULT_LIST_SITE,
     list_id: str = DEFAULT_LIST_ID,
-    timeout_sec: int = 120,
+    client_id: str = DEFAULT_CLIENT_ID,
+    auth_mode: str = AUTH_MODE_WEBLOGIN,
+    timeout_sec: int = 600,
 ) -> tuple[int, dict[str, object] | None, str]:
     """差分だけ確認する。(exit_code, JSON dict or None, log)。"""
-    if not str(site).strip() or not str(list_id).strip():
-        return 1, None, "SharePoint の --site と --list-id を指定してください。"
+    missing = _missing_credentials(site, list_id, auth_mode, client_id)
+    if missing:
+        return 1, None, missing
     code, text, payload = _run_script(
         out_dir=Path(out_dir),
         site=site,
         list_id=list_id,
+        client_id=client_id,
+        auth_mode=auth_mode,
         check_only=True,
         prune=False,
         timeout_sec=timeout_sec,
@@ -147,6 +259,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", required=True, help="svg_cache の出力先")
     p.add_argument("--site", default=DEFAULT_LIST_SITE, help="組織の SharePoint サイト URL")
     p.add_argument("--list-id", default=DEFAULT_LIST_ID, help="テンプレート図形 List の GUID")
+    p.add_argument(
+        "--client-id",
+        default=DEFAULT_CLIENT_ID,
+        help="Interactive のときだけ使う自社 Entra アプリのクライアント ID",
+    )
+    p.add_argument(
+        "--auth-mode",
+        default=AUTH_MODE_WEBLOGIN,
+        choices=(AUTH_MODE_WEBLOGIN, AUTH_MODE_INTERACTIVE),
+        help="WebLogin（既定）または Interactive",
+    )
     p.add_argument(
         "--check-only",
         action="store_true",
@@ -164,7 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     a = p.parse_args(argv)
     if a.check_only:
-        code, payload, text = check_svg_list(a.out, a.site, a.list_id)
+        code, payload, text = check_svg_list(
+            a.out, a.site, a.list_id, a.client_id, a.auth_mode
+        )
         if payload is not None:
             sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
         elif text:
@@ -185,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         a.out,
         a.site,
         a.list_id,
+        a.client_id,
+        a.auth_mode,
         prune=not a.no_prune,
         approved_removed=approved,
     )

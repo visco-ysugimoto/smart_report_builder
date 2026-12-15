@@ -13,7 +13,8 @@
 
 ## 認証・差分判定
 
-- 接続: `Connect-PnPOnline -Interactive`（MSAL キャッシュがあれば UI なしのことがある）
+- 接続の既定: `Connect-PnPOnline -UseWebLogin`（サインイン窓。アプリ登録は不要）
+- 代替: `Connect-PnPOnline -Interactive -LaunchBrowser -ClientId`（自社 Entra アプリ）
 - 「変更」: List の `Modified` とローカル mtime の比較（ハッシュ比較なし）
 
 ## 同梱キャッシュの再生成（本番サイト確定後など）
@@ -24,7 +25,8 @@
 # リポジトリルートで実行。個人サイトを既定値にしないこと。
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/bundle_svg_cache.ps1 `
   -Site "<組織の SharePoint サイト URL>" `
-  -ListId "<List の GUID>"
+  -ListId "<List の GUID>" `
+  -ClientId "<Entra アプリのクライアント ID>"
 
 # 生成後は SVG 本体に個人名・個人パスが無いことを確認してからコミット
 cd preview

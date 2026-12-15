@@ -1579,6 +1579,46 @@ class AppLocalizationsEn extends AppLocalizations {
       'The List GUID from SharePoint list settings. Sync needs a value.';
 
   @override
+  String get settingsSvgClientId => 'App ID (client ID)';
+
+  @override
+  String get settingsSvgClientIdHint =>
+      'Application ID from your Entra app registration. Redirect URI http://localhost, SharePoint delegated permission AllSites.Read.';
+
+  @override
+  String get settingsSvgClientIdRequired =>
+      'Enter your organization\'s Entra app ID. The shared PnP app 31359c7f-… was removed by Microsoft and cannot be used.';
+
+  @override
+  String get settingsSvgAuthMode => 'Connection';
+
+  @override
+  String get settingsSvgAuthWebLogin => 'WebLogin';
+
+  @override
+  String get settingsSvgAuthWebLoginHint =>
+      'Sign in with Microsoft in the login window. Administrator approval is not required.';
+
+  @override
+  String get settingsSvgAuthInteractive => 'Interactive';
+
+  @override
+  String get settingsSvgAuthInteractiveHint =>
+      'Connect with your organization\'s Entra app ID. Administrator approval may be required.';
+
+  @override
+  String get settingsSvgUseWebLogin =>
+      'The app registration cannot connect. Switch the connection to WebLogin and update the list again.';
+
+  @override
+  String get settingsSvgPnpMissing =>
+      'PnP.PowerShell is not installed. This app will not install it for you.';
+
+  @override
+  String get settingsSvgPnpWebLoginUnavailable =>
+      'The installed PnP.PowerShell cannot use WebLogin. This app will not update it for you.';
+
+  @override
   String get settingsSvgListRequired =>
       'Enter both the List site URL and the List ID.';
 
@@ -1602,7 +1642,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSvgSyncFailed => 'Could not update the list cache';
 
   @override
-  String get settingsSvgChecking => 'Checking for differences…';
+  String get settingsSvgChecking =>
+      'Checking for differences. If a sign-in window opens, sign in to Microsoft as usual.';
+
+  @override
+  String get settingsSvgSignInFailed =>
+      'Microsoft sign-in did not finish. Sign in in the browser that opened, then update the list again.';
 
   @override
   String get settingsSvgUpdateTitle => 'Update list cache';

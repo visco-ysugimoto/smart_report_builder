@@ -149,14 +149,30 @@ Future<SvgListDiff?> checkSvgListUpdates({
   String? cacheDir,
   String? site,
   String? listId,
-  Duration timeout = const Duration(seconds: 90),
+  String? clientId,
+  String? authMode,
+  bool allowLoginPrompt = true,
+  Duration timeout = const Duration(minutes: 10),
   String? pythonExecutable,
 }) async {
   final defaults = AppSettings.instance.defaults;
   if (!defaults.usesOnlineSvg) return null;
   final resolvedSite = (site ?? defaults.svgListSiteOrDefault).trim();
   final resolvedListId = (listId ?? defaults.svgListIdOrDefault).trim();
+  final resolvedClientId = normalizeClientId(
+    clientId ?? defaults.svgListClientIdOrDefault,
+  );
+  final resolvedAuthMode = normalizeSvgAuthMode(
+    authMode ?? defaults.svgListAuthModeOrDefault,
+  );
   if (resolvedSite.isEmpty || resolvedListId.isEmpty) return null;
+  if (resolvedAuthMode == svgAuthModeInteractive &&
+      !isUsableSvgClientId(resolvedClientId)) {
+    return null;
+  }
+  if (!allowLoginPrompt && resolvedAuthMode == svgAuthModeWebLogin) {
+    return null;
+  }
   final out = (cacheDir ?? defaults.svgRootOrNull ?? defaultOnlineSvgCache()).trim();
   if (out.isEmpty) return null;
 
@@ -180,6 +196,10 @@ Future<SvgListDiff?> checkSvgListUpdates({
         resolvedSite,
         '--list-id',
         resolvedListId,
+        '--client-id',
+        resolvedClientId,
+        '--auth-mode',
+        resolvedAuthMode,
         '--check-only',
       ],
       workingDirectory: Directory.current.path,
@@ -191,15 +211,13 @@ Future<SvgListDiff?> checkSvgListUpdates({
       stderrEncoding: utf8,
     ).timeout(timeout);
     final fromStdout = SvgListDiff.tryParse(result.stdout.toString());
-    if (fromStdout != null) {
-      return fromStdout.ok ? fromStdout : null;
-    }
+    if (fromStdout != null) return fromStdout;
     final jsonFile = File(
       '$out${Platform.pathSeparator}check_list.json',
     );
     if (await jsonFile.exists()) {
       final parsed = SvgListDiff.tryParse(await jsonFile.readAsString());
-      if (parsed != null && parsed.ok) return parsed;
+      if (parsed != null) return parsed;
     }
     return null;
   } catch (_) {

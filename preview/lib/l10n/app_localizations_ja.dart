@@ -1547,6 +1547,45 @@ class AppLocalizationsJa extends AppLocalizations {
       'List の GUID。SharePoint の List 設定から確認します。空欄のままだと同期できません。';
 
   @override
+  String get settingsSvgClientId => 'アプリ ID（クライアント ID）';
+
+  @override
+  String get settingsSvgClientIdHint =>
+      'Entra のアプリ登録にあるアプリケーション ID。リダイレクト URI は http://localhost、SharePoint の委任アクセス許可は AllSites.Read。';
+
+  @override
+  String get settingsSvgClientIdRequired =>
+      '自社の Entra アプリ ID を入力してください。31359c7f-… の PnP 共通アプリは Microsoft が削除したため使えません。';
+
+  @override
+  String get settingsSvgAuthMode => '接続方式';
+
+  @override
+  String get settingsSvgAuthWebLogin => 'WebLogin';
+
+  @override
+  String get settingsSvgAuthWebLoginHint =>
+      'サインイン窓で普段どおり Microsoft にサインインします。管理者の許可は不要です。';
+
+  @override
+  String get settingsSvgAuthInteractive => 'Interactive';
+
+  @override
+  String get settingsSvgAuthInteractiveHint =>
+      '自社の Entra アプリ ID で接続します。管理者の許可が必要なことがあります。';
+
+  @override
+  String get settingsSvgUseWebLogin =>
+      'アプリ登録では接続できません。接続方式を WebLogin に切り替えて、もう一度リスト更新を押してください。';
+
+  @override
+  String get settingsSvgPnpMissing => 'PnP.PowerShell が入っていません。自動ではインストールしません。';
+
+  @override
+  String get settingsSvgPnpWebLoginUnavailable =>
+      'インストール済みの PnP.PowerShell では WebLogin が使えません。自動では更新しません。';
+
+  @override
   String get settingsSvgListRequired => 'List のサイト URL と List ID を入力してください。';
 
   @override
@@ -1569,7 +1608,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsSvgSyncFailed => 'リストの更新に失敗しました';
 
   @override
-  String get settingsSvgChecking => '差分を確認しています…';
+  String get settingsSvgChecking =>
+      '差分を確認しています。サインイン窓が開いたら、普段どおり Microsoft にサインインしてください。';
+
+  @override
+  String get settingsSvgSignInFailed =>
+      'Microsoft へのサインインが完了しませんでした。開いたブラウザでサインインしてから、もう一度リスト更新を押してください。';
 
   @override
   String get settingsSvgUpdateTitle => 'リストの更新';
