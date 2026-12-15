@@ -8,12 +8,17 @@
 2. 上記が空のときだけ、この同梱 assets をシード
 3. SharePoint List からの「リスト更新」承認後の同期結果が最新の正
 
-同梱は「初回の巨大差分を避けるための出発点」であり、マスターは常に組織の SharePoint List です。
+同梱は「初回の巨大差分を避けるための出発点」であり、マスターは常に**組織の** SharePoint List です。個人用 OneDrive（`*-my.sharepoint.com/personal/...`）は同梱元に使わないでください。
+
+## 認証・差分判定（方針）
+
+- 接続: `Connect-PnPOnline -Interactive`（MSAL キャッシュがあれば UI なしのことがある）。アプリ専用認証は使わない。
+- 「変更」: List の `Modified` とローカル mtime の比較。ハッシュ比較はしない。
 
 ## リリース前に最新 List を同梱する手順
 
 ```powershell
-# 組織のサイト / List ID を指定して一時フォルダへ同期
+# 組織のサイト / List ID を指定して一時フォルダへ同期（個人サイトは不可）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/sync_svg_list.ps1 `
   -OutDir "preview/assets/bundled_svg_cache" `
   -Site "https://contoso.sharepoint.com/sites/team" `
@@ -25,4 +30,4 @@ cd preview
 flutter build windows
 ```
 
-開発用には `tests/fixtures/optical/svg_cache` 相当の小さなセットを置いています。製品ビルドでは上記で本番 List に差し替えてください。
+現在リポジトリに置いているのは `tests/fixtures/optical/svg_cache` 相当の小さな開発用セットです。組織の本番 List URL が用意できたら上記で差し替えてください。
