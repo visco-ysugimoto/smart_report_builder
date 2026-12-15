@@ -60,7 +60,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    # 初回起動時のみ保存先が空ならシードする部品図。本番は sync_svg_list.ps1 で差し替え可。
+    # 初回起動時のみ保存先が空ならシード。再生成は tools/bundle_svg_cache.ps1（Site/ListId は引数のみ）。
     - assets/bundled_svg_cache/cable_svg/
     - assets/bundled_svg_cache/cam_svg/
     - assets/bundled_svg_cache/led_svg/
