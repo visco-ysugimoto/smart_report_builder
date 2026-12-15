@@ -233,14 +233,14 @@ $_example
     expect(_stagingDirs(root), isEmpty);
   });
 
-  test('removes leftover .srb-case staging folders on the next create', () async {
+  test('removes leftover .srb-case staging without previous on the next create', () async {
     final root = await Directory.systemTemp.createTemp('eval_orphan_');
     addTearDown(() => root.delete(recursive: true));
     final template = Directory('${root.path}\\●新規フォルダ　コピーしてお使いください');
     await Directory('${template.path}\\評価').create(recursive: true);
     final orphan = await Directory('${root.path}\\.srb-case-leftover').create();
-    await Directory('${orphan.path}\\previous').create();
-    await File('${orphan.path}\\previous\\old.txt').writeAsString('stale');
+    await Directory('${orphan.path}\\new').create();
+    await File('${orphan.path}\\new\\scratch.txt').writeAsString('temp');
 
     final cleaned = await cleanupOrphanCaseStaging(root);
     expect(cleaned, 1);
@@ -253,6 +253,69 @@ $_example
       now: DateTime(2027, 11, 4),
     );
     expect(_stagingDirs(root), isEmpty);
+  });
+
+  test('restores previous when create stops after backup rename', () async {
+    final root = await Directory.systemTemp.createTemp('eval_midstop_');
+    addTearDown(() => root.delete(recursive: true));
+    final request = parseEvaluationRequest(_example)!;
+    final caseDir = Directory('${root.path}\\${request.folderName}');
+    // 上書き途中停止: 旧案件は staging/previous にだけあり、案件フォルダは無い。
+    final staging = await Directory('${root.path}\\.srb-case-interrupted').create();
+    await File('${staging.path}\\target.json').writeAsString(
+      jsonEncode({
+        'folderName': request.folderName,
+        'projectNo': request.projectNo,
+      }),
+    );
+    final previous = await Directory('${staging.path}\\previous').create();
+    await File('${previous.path}\\唯一の旧データ.txt').writeAsString('keep-me');
+
+    final cleaned = await cleanupOrphanCaseStaging(root);
+    expect(cleaned, 1);
+    expect(staging.existsSync(), isFalse);
+    expect(caseDir.existsSync(), isTrue);
+    expect(
+      File('${caseDir.path}\\唯一の旧データ.txt').readAsStringSync(),
+      'keep-me',
+    );
+  });
+
+  test('keeps previous when target is unknown after interrupted overwrite', () async {
+    final root = await Directory.systemTemp.createTemp('eval_keep_prev_');
+    addTearDown(() => root.delete(recursive: true));
+    final staging = await Directory('${root.path}\\.srb-case-unknown').create();
+    final previous = await Directory('${staging.path}\\previous').create();
+    await File('${previous.path}\\old.txt').writeAsString('precious');
+
+    final cleaned = await cleanupOrphanCaseStaging(root);
+    expect(cleaned, 0);
+    expect(staging.existsSync(), isTrue);
+    expect(File('${previous.path}\\old.txt').readAsStringSync(), 'precious');
+  });
+
+  test('drops previous only after the new case folder is confirmed', () async {
+    final root = await Directory.systemTemp.createTemp('eval_switched_');
+    addTearDown(() => root.delete(recursive: true));
+    final request = parseEvaluationRequest(_example)!;
+    final caseDir = await Directory(
+      '${root.path}\\${request.folderName}',
+    ).create();
+    await File('${caseDir.path}\\new-marker.txt').writeAsString('switched');
+    final staging = await Directory('${root.path}\\.srb-case-done').create();
+    await File('${staging.path}\\target.json').writeAsString(
+      jsonEncode({
+        'folderName': request.folderName,
+        'projectNo': request.projectNo,
+      }),
+    );
+    await Directory('${staging.path}\\previous').create();
+    await File('${staging.path}\\previous\\old.txt').writeAsString('obsolete');
+
+    final cleaned = await cleanupOrphanCaseStaging(root);
+    expect(cleaned, 1);
+    expect(staging.existsSync(), isFalse);
+    expect(File('${caseDir.path}\\new-marker.txt').existsSync(), isTrue);
   });
 
   test('backs up an existing report and keeps its name', () async {
