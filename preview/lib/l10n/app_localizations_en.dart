@@ -1499,24 +1499,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTooltip => 'Default folders and templates';
 
   @override
-  String get settingsTitle => 'Defaults';
+  String get settingsTitle => 'Folders and templates';
 
   @override
   String get settingsBody =>
-      'Folders and templates you set here are saved and used next time. Leave a field empty to use the built-in default.';
+      'Choose the standard folders and templates for this PC. Empty fields use the built-in defaults shown below. Use Browse to change a path, then Save to keep it for next time.';
 
   @override
   String get settingsCaseRoot => 'Where case folders are created';
 
   @override
-  String get settingsCaseRootHint => 'When empty, this location is used.';
+  String get settingsCaseRootHint =>
+      'Where new evaluation case folders are created. When empty, this PC uses Documents\\01_評価. The line below is the current default path.';
 
   @override
   String get settingsMasterFolder => 'Template folder';
 
   @override
   String get settingsMasterFolderHint =>
-      'When empty, the folder whose name starts with 「●新規フォルダ」 inside the case location is copied.';
+      'Copied when creating a new case. When empty, a folder whose name starts with 「●新規フォルダ」 inside the case root is used.';
 
   @override
   String get settingsLandscapePptx => 'Landscape report template';
@@ -1561,32 +1562,83 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSvgListHint =>
-      'The SharePoint Template Shapes List is the master. Sync downloads it to a local cache.';
+      'Use your organization\'s SharePoint Template Shapes List as the master. Enter the site URL and List ID, then sync to cache drawings on this PC. Do not use a personal OneDrive site.';
 
   @override
   String get settingsSvgListSite => 'List site URL';
 
   @override
+  String get settingsSvgListSiteHint =>
+      'Example: https://contoso.sharepoint.com/sites/team (organization site; sync needs a value)';
+
+  @override
   String get settingsSvgListId => 'List ID (GUID)';
+
+  @override
+  String get settingsSvgListIdHint =>
+      'The List GUID from SharePoint list settings. Sync needs a value.';
+
+  @override
+  String get settingsSvgListRequired =>
+      'Enter both the List site URL and the List ID.';
 
   @override
   String get settingsSvgCache => 'Sync cache folder';
 
   @override
   String get settingsSvgCacheHint =>
-      'If empty, files go under the app svg_cache folder.';
+      'Where synced part drawings are stored. When empty, the app data svg_cache folder is used. The line below is the current default path.';
 
   @override
-  String get settingsSvgSync => 'Sync from List';
+  String get settingsSvgSync => 'Update list';
 
   @override
-  String get settingsSvgSyncing => 'Syncing…';
+  String get settingsSvgSyncing => 'Checking / updating…';
 
   @override
-  String get settingsSvgSyncDone => 'Sync finished';
+  String get settingsSvgSyncDone => 'List cache updated';
 
   @override
-  String get settingsSvgSyncFailed => 'Could not sync from the List';
+  String get settingsSvgSyncFailed => 'Could not update the list cache';
+
+  @override
+  String get settingsSvgChecking => 'Checking for differences…';
+
+  @override
+  String get settingsSvgUpdateTitle => 'Update list cache';
+
+  @override
+  String get settingsSvgUpdateBody =>
+      'The SharePoint list and local cache differ as follows. Update the cache?';
+
+  @override
+  String get settingsSvgUpdateNone => 'The list and cache are already in sync.';
+
+  @override
+  String get settingsSvgUpdateConfirm => 'Update cache';
+
+  @override
+  String settingsSvgAdded(int count) {
+    return 'Added ($count)';
+  }
+
+  @override
+  String settingsSvgChanged(int count) {
+    return 'Changed ($count)';
+  }
+
+  @override
+  String settingsSvgRemoved(int count) {
+    return 'Removed ($count)';
+  }
+
+  @override
+  String get settingsSvgUpdateBadge => 'List updates available';
+
+  @override
+  String settingsSvgMoreItems(int count) {
+    return '$count more';
+  }
 
   @override
   String get settingsLayoutColors => 'Layout colors';

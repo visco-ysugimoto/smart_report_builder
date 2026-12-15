@@ -95,8 +95,18 @@ class AppState extends ChangeNotifier {
   final Map<String, int> _issueCountByPage = {};
   int _issueTotal = 0;
   List<Map<String, dynamic>> _exportIssues = const [];
+  bool _svgListHasUpdates = false;
 
   WorkflowStep get step => _step;
+
+  /// SharePoint List とローカルキャッシュに差分があるとき設定ボタン付近に印を出す。
+  bool get svgListHasUpdates => _svgListHasUpdates;
+
+  void setSvgListHasUpdates(bool value) {
+    if (_svgListHasUpdates == value) return;
+    _svgListHasUpdates = value;
+    notifyListeners();
+  }
 
   /// 展開後の編集を、同じ型の全スライドへ書くか。false はこのスライドだけ。
   bool get editAllSlides => _editAllSlides;

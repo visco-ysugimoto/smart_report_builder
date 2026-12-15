@@ -2807,13 +2807,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTitle.
   ///
   /// In ja, this message translates to:
-  /// **'既定の場所'**
+  /// **'保存先とひな形の設定'**
   String get settingsTitle;
 
   /// No description provided for @settingsBody.
   ///
   /// In ja, this message translates to:
-  /// **'ここで変えた場所とテンプレートは保存され、次回からも使います。空欄は標準の場所です。'**
+  /// **'このPCでの標準の保存先やひな形を決めます。空欄の項目は下に示す標準の場所を使います。「参照」で変更し、「保存」すると次回からも使います。'**
   String get settingsBody;
 
   /// No description provided for @settingsCaseRoot.
@@ -2825,7 +2825,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCaseRootHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄のときは次の場所です。'**
+  /// **'評価レポート一式の案件フォルダを作る場所です。空欄なら、このPCの「ドキュメント\\01_評価」を使います。下の行が現在の標準パスです。'**
   String get settingsCaseRootHint;
 
   /// No description provided for @settingsMasterFolder.
@@ -2837,7 +2837,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsMasterFolderHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄のときは、作成先の中で名前が「●新規フォルダ」で始まるフォルダをコピーします。'**
+  /// **'新しい案件を作るときにコピーするひな形です。空欄なら、作成先の中で名前が「●新規フォルダ」で始まるフォルダを使います。'**
   String get settingsMasterFolderHint;
 
   /// No description provided for @settingsLandscapePptx.
@@ -2921,7 +2921,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgListHint.
   ///
   /// In ja, this message translates to:
-  /// **'基本は SharePoint の「テンプレート図形」List がマスターです。同期するとローカルにキャッシュします。'**
+  /// **'組織の SharePoint「テンプレート図形」List をマスターにします。サイト URL と List ID を入れてから同期すると、このPCにキャッシュします。個人用の OneDrive サイトは使わないでください。'**
   String get settingsSvgListHint;
 
   /// No description provided for @settingsSvgListSite.
@@ -2930,11 +2930,29 @@ abstract class AppLocalizations {
   /// **'List のサイト URL'**
   String get settingsSvgListSite;
 
+  /// No description provided for @settingsSvgListSiteHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: https://例.sharepoint.com/sites/部署名（組織のサイト。空欄のままだと同期できません）'**
+  String get settingsSvgListSiteHint;
+
   /// No description provided for @settingsSvgListId.
   ///
   /// In ja, this message translates to:
   /// **'List ID（GUID）'**
   String get settingsSvgListId;
+
+  /// No description provided for @settingsSvgListIdHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'List の GUID。SharePoint の List 設定から確認します。空欄のままだと同期できません。'**
+  String get settingsSvgListIdHint;
+
+  /// No description provided for @settingsSvgListRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'List のサイト URL と List ID を入力してください。'**
+  String get settingsSvgListRequired;
 
   /// No description provided for @settingsSvgCache.
   ///
@@ -2945,32 +2963,92 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgCacheHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄ならアプリの svg_cache フォルダに保存します。'**
+  /// **'同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。'**
   String get settingsSvgCacheHint;
 
   /// No description provided for @settingsSvgSync.
   ///
   /// In ja, this message translates to:
-  /// **'List から同期'**
+  /// **'リスト更新'**
   String get settingsSvgSync;
 
   /// No description provided for @settingsSvgSyncing.
   ///
   /// In ja, this message translates to:
-  /// **'同期しています…'**
+  /// **'確認・更新しています…'**
   String get settingsSvgSyncing;
 
   /// No description provided for @settingsSvgSyncDone.
   ///
   /// In ja, this message translates to:
-  /// **'同期が完了しました'**
+  /// **'リストを更新しました'**
   String get settingsSvgSyncDone;
 
   /// No description provided for @settingsSvgSyncFailed.
   ///
   /// In ja, this message translates to:
-  /// **'List の同期に失敗しました'**
+  /// **'リストの更新に失敗しました'**
   String get settingsSvgSyncFailed;
+
+  /// No description provided for @settingsSvgChecking.
+  ///
+  /// In ja, this message translates to:
+  /// **'差分を確認しています…'**
+  String get settingsSvgChecking;
+
+  /// No description provided for @settingsSvgUpdateTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストの更新'**
+  String get settingsSvgUpdateTitle;
+
+  /// No description provided for @settingsSvgUpdateBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'SharePoint のリストとキャッシュに次の差分があります。更新しますか？'**
+  String get settingsSvgUpdateBody;
+
+  /// No description provided for @settingsSvgUpdateNone.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストとキャッシュに差分はありません。'**
+  String get settingsSvgUpdateNone;
+
+  /// No description provided for @settingsSvgUpdateConfirm.
+  ///
+  /// In ja, this message translates to:
+  /// **'キャッシュを更新'**
+  String get settingsSvgUpdateConfirm;
+
+  /// No description provided for @settingsSvgAdded.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加 ({count})'**
+  String settingsSvgAdded(int count);
+
+  /// No description provided for @settingsSvgChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'変更 ({count})'**
+  String settingsSvgChanged(int count);
+
+  /// No description provided for @settingsSvgRemoved.
+  ///
+  /// In ja, this message translates to:
+  /// **'削除 ({count})'**
+  String settingsSvgRemoved(int count);
+
+  /// No description provided for @settingsSvgUpdateBadge.
+  ///
+  /// In ja, this message translates to:
+  /// **'リストに更新があります'**
+  String get settingsSvgUpdateBadge;
+
+  /// No description provided for @settingsSvgMoreItems.
+  ///
+  /// In ja, this message translates to:
+  /// **'ほか {count} 件'**
+  String settingsSvgMoreItems(int count);
 
   /// No description provided for @settingsLayoutColors.
   ///

@@ -123,6 +123,25 @@ void main() {
     expect(defaults.templateFor('landscape'), isNull);
     expect(defaults.templateFor('portrait'), isNull);
     expect(defaults.templateFor('16x9'), isNull);
+    expect(defaults.svgListSiteOrDefault, isEmpty);
+    expect(defaults.svgListIdOrDefault, isEmpty);
+    expect(defaultSvgListSite, isEmpty);
+    expect(defaultSvgListId, isEmpty);
+  });
+
+  test('default evaluation root comes from this PC profile at runtime', () {
+    final root = defaultEvaluationRoot();
+    expect(root, contains('01_評価'));
+    final profile = Platform.environment['USERPROFILE'];
+    if (profile != null && profile.isNotEmpty) {
+      expect(root, startsWith(profile));
+      expect(
+        root,
+        endsWith(
+          '${Platform.pathSeparator}Documents${Platform.pathSeparator}01_評価',
+        ),
+      );
+    }
   });
 
   test('saves only the paths that were changed', () async {

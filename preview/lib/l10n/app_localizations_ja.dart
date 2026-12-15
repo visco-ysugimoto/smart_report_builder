@@ -1468,23 +1468,25 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsTooltip => '既定のフォルダとテンプレート';
 
   @override
-  String get settingsTitle => '既定の場所';
+  String get settingsTitle => '保存先とひな形の設定';
 
   @override
-  String get settingsBody => 'ここで変えた場所とテンプレートは保存され、次回からも使います。空欄は標準の場所です。';
+  String get settingsBody =>
+      'このPCでの標準の保存先やひな形を決めます。空欄の項目は下に示す標準の場所を使います。「参照」で変更し、「保存」すると次回からも使います。';
 
   @override
   String get settingsCaseRoot => '案件フォルダの作成先';
 
   @override
-  String get settingsCaseRootHint => '空欄のときは次の場所です。';
+  String get settingsCaseRootHint =>
+      '評価レポート一式の案件フォルダを作る場所です。空欄なら、このPCの「ドキュメント\\01_評価」を使います。下の行が現在の標準パスです。';
 
   @override
   String get settingsMasterFolder => 'ひな形フォルダ';
 
   @override
   String get settingsMasterFolderHint =>
-      '空欄のときは、作成先の中で名前が「●新規フォルダ」で始まるフォルダをコピーします。';
+      '新しい案件を作るときにコピーするひな形です。空欄なら、作成先の中で名前が「●新規フォルダ」で始まるフォルダを使います。';
 
   @override
   String get settingsLandscapePptx => '評価レポート 横のテンプレート';
@@ -1528,31 +1530,81 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get settingsSvgListHint =>
-      '基本は SharePoint の「テンプレート図形」List がマスターです。同期するとローカルにキャッシュします。';
+      '組織の SharePoint「テンプレート図形」List をマスターにします。サイト URL と List ID を入れてから同期すると、このPCにキャッシュします。個人用の OneDrive サイトは使わないでください。';
 
   @override
   String get settingsSvgListSite => 'List のサイト URL';
 
   @override
+  String get settingsSvgListSiteHint =>
+      '例: https://例.sharepoint.com/sites/部署名（組織のサイト。空欄のままだと同期できません）';
+
+  @override
   String get settingsSvgListId => 'List ID（GUID）';
+
+  @override
+  String get settingsSvgListIdHint =>
+      'List の GUID。SharePoint の List 設定から確認します。空欄のままだと同期できません。';
+
+  @override
+  String get settingsSvgListRequired => 'List のサイト URL と List ID を入力してください。';
 
   @override
   String get settingsSvgCache => '同期キャッシュ先';
 
   @override
-  String get settingsSvgCacheHint => '空欄ならアプリの svg_cache フォルダに保存します。';
+  String get settingsSvgCacheHint =>
+      '同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。';
 
   @override
-  String get settingsSvgSync => 'List から同期';
+  String get settingsSvgSync => 'リスト更新';
 
   @override
-  String get settingsSvgSyncing => '同期しています…';
+  String get settingsSvgSyncing => '確認・更新しています…';
 
   @override
-  String get settingsSvgSyncDone => '同期が完了しました';
+  String get settingsSvgSyncDone => 'リストを更新しました';
 
   @override
-  String get settingsSvgSyncFailed => 'List の同期に失敗しました';
+  String get settingsSvgSyncFailed => 'リストの更新に失敗しました';
+
+  @override
+  String get settingsSvgChecking => '差分を確認しています…';
+
+  @override
+  String get settingsSvgUpdateTitle => 'リストの更新';
+
+  @override
+  String get settingsSvgUpdateBody => 'SharePoint のリストとキャッシュに次の差分があります。更新しますか？';
+
+  @override
+  String get settingsSvgUpdateNone => 'リストとキャッシュに差分はありません。';
+
+  @override
+  String get settingsSvgUpdateConfirm => 'キャッシュを更新';
+
+  @override
+  String settingsSvgAdded(int count) {
+    return '追加 ($count)';
+  }
+
+  @override
+  String settingsSvgChanged(int count) {
+    return '変更 ($count)';
+  }
+
+  @override
+  String settingsSvgRemoved(int count) {
+    return '削除 ($count)';
+  }
+
+  @override
+  String get settingsSvgUpdateBadge => 'リストに更新があります';
+
+  @override
+  String settingsSvgMoreItems(int count) {
+    return 'ほか $count 件';
+  }
 
   @override
   String get settingsLayoutColors => 'レイアウトの色';

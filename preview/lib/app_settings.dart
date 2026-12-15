@@ -10,9 +10,9 @@ import 'package:smart_report_preview/optical_layout.dart'
 const svgSourceOnline = 'online';
 const svgSourceOffline = 'offline';
 
-const defaultSvgListSite =
-    'https://viscotech-my.sharepoint.com/personal/ysugimoto_visco-tech_com';
-const defaultSvgListId = '9368fc65-4cf5-4bfd-9dbe-3519212e3209';
+/// 配布物に個人の SharePoint を埋め込まない。設定画面で組織の URL / ID を入れる。
+const defaultSvgListSite = '';
+const defaultSvgListId = '';
 
 const defaultDimColor = '#C000C0';
 const defaultAxisColor = '#0070C0';

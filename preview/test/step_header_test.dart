@@ -81,13 +81,29 @@ void main() {
     await tester.tap(find.byKey(const Key('header-settings')));
     await tester.pumpAndSettle();
 
-    expect(find.text('既定の場所'), findsOneWidget);
+    expect(find.text('保存先とひな形の設定'), findsOneWidget);
     expect(find.text('ひな形フォルダ'), findsOneWidget);
     expect(find.text('評価レポート 横のテンプレート'), findsOneWidget);
     expect(find.text('評価レポート 縦のテンプレート'), findsOneWidget);
     await tester.tap(find.text('キャンセル'));
     await tester.pumpAndSettle();
-    expect(find.text('既定の場所'), findsNothing);
+    expect(find.text('保存先とひな形の設定'), findsNothing);
+  });
+
+  testWidgets('shows an update badge near settings when the list differs', (
+    tester,
+  ) async {
+    final state = AppState();
+    await pumpAtDesktopSize(tester, state);
+    expect(find.byKey(const Key('header-settings-update-badge')), findsNothing);
+
+    state.setSvgListHasUpdates(true);
+    await tester.pump();
+    expect(find.byKey(const Key('header-settings-update-badge')), findsOneWidget);
+
+    state.setSvgListHasUpdates(false);
+    await tester.pump();
+    expect(find.byKey(const Key('header-settings-update-badge')), findsNothing);
   });
 
   testWidgets('opens a finished step and leaves a later step closed', (

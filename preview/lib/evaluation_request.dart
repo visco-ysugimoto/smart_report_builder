@@ -139,7 +139,9 @@ String formatCoverDate(DateTime date) {
   return '$year/$month/$day';
 }
 
-/// `Documents\01_評価`。テストでは使わず、画面の初期値だけに使う。
+/// 案件フォルダの標準作成先（このPCの `Documents\01_評価`）。
+///
+/// 実行環境のユーザープロファイルから組み立てる。個人名の直書きはしない。
 String defaultEvaluationRoot() {
   final profile = Platform.environment['USERPROFILE'];
   if (profile != null && profile.isNotEmpty) {
@@ -149,7 +151,13 @@ String defaultEvaluationRoot() {
   if (home != null && home.isNotEmpty) {
     return '$home${Platform.pathSeparator}Documents${Platform.pathSeparator}01_評価';
   }
-  return r'C:\Users\ysugimoto.VISCO\Documents\01_評価';
+  // プロファイルが取れないときの汎用フォールバック（個人アカウント名を埋め込まない）
+  if (Platform.isWindows) {
+    final drive = Platform.environment['SystemDrive'] ?? 'C:';
+    return '$drive${Platform.pathSeparator}Users${Platform.pathSeparator}Public'
+        '${Platform.pathSeparator}Documents${Platform.pathSeparator}01_評価';
+  }
+  return '${Platform.pathSeparator}tmp${Platform.pathSeparator}01_評価';
 }
 
 String formatYyMmDd(DateTime date) {
