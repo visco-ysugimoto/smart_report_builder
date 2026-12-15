@@ -45,6 +45,46 @@ void main() {
     expect(diff.hasUpdates, isFalse);
   });
 
+  test('treats empty or failed SharePoint fetch as not ok without removals', () {
+    final empty = SvgListDiff.fromJson({
+      'ok': false,
+      'error': 'empty_or_fetch_failed',
+      'message': 'SharePoint list fetch failed or returned empty',
+      'added': <String>[],
+      'changed': <String>[],
+      'removed': <String>[],
+      'remote_count': 0,
+      'local_count': 12,
+      'has_updates': false,
+    });
+    expect(empty.ok, isFalse);
+    expect(empty.removed, isEmpty);
+    expect(empty.hasUpdates, isFalse);
+
+    final failed = SvgListDiff.fromJson({
+      'ok': false,
+      'error': 'list_fetch_failed',
+      'added': <String>[],
+      'changed': <String>[],
+      'removed': <String>['cam_svg/should_not_apply.svg'],
+      'remote_count': 0,
+      'local_count': 3,
+      'has_updates': false,
+    });
+    expect(failed.ok, isFalse);
+    // 失敗ペイロードの removed は同期適用に使わない（ok=false）
+    expect(SvgListDiff.tryParse(jsonEncode({
+      'ok': false,
+      'error': 'empty_or_fetch_failed',
+      'removed': ['cam_svg/a.svg'],
+      'added': <String>[],
+      'changed': <String>[],
+      'remote_count': 0,
+      'local_count': 1,
+      'has_updates': false,
+    }))!.ok, isFalse);
+  });
+
   test('seeds bundled assets only when the cache folder has no svg', () async {
     final root = await Directory.systemTemp.createTemp('bundled-svg-seed');
     addTearDown(() => root.delete(recursive: true));

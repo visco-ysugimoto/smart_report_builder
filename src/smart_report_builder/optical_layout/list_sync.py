@@ -30,6 +30,7 @@ def _run_script(
     check_only: bool,
     prune: bool,
     timeout_sec: int,
+    approved_removed: list[str] | None = None,
 ) -> tuple[int, str, dict[str, object] | None]:
     script = sync_script_path()
     if not script.is_file():
@@ -56,6 +57,16 @@ def _run_script(
         cmd.append("-CheckOnly")
     if prune:
         cmd.append("-Prune")
+    if approved_removed is not None:
+        approved_path = out_dir / "approved_removed.json"
+        approved_path.write_text(
+            json.dumps(
+                [str(p).replace("\\", "/") for p in approved_removed],
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        cmd.extend(["-ApprovedRemovedJson", str(approved_path)])
     try:
         proc = subprocess.run(
             cmd,
@@ -92,6 +103,7 @@ def sync_svg_list(
     list_id: str = DEFAULT_LIST_ID,
     timeout_sec: int = 3600,
     prune: bool = True,
+    approved_removed: list[str] | None = None,
 ) -> tuple[int, str]:
     """List を out_dir に同期する。(exit_code, 結合ログ)。"""
     if not str(site).strip() or not str(list_id).strip():
@@ -103,6 +115,7 @@ def sync_svg_list(
         check_only=False,
         prune=prune,
         timeout_sec=timeout_sec,
+        approved_removed=approved_removed,
     )
     return code, text
 
@@ -144,6 +157,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="同期後にリモートに無いローカル SVG を残す",
     )
+    p.add_argument(
+        "--approved-removed-json",
+        default="",
+        help="承認済み削除パスの JSON 配列ファイル（指定時はこの一覧だけ削除）",
+    )
     a = p.parse_args(argv)
     if a.check_only:
         code, payload, text = check_svg_list(a.out, a.site, a.list_id)
@@ -152,8 +170,23 @@ def main(argv: list[str] | None = None) -> int:
         elif text:
             sys.stdout.write(text if text.endswith("\n") else text + "\n")
         return code
+    approved: list[str] | None = None
+    if str(a.approved_removed_json).strip():
+        path = Path(a.approved_removed_json)
+        try:
+            decoded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(decoded, list):
+                approved = [str(item) for item in decoded]
+            else:
+                return 1
+        except (OSError, json.JSONDecodeError):
+            return 1
     code, text = sync_svg_list(
-        a.out, a.site, a.list_id, prune=not a.no_prune
+        a.out,
+        a.site,
+        a.list_id,
+        prune=not a.no_prune,
+        approved_removed=approved,
     )
     if text:
         sys.stdout.write(text if text.endswith("\n") else text + "\n")

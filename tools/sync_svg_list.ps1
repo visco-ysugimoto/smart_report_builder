@@ -9,6 +9,7 @@ param(
   [Parameter(Mandatory=$true)][string]$ListId,
   [string]$Log = '',
   [string]$ResultJson = '',
+  [string]$ApprovedRemovedJson = '',
   [switch]$CheckOnly,
   [switch]$Prune
 )
@@ -74,15 +75,47 @@ try {
 Log "connected site=$Site list=$ListId out=$OutDir checkOnly=$CheckOnly"
 
 $all = @()
+$fetchFailed = $false
 $ErrorActionPreference = 'Continue'
 for ($q = 0; $q -lt 8; $q++) {
-  try { $all = @(Get-PnPListItem -List $ListId -PageSize 500) } catch { $all = @() }
+  try {
+    $all = @(Get-PnPListItem -List $ListId -PageSize 500)
+    $fetchFailed = $false
+  } catch {
+    $all = @()
+    $fetchFailed = $true
+  }
   if ($all.Count -ge 1) { break }
   if ($CheckOnly) { break }
   Start-Sleep 4
 }
 $ErrorActionPreference = 'Stop'
-Log "items=$($all.Count)"
+Log "items=$($all.Count) fetchFailed=$fetchFailed"
+
+# ローカル件数は中止判定の結果にも載せる
+$localCountEarly = 0
+Get-ChildItem -Path $OutDir -Recurse -Filter *.svg -File -ErrorAction SilentlyContinue | ForEach-Object {
+  $relEarly = $_.FullName.Substring((Resolve-Path $OutDir).Path.Length).TrimStart('\','/').Replace('\','/')
+  if (-not $relEarly.StartsWith('_')) { $localCountEarly++ }
+}
+
+# 取得失敗・空応答では「一覧が空＝全部削除」とみなさず中止（ローカルは触らない）
+if ($fetchFailed -or $all.Count -eq 0) {
+  $msg = if ($fetchFailed) { 'list_fetch_failed' } else { 'empty_or_fetch_failed' }
+  Log "ABORT $msg (no download, no prune)"
+  Write-Result @{
+    ok = $false
+    error = $msg
+    message = "SharePoint list fetch failed or returned empty; sync aborted without deleting local files"
+    added = @()
+    changed = @()
+    removed = @()
+    remote_count = 0
+    local_count = $localCountEarly
+    has_updates = $false
+  }
+  exit 3
+}
 
 # remote: relative path -> @{ Url=...; Modified=DateTime }
 $remote = @{}
@@ -192,20 +225,56 @@ foreach ($rel in $remote.Keys) {
   }
 }
 
-if ($Prune) {
-  foreach ($rel in $removed) {
+# 削除は承認済み差分に限定。無ければ CLI の -Prune 時のみ計算差分を使う。
+$toPrune = @()
+$usedApproved = $false
+if ($ApprovedRemovedJson -and (Test-Path -LiteralPath $ApprovedRemovedJson)) {
+  try {
+    $raw = Get-Content -LiteralPath $ApprovedRemovedJson -Raw -Encoding UTF8
+    $parsed = $raw | ConvertFrom-Json
+    if ($null -ne $parsed) {
+      $toPrune = @($parsed | ForEach-Object { [string]$_ })
+      $usedApproved = $true
+    }
+  } catch {
+    Log "ABORT approved_removed_json_invalid"
+    Write-Result @{
+      ok = $false
+      error = 'approved_removed_json_invalid'
+      message = $_.Exception.Message
+      added = $added
+      changed = $changed
+      removed = @()
+      remote_count = $remote.Count
+      local_count = $local.Count
+      has_updates = $false
+    }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    exit 4
+  }
+} elseif ($Prune) {
+  $toPrune = @($removed)
+}
+$toPrune = @($toPrune | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Replace('\','/') } | Sort-Object -Unique)
+
+$pruned = 0
+if ($usedApproved -or $Prune) {
+  foreach ($rel in $toPrune) {
     $path = Join-Path $OutDir ($rel -replace '/', [IO.Path]::DirectorySeparatorChar)
     if (Test-Path -LiteralPath $path) {
       Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
       Log "PRUNE $rel"
+      $pruned++
     }
   }
 }
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-Log "DONE ok=$ok skip=$skip fail=$fail pruned=$($removed.Count)"
+Log "DONE ok=$ok skip=$skip fail=$fail pruned=$pruned approved=$usedApproved"
 $diff.synced_ok = $ok
 $diff.synced_fail = $fail
+$diff.pruned = $pruned
+$diff.prune_approved_only = $usedApproved
 Write-Result $diff
 if ($fail -gt 0 -and $ok -eq 0) { exit 1 }
 exit 0

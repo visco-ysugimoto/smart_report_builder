@@ -20,6 +20,33 @@ def local_svg_rel_paths(cache_dir: str | Path) -> set[str]:
     return found
 
 
+def should_abort_on_remote_fetch(*, fetch_failed: bool, remote_count: int) -> bool:
+    """取得失敗や空応答では同期も削除も進めない。"""
+    return bool(fetch_failed) or int(remote_count) <= 0
+
+
+def prune_paths_for_sync(
+    *,
+    approved_removed: list[str] | None,
+    computed_removed: list[str] | None = None,
+    allow_computed_without_approval: bool = False,
+) -> list[str]:
+    """ローカル削除対象。
+
+    UI 承認後は [approved_removed] のみ。承認リストが無い CLI では
+    [allow_computed_without_approval] が真のときだけ計算差分を使う。
+    """
+    if approved_removed is not None:
+        return sorted(
+            {str(p).replace("\\", "/") for p in approved_removed if str(p).strip()}
+        )
+    if allow_computed_without_approval and computed_removed:
+        return sorted(
+            {str(p).replace("\\", "/") for p in computed_removed if str(p).strip()}
+        )
+    return []
+
+
 def diff_svg_lists(
     *,
     remote_paths: set[str] | list[str],

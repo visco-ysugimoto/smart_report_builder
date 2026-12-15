@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -318,7 +319,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         setState(() => _syncing = false);
         return;
       }
-      await _applySync(out: out, site: ids.site, listId: ids.listId);
+      await _applySync(
+        out: out,
+        site: ids.site,
+        listId: ids.listId,
+        approvedRemoved: diff.removed,
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -384,6 +390,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     required String out,
     required String site,
     required String listId,
+    required List<String> approvedRemoved,
   }) async {
     final l10n = AppLocalizations.of(context);
     setState(() {
@@ -393,6 +400,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     });
     try {
       await Directory(out).create(recursive: true);
+      final approvedFile = File(
+        '$out${Platform.pathSeparator}approved_removed.json',
+      );
+      await approvedFile.writeAsString(jsonEncode(approvedRemoved));
       final python = pythonExecutableNearLayout(
             '${Directory.current.path}${Platform.pathSeparator}layout.json',
           ) ??
@@ -405,6 +416,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         site,
         '--list-id',
         listId,
+        '--approved-removed-json',
+        approvedFile.path,
       ]);
       if (!mounted) return;
       final note = result.stdout.toString().trim().isNotEmpty

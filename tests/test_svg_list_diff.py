@@ -9,6 +9,8 @@ from smart_report_builder.optical_layout.list_sync import sync_script_path
 from smart_report_builder.optical_layout.svg_list_diff import (
     diff_svg_lists,
     local_svg_rel_paths,
+    prune_paths_for_sync,
+    should_abort_on_remote_fetch,
 )
 
 
@@ -61,3 +63,40 @@ def test_diff_svg_lists_from_cache_dir(tmp_path: Path) -> None:
 def test_sync_script_path_exists() -> None:
     assert sync_script_path().name == "sync_svg_list.ps1"
     assert sync_script_path().is_file()
+
+
+def test_abort_on_fetch_failure_or_empty_response() -> None:
+    assert should_abort_on_remote_fetch(fetch_failed=True, remote_count=10) is True
+    assert should_abort_on_remote_fetch(fetch_failed=False, remote_count=0) is True
+    assert should_abort_on_remote_fetch(fetch_failed=False, remote_count=3) is False
+
+
+def test_prune_only_approved_removed_paths() -> None:
+    approved = ["cam_svg/old_1.svg", "led_svg/gone_1.svg"]
+    computed = ["cam_svg/old_1.svg", "cam_svg/extra_unapproved.svg"]
+    assert prune_paths_for_sync(
+        approved_removed=approved,
+        computed_removed=computed,
+    ) == ["cam_svg/old_1.svg", "led_svg/gone_1.svg"]
+    # 承認リスト無しでは誤って計算差分を消さない
+    assert prune_paths_for_sync(approved_removed=None, computed_removed=computed) == []
+    assert prune_paths_for_sync(
+        approved_removed=None,
+        computed_removed=computed,
+        allow_computed_without_approval=True,
+    ) == sorted(computed)
+    # 空の承認リストは「削除ゼロ」
+    assert prune_paths_for_sync(approved_removed=[], computed_removed=computed) == []
+
+
+def test_empty_remote_must_not_imply_delete_all(tmp_path: Path) -> None:
+    (tmp_path / "cam_svg").mkdir()
+    (tmp_path / "cam_svg" / "keep_1.svg").write_text("<svg/>", encoding="utf-8")
+    # 取得失敗・空応答相当: abort なら diff の removed を適用しない
+    assert should_abort_on_remote_fetch(fetch_failed=False, remote_count=0) is True
+    dangerous = diff_svg_lists(remote_paths=set(), cache_dir=tmp_path)
+    assert dangerous["removed"] == ["cam_svg/keep_1.svg"]
+    assert prune_paths_for_sync(
+        approved_removed=None,
+        computed_removed=list(dangerous["removed"]),
+    ) == []
