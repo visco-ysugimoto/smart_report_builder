@@ -1,11 +1,12 @@
 ﻿# sync_svg_list.ps1 : SharePoint の「テンプレート図形」List をローカル svg_cache に同期(読み取りのみ)
 # 使い方:
-#   powershell -File sync_svg_list.ps1 -OutDir "C:\...\svg_cache"
-#   (-Site / -ListId は省略時に本番 List)
+#   powershell -File sync_svg_list.ps1 -OutDir "C:\...\svg_cache" `
+#     -Site "https://contoso.sharepoint.com/sites/team" -ListId "<GUID>"
+# (-Site / -ListId は必須。個人サイトの既定値は埋め込まない)
 param(
   [Parameter(Mandatory=$true)][string]$OutDir,
-  [string]$Site = 'https://viscotech-my.sharepoint.com/personal/ysugimoto_visco-tech_com',
-  [string]$ListId = '9368fc65-4cf5-4bfd-9dbe-3519212e3209',
+  [Parameter(Mandatory=$true)][string]$Site,
+  [Parameter(Mandatory=$true)][string]$ListId,
   [string]$Log = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -83,7 +84,8 @@ foreach ($it in $all) {
         if ($a.FileName -eq $attName) { $url = $a.ServerRelativeUrl; break }
       }
       if (-not $url) {
-        $url = "/personal/ysugimoto_visco-tech_com/Lists/List/Attachments/$($it.Id)/$attName"
+        $sitePath = ([Uri]$Site).AbsolutePath.TrimEnd('/')
+        $url = "$sitePath/Lists/List/Attachments/$($it.Id)/$attName"
       }
       $local = Join-Path $destDir ($name + '.svg')
       $tmpFile = Join-Path $tmp ($name + '.svg')

@@ -2741,13 +2741,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTitle.
   ///
   /// In ja, this message translates to:
-  /// **'既定の場所'**
+  /// **'保存先とひな形の設定'**
   String get settingsTitle;
 
   /// No description provided for @settingsBody.
   ///
   /// In ja, this message translates to:
-  /// **'ここで変えた場所とテンプレートは保存され、次回からも使います。空欄は標準の場所です。'**
+  /// **'このPCでの標準の保存先やひな形を決めます。空欄の項目は下に示す標準の場所を使います。「参照」で変更し、「保存」すると次回からも使います。'**
   String get settingsBody;
 
   /// No description provided for @settingsCaseRoot.
@@ -2759,7 +2759,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCaseRootHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄のときは次の場所です。'**
+  /// **'評価レポート一式の案件フォルダを作る場所です。空欄なら、このPCの「ドキュメント\\01_評価」を使います。下の行が現在の標準パスです。'**
   String get settingsCaseRootHint;
 
   /// No description provided for @settingsMasterFolder.
@@ -2771,7 +2771,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsMasterFolderHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄のときは、作成先の中で名前が「●新規フォルダ」で始まるフォルダをコピーします。'**
+  /// **'新しい案件を作るときにコピーするひな形です。空欄なら、作成先の中で名前が「●新規フォルダ」で始まるフォルダを使います。'**
   String get settingsMasterFolderHint;
 
   /// No description provided for @settingsLandscapePptx.
@@ -2855,7 +2855,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgListHint.
   ///
   /// In ja, this message translates to:
-  /// **'基本は SharePoint の「テンプレート図形」List がマスターです。同期するとローカルにキャッシュします。'**
+  /// **'組織の SharePoint「テンプレート図形」List をマスターにします。サイト URL と List ID を入れてから同期すると、このPCにキャッシュします。個人用の OneDrive サイトは使わないでください。'**
   String get settingsSvgListHint;
 
   /// No description provided for @settingsSvgListSite.
@@ -2864,11 +2864,29 @@ abstract class AppLocalizations {
   /// **'List のサイト URL'**
   String get settingsSvgListSite;
 
+  /// No description provided for @settingsSvgListSiteHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: https://例.sharepoint.com/sites/部署名（組織のサイト。空欄のままだと同期できません）'**
+  String get settingsSvgListSiteHint;
+
   /// No description provided for @settingsSvgListId.
   ///
   /// In ja, this message translates to:
   /// **'List ID（GUID）'**
   String get settingsSvgListId;
+
+  /// No description provided for @settingsSvgListIdHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'List の GUID。SharePoint の List 設定から確認します。空欄のままだと同期できません。'**
+  String get settingsSvgListIdHint;
+
+  /// No description provided for @settingsSvgListRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'List のサイト URL と List ID を入力してください。'**
+  String get settingsSvgListRequired;
 
   /// No description provided for @settingsSvgCache.
   ///
@@ -2879,7 +2897,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgCacheHint.
   ///
   /// In ja, this message translates to:
-  /// **'空欄ならアプリの svg_cache フォルダに保存します。'**
+  /// **'同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。'**
   String get settingsSvgCacheHint;
 
   /// No description provided for @settingsSvgSync.

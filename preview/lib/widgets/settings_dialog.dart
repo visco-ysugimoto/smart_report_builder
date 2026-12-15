@@ -87,7 +87,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               const SizedBox(height: 16),
               _PathField(
                 label: l10n.settingsCaseRoot,
-                hint: '${l10n.settingsCaseRootHint}\n${defaultEvaluationRoot()}',
+                hint:
+                    '${l10n.settingsCaseRootHint}\n${defaultEvaluationRoot()}',
                 controller: _caseRoot,
                 onBrowse: () => _browseFolder(_caseRoot),
                 onReset: () => _caseRoot.clear(),
@@ -138,17 +139,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 const SizedBox(height: 8),
                 _TextField(
                   label: l10n.settingsSvgListSite,
-                  hint: defaultSvgListSite,
+                  hint: l10n.settingsSvgListSiteHint,
                   controller: _svgListSite,
                 ),
                 _TextField(
                   label: l10n.settingsSvgListId,
-                  hint: defaultSvgListId,
+                  hint: l10n.settingsSvgListIdHint,
                   controller: _svgListId,
                 ),
                 _PathField(
                   label: l10n.settingsSvgCache,
-                  hint: '${l10n.settingsSvgCacheHint}\n${defaultOnlineSvgCache()}',
+                  hint:
+                      '${l10n.settingsSvgCacheHint}\n${defaultOnlineSvgCache()}',
                   controller: _svgRoot,
                   onBrowse: () => _browseFolder(_svgRoot),
                   onReset: () => _svgRoot.clear(),
@@ -277,6 +279,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       final listId = _svgListId.text.trim().isEmpty
           ? defaultSvgListId
           : _svgListId.text.trim();
+      if (site.isEmpty || listId.isEmpty) {
+        setState(() {
+          _syncing = false;
+          _error = l10n.settingsSvgListRequired;
+        });
+        return;
+      }
       final result = await reportSession.run(python, [
         'sync-svg-list',
         '--out',
