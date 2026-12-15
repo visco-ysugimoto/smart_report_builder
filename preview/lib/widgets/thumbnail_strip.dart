@@ -120,27 +120,41 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
               children: [
                 const Icon(Icons.view_carousel_outlined, size: 18),
                 const SizedBox(width: 6),
-                Text(
-                  l10n.slides,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const Spacer(),
-                if (state.issueTotal > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ActionChip(
-                      key: const Key('timeline-issue-summary'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(
-                        Icons.warning_amber_rounded,
-                        size: 16,
-                      ),
-                      label: Text(l10n.timelineIssueSummary(state.issueTotal)),
-                      onPressed: () => _openIssueDialog(context, state),
+                Flexible(
+                  child: Text(
+                    l10n.slides,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                ),
+                if (state.issueTotal > 0) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 2,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: ActionChip(
+                        key: const Key('timeline-issue-summary'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        avatar: const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          l10n.timelineIssueSummary(state.issueTotal),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: () => _openIssueDialog(context, state),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
                 Text(
                   l10n.imageCount(slides.length),
                   style: Theme.of(context).textTheme.labelSmall,
