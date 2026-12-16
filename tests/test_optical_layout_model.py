@@ -76,3 +76,27 @@ def test_parse_part_marks_and_wd():
     assert "JOIN_MARK" not in lens.clean_svg and "<text" not in lens.clean_svg
     x0, y0, x1, y1 = lens.content_box()
     assert 0 <= x0 < x1 <= lens.w and 0 <= y0 < y1 <= lens.h
+
+
+def test_library_retries_missing_part_after_sync(tmp_path):
+    """リスト同期前の「図なし」を、同期後の再試行で拾えること。"""
+    import os
+
+    root = tmp_path / "svg_cache"
+    cam = root / "cam_svg"
+    cam.mkdir(parents=True)
+    stamp = root / "sync_result.json"
+    stamp.write_text('{"ok":true}', encoding="utf-8")
+    os.utime(stamp, (1_700_000_000, 1_700_000_000))
+    lib = PartLibrary(root)
+    assert lib.part("CAM-NEW", 1) is None
+    assert lib.resolve("CAM-NEW", "camera").model == ""
+
+    src = next((SVG_ROOT / "cam_svg").glob("*_1.svg"))
+    (cam / "CAM-NEW_1.svg").write_bytes(src.read_bytes())
+    stamp.write_text('{"ok":true,"n":1}', encoding="utf-8")
+    os.utime(stamp, (1_700_000_100, 1_700_000_100))
+
+    assert lib.part("CAM-NEW", 1) is not None
+    assert "CAM-NEW" in lib.models()["camera"]
+    assert lib.resolve("CAM-NEW", "camera").model == "CAM-NEW"

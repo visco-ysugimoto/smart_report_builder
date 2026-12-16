@@ -44,7 +44,15 @@ def library(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) 
     root = str(resolve_svg_root(spec, svg_root).resolve())
     if root not in _LIBS:
         _LIBS[root] = PartLibrary(root)
+    else:
+        # 別プロセスのリスト同期で svg_cache が更新されても、同じセッションで拾う
+        _LIBS[root]._refresh_if_stale()
     return _LIBS[root]
+
+
+def clear_libraries() -> None:
+    """プロセス内の PartLibrary キャッシュを捨てる。"""
+    _LIBS.clear()
 
 
 def build_layout(spec: LayoutSpec, svg_root: str | Path | None = None) -> dict[str, StageLayout]:
@@ -319,4 +327,5 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
 
 
 __all__ = ["read_layout_spec", "build_layout", "layout_to_dict", "fill_layout_slides", "layout_preview",
+           "clear_libraries",
            "stage_scene", "resolve_svg_root"]
