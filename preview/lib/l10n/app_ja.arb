@@ -526,7 +526,23 @@
   "settingsSvgCache": "同期キャッシュ先",
   "settingsSvgCacheHint": "同期した部品図の保存先です。空欄ならアプリのデータフォルダ内の svg_cache を使います。下の行が現在の標準パスです。",
   "settingsSvgSync": "リスト更新",
-  "settingsSvgSyncing": "確認・更新しています…",
+  "settingsSvgSyncing": "図形を取得しています。終わるまで数分かかることがあります。この画面は開いたままにしてください。",
+  "settingsSvgSyncProgressPrepare": "図の一覧を確認しています… {percent}%（{done} / {total}）",
+  "@settingsSvgSyncProgressPrepare": {
+    "placeholders": {
+      "percent": {"type": "int"},
+      "done": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
+  "settingsSvgSyncProgressDownload": "図形を取得しています… {percent}%（{done} / {total}）。この画面は開いたままにしてください。",
+  "@settingsSvgSyncProgressDownload": {
+    "placeholders": {
+      "percent": {"type": "int"},
+      "done": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
   "settingsSvgSyncDone": "リストを更新しました",
   "settingsSvgSyncFailed": "リストの更新に失敗しました",
   "settingsSvgChecking": "差分を確認しています。サインイン窓が開いたら、普段どおり Microsoft にサインインしてください。",

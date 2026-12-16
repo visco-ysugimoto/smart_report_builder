@@ -230,6 +230,7 @@ if (-not $ResultJson) {
   if ($CheckOnly) { $ResultJson = Join-Path $OutDir 'check_list.json' }
   else { $ResultJson = Join-Path $OutDir 'sync_result.json' }
 }
+$ProgressJson = Join-Path (Split-Path -Parent $OutDir) ((Split-Path -Leaf $OutDir) + '.progress.json')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not $CheckOnly -and (Test-Path -LiteralPath $Log)) { Remove-Item -LiteralPath $Log -Force }
@@ -245,6 +246,18 @@ function Write-Result($obj) {
   if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
   [IO.File]::WriteAllText($ResultJson, $json, (New-Object Text.UTF8Encoding($false)))
   Write-Output $json
+}
+function Write-SyncProgress([string]$phase, [int]$done, [int]$total) {
+  if (-not $ProgressJson) { return }
+  $pct = 0
+  if ($total -gt 0) {
+    $pct = [int][math]::Floor((100.0 * $done) / $total)
+    if ($pct -gt 100) { $pct = 100 }
+  }
+  $json = '{"phase":"' + $phase + '","done":' + $done + ',"total":' + $total + ',"percent":' + $pct + '}'
+  try {
+    [IO.File]::WriteAllText($ProgressJson, $json, (New-Object Text.UTF8Encoding($false)))
+  } catch {}
 }
 function Fail-Result([string]$code, [string]$message, [int]$exitCode, [int]$localCount = 0) {
   Log "ABORT $code $message"
@@ -337,7 +350,12 @@ if ($fetchFailed -or $all.Count -eq 0) {
 
 $remote = @{}
 $invalid = [IO.Path]::GetInvalidFileNameChars()
+$itemIndex = 0
 foreach ($it in $all) {
+  $itemIndex++
+  if (-not $CheckOnly -and (($itemIndex % 10 -eq 0) -or ($itemIndex -eq $all.Count))) {
+    Write-SyncProgress 'prepare' $itemIndex $all.Count
+  }
   $model = [string]$it[$fModel]
   $cat = [string]$it[$fCat]
   if (-not $model) { continue }
@@ -458,21 +476,28 @@ function Save-OneFile([string]$rel, [string]$url, [string]$tmpName) {
 $failed = [ordered]@{}
 $seq = 0
 $relList = @($remote.Keys)
+Log "download start files=$($relList.Count)"
+Write-SyncProgress 'download' 0 $relList.Count
 foreach ($rel in $relList) {
   $seq++
   $err = Save-OneFile $rel ([string]$remote[$rel].Url) ('f{0}.svg' -f $seq)
   if ($err) { $failed[$rel] = $err }
-  if ($seq % 100 -eq 0) { Log "progress $seq/$($relList.Count) failed=$($failed.Count)" }
+  Write-SyncProgress 'download' $seq $relList.Count
+  if (($seq % 25 -eq 0) -or ($seq -eq $relList.Count)) {
+    Log "progress $seq/$($relList.Count) failed=$($failed.Count)"
+  }
 }
 if ($failed.Count -gt 0) {
   Log "retry $($failed.Count) failed downloads with a fresh connection"
   try { Connect-List $AuthMode } catch { Log "reconnect failed: $($_.Exception.Message)" }
   $still = @{}
   $seq = 0
+  $retryTotal = @($failed.Keys).Count
   foreach ($rel in @($failed.Keys)) {
     $seq++
     $err = Save-OneFile $rel ([string]$remote[$rel].Url) ('r{0}.svg' -f $seq)
     if ($err) { $still[$rel] = $err }
+    Write-SyncProgress 'download' $seq $retryTotal
   }
   $failed = $still
 }

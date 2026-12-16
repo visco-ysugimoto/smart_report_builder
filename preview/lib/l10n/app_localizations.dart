@@ -3041,8 +3041,20 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSvgSyncing.
   ///
   /// In ja, this message translates to:
-  /// **'確認・更新しています…'**
+  /// **'図形を取得しています。終わるまで数分かかることがあります。この画面は開いたままにしてください。'**
   String get settingsSvgSyncing;
+
+  /// No description provided for @settingsSvgSyncProgressPrepare.
+  ///
+  /// In ja, this message translates to:
+  /// **'図の一覧を確認しています… {percent}%（{done} / {total}）'**
+  String settingsSvgSyncProgressPrepare(int percent, int done, int total);
+
+  /// No description provided for @settingsSvgSyncProgressDownload.
+  ///
+  /// In ja, this message translates to:
+  /// **'図形を取得しています… {percent}%（{done} / {total}）。この画面は開いたままにしてください。'**
+  String settingsSvgSyncProgressDownload(int percent, int done, int total);
 
   /// No description provided for @settingsSvgSyncDone.
   ///

@@ -497,7 +497,23 @@
   "settingsSvgCache": "Sync cache folder",
   "settingsSvgCacheHint": "Where synced part drawings are stored. When empty, the app data svg_cache folder is used. The line below is the current default path.",
   "settingsSvgSync": "Update list",
-  "settingsSvgSyncing": "Checking / updating…",
+  "settingsSvgSyncing": "Downloading drawings. This can take several minutes. Keep this window open.",
+  "settingsSvgSyncProgressPrepare": "Checking the drawing list… {percent}% ({done} / {total})",
+  "@settingsSvgSyncProgressPrepare": {
+    "placeholders": {
+      "percent": {"type": "int"},
+      "done": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
+  "settingsSvgSyncProgressDownload": "Downloading drawings… {percent}% ({done} / {total}). Keep this window open.",
+  "@settingsSvgSyncProgressDownload": {
+    "placeholders": {
+      "percent": {"type": "int"},
+      "done": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
   "settingsSvgSyncDone": "List cache updated",
   "settingsSvgSyncFailed": "Could not update the list cache",
   "settingsSvgChecking": "Checking for differences. If a sign-in window opens, sign in to Microsoft as usual.",
