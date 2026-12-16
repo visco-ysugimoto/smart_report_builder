@@ -400,14 +400,45 @@ class Resolved:
 
 
 class PartLibrary:
-    """svg_cache を読む。図は一度だけ読んでとっておく。"""
+    """svg_cache を読む。図は一度だけ読んでとっておく。
+
+    リスト同期は別プロセスで svg_cache を差し替えるため、sync_result.json の
+    更新時刻が変わったらキャッシュを捨てる。見つからなかった型式はキャッシュせず、
+    同期後の再試行で拾えるようにする。
+    """
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
         if not self.root.is_dir():
             raise FileNotFoundError(f"部品図のフォルダが見つかりません: {self.root}")
-        self._parts: dict[tuple[str, int], Part | None] = {}
+        self._parts: dict[tuple[str, int], Part] = {}
         self._index: dict[str, list[str]] | None = None
+        self._stamp: float | None = None
+
+    def _cache_stamp(self) -> float:
+        stamp = self.root / "sync_result.json"
+        try:
+            if stamp.is_file():
+                return stamp.stat().st_mtime
+        except OSError:
+            pass
+        return 0.0
+
+    def _refresh_if_stale(self) -> None:
+        stamp = self._cache_stamp()
+        if self._stamp is None:
+            self._stamp = stamp
+            return
+        if stamp != self._stamp:
+            self._parts.clear()
+            self._index = None
+            self._stamp = stamp
+
+    def invalidate(self) -> None:
+        """手動で部品図キャッシュを捨てる(テスト・明示リロード用)。"""
+        self._parts.clear()
+        self._index = None
+        self._stamp = None
 
     def find_svg(self, model: str, fig: int) -> Path | None:
         for sub in SUBFOLDERS:
@@ -417,11 +448,17 @@ class PartLibrary:
         return None
 
     def part(self, model: str, fig: int = 1) -> Part | None:
+        self._refresh_if_stale()
         key = (model, int(fig))
-        if key not in self._parts:
-            p = self.find_svg(model, int(fig)) if model else None
-            self._parts[key] = parse_part(p, f"{model}|{fig}") if p else None
-        return self._parts[key]
+        hit = self._parts.get(key)
+        if hit is not None:
+            return hit
+        path = self.find_svg(model, int(fig)) if model else None
+        if path is None:
+            return None
+        parsed = parse_part(path, f"{model}|{fig}")
+        self._parts[key] = parsed
+        return parsed
 
     def rear_part(self, model: str) -> Part | None:
         """カメラの背面図 = JOIN の目印がない、番号の最も大きい図(8→2)。"""
@@ -441,6 +478,7 @@ class PartLibrary:
 
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
+        self._refresh_if_stale()
         if self._index is None:
             cams = set(self._names("cam_svg")) | set(self._names("cam_svg13"))
             cables = set(self._names("cable_svg")) | set(self._names("cable_svg13"))
