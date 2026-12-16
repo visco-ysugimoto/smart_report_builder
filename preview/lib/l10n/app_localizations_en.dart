@@ -1633,7 +1633,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSvgSync => 'Update list';
 
   @override
-  String get settingsSvgSyncing => 'Checking / updating…';
+  String get settingsSvgSyncing =>
+      'Downloading drawings. This can take several minutes. Keep this window open.';
+
+  @override
+  String settingsSvgSyncProgressPrepare(int percent, int done, int total) {
+    return 'Checking the drawing list… $percent% ($done / $total)';
+  }
+
+  @override
+  String settingsSvgSyncProgressDownload(int percent, int done, int total) {
+    return 'Downloading drawings… $percent% ($done / $total). Keep this window open.';
+  }
 
   @override
   String get settingsSvgSyncDone => 'List cache updated';

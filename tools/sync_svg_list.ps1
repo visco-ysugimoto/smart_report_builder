@@ -37,6 +37,40 @@ function Get-SvgRelMap([string]$Root) {
   return $map
 }
 
+function Test-SingleServerRelativeUrl([string]$Url) {
+  # AttachmentCollection を @() で包むと FileName/ServerRelativeUrl が Object[] になり、
+  # [string] キャストで「url1 url2」と連結される。空白を含むパスは無効とみなす。
+  if (-not $Url) { return $false }
+  if ($Url -match '\s') { return $false }
+  return $true
+}
+
+function Expand-AttachmentFiles($attachmentFiles) {
+  # @(Get-PnPProperty ... AttachmentFiles) は Collection を1要素のまま残すことがある。
+  # foreach で1件ずつ取り出し、単一 Attachment のリストにする。
+  $list = New-Object System.Collections.Generic.List[object]
+  if ($null -eq $attachmentFiles) { return $list }
+  foreach ($a in $attachmentFiles) {
+    if ($null -eq $a) { continue }
+    [void]$list.Add($a)
+  }
+  return $list
+}
+
+function Resolve-AttachmentUrl($attachments, [string]$AttName, [string]$FallbackUrl) {
+  foreach ($a in @($attachments)) {
+    if ($null -eq $a) { continue }
+    $fileName = $a.FileName
+    # Object[] のとき -eq はフィルタになり、ServerRelativeUrl も配列になる。
+    if ($fileName -is [System.Array]) { continue }
+    if ([string]$fileName -ne $AttName) { continue }
+    $candidate = [string]$a.ServerRelativeUrl
+    if (Test-SingleServerRelativeUrl $candidate) { return $candidate }
+  }
+  if (Test-SingleServerRelativeUrl $FallbackUrl) { return $FallbackUrl }
+  return $null
+}
+
 function Get-CarryRels($oldMap, $stageMap, $approved, [bool]$prune) {
   $approvedSet = @{}
   $hasApproved = $null -ne $approved
@@ -97,6 +131,31 @@ function Switch-CacheDirectory([string]$Destination, [string]$StagingDir) {
 }
 
 function Invoke-SelfTest {
+  # AttachmentCollection 相当: FileName/ServerRelativeUrl が Object[] になる誤展開を再現し、
+  # Expand + Resolve が単一 URL を返すことを確認する（SharePoint 不要）。
+  $joined = @(
+    '/sites/demo/Lists/List/Attachments/1/a.svg',
+    '/sites/demo/Lists/List/Attachments/1/b.svg'
+  )
+  $bogus = [pscustomobject]@{
+    FileName = @('a.svg', 'b.svg')
+    ServerRelativeUrl = $joined
+  }
+  $expandedBogus = Expand-AttachmentFiles @($bogus)
+  $fromBogus = Resolve-AttachmentUrl $expandedBogus 'b.svg' '/sites/demo/Lists/List/Attachments/1/b.svg'
+  $good = Expand-AttachmentFiles @(
+    [pscustomobject]@{ FileName = 'a.svg'; ServerRelativeUrl = '/sites/demo/Lists/List/Attachments/1/a.svg' },
+    [pscustomobject]@{ FileName = 'b.svg'; ServerRelativeUrl = '/sites/demo/Lists/List/Attachments/1/b.svg' }
+  )
+  $fromGood = Resolve-AttachmentUrl $good 'b.svg' '/sites/demo/Lists/List/Attachments/1/fallback.svg'
+  $rejectJoined = -not (Test-SingleServerRelativeUrl ([string]$joined))
+  $attOk = (
+    $rejectJoined -and
+    ($fromBogus -eq '/sites/demo/Lists/List/Attachments/1/b.svg') -and
+    ($fromGood -eq '/sites/demo/Lists/List/Attachments/1/b.svg') -and
+    ($good.Count -eq 2)
+  )
+
   $root = Join-Path ([IO.Path]::GetTempPath()) ('srb_swap_' + [guid]::NewGuid().ToString('n'))
   New-Item -ItemType Directory -Force -Path $root | Out-Null
   try {
@@ -132,7 +191,7 @@ function Invoke-SelfTest {
       $listed = Get-Content -LiteralPath $final['cable_svg/listed.svg'] -Raw
     }
     $after = (Get-FileHash -LiteralPath $stay).Hash
-    $ok = (
+    $swapOk = (
       ($names -contains 'cam_svg/new_1.svg') -and
       ($names -contains 'cable_svg/VT Digital通常.svg') -and
       ($names -contains 'cable_svg/listed.svg') -and
@@ -140,7 +199,8 @@ function Invoke-SelfTest {
       ($listed -match 'newlisted') -and
       ($before -eq $after)
     )
-    @{ ok = [bool]$ok; files = $names } | ConvertTo-Json -Compress
+    $ok = $attOk -and $swapOk
+    @{ ok = [bool]$ok; attachment_ok = [bool]$attOk; swap_ok = [bool]$swapOk; files = $names } | ConvertTo-Json -Compress
     if (-not $ok) { exit 1 }
     exit 0
   } finally {
@@ -170,6 +230,7 @@ if (-not $ResultJson) {
   if ($CheckOnly) { $ResultJson = Join-Path $OutDir 'check_list.json' }
   else { $ResultJson = Join-Path $OutDir 'sync_result.json' }
 }
+$ProgressJson = Join-Path (Split-Path -Parent $OutDir) ((Split-Path -Leaf $OutDir) + '.progress.json')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not $CheckOnly -and (Test-Path -LiteralPath $Log)) { Remove-Item -LiteralPath $Log -Force }
@@ -185,6 +246,18 @@ function Write-Result($obj) {
   if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
   [IO.File]::WriteAllText($ResultJson, $json, (New-Object Text.UTF8Encoding($false)))
   Write-Output $json
+}
+function Write-SyncProgress([string]$phase, [int]$done, [int]$total) {
+  if (-not $ProgressJson) { return }
+  $pct = 0
+  if ($total -gt 0) {
+    $pct = [int][math]::Floor((100.0 * $done) / $total)
+    if ($pct -gt 100) { $pct = 100 }
+  }
+  $json = '{"phase":"' + $phase + '","done":' + $done + ',"total":' + $total + ',"percent":' + $pct + '}'
+  try {
+    [IO.File]::WriteAllText($ProgressJson, $json, (New-Object Text.UTF8Encoding($false)))
+  } catch {}
 }
 function Fail-Result([string]$code, [string]$message, [int]$exitCode, [int]$localCount = 0) {
   Log "ABORT $code $message"
@@ -277,7 +350,12 @@ if ($fetchFailed -or $all.Count -eq 0) {
 
 $remote = @{}
 $invalid = [IO.Path]::GetInvalidFileNameChars()
+$itemIndex = 0
 foreach ($it in $all) {
+  $itemIndex++
+  if (-not $CheckOnly -and (($itemIndex % 10 -eq 0) -or ($itemIndex -eq $all.Count))) {
+    Write-SyncProgress 'prepare' $itemIndex $all.Count
+  }
   $model = [string]$it[$fModel]
   $cat = [string]$it[$fCat]
   if (-not $model) { continue }
@@ -301,17 +379,17 @@ foreach ($it in $all) {
       $attName = [string]$j.fileName
       $rel = "$folderName/$name.svg"
       $url = $null
-      if (-not $CheckOnly) {
+      if ($j.serverRelativeUrl) {
+        $fromJson = [string]$j.serverRelativeUrl
+        if (Test-SingleServerRelativeUrl $fromJson) { $url = $fromJson }
+      }
+      if (-not $url -and -not $CheckOnly) {
         if ($null -eq $atts) {
-          $atts = @(Get-PnPProperty -ClientObject $it -Property AttachmentFiles -ErrorAction Stop)
+          $atts = Expand-AttachmentFiles (Get-PnPProperty -ClientObject $it -Property AttachmentFiles -ErrorAction Stop)
         }
-        foreach ($a in $atts) {
-          if ($a.FileName -eq $attName) { $url = $a.ServerRelativeUrl; break }
-        }
-        if (-not $url) {
-          $sitePath = ([Uri]$Site).AbsolutePath.TrimEnd('/')
-          $url = "$sitePath/Lists/List/Attachments/$($it.Id)/$attName"
-        }
+        $sitePath = ([Uri]$Site).AbsolutePath.TrimEnd('/')
+        $fallback = "$sitePath/Lists/List/Attachments/$($it.Id)/$attName"
+        $url = Resolve-AttachmentUrl $atts $attName $fallback
       }
       $remote[$rel] = @{ Url = $url; Modified = $modified; AttName = $attName }
     } catch {
@@ -341,6 +419,10 @@ foreach ($rel in $localMap.Keys) {
 $added = @($added | Sort-Object)
 $changed = @($changed | Sort-Object)
 $removed = @($removed | Sort-Object)
+# 方針は変えないが、小規模 List で成功すると大量削除になり得るのでログに注意を残す。
+if ($remote.Count -gt 0 -and $localCountEarly -ge 50 -and $removed.Count -ge [Math]::Max(20, [int](0.5 * $localCountEarly))) {
+  Log "WARN remote_count=$($remote.Count) local_count=$localCountEarly removed_candidates=$($removed.Count); a successful sync may drop many local drawings"
+}
 $diff = @{
   ok = $true
   added = $added
@@ -394,21 +476,28 @@ function Save-OneFile([string]$rel, [string]$url, [string]$tmpName) {
 $failed = [ordered]@{}
 $seq = 0
 $relList = @($remote.Keys)
+Log "download start files=$($relList.Count)"
+Write-SyncProgress 'download' 0 $relList.Count
 foreach ($rel in $relList) {
   $seq++
   $err = Save-OneFile $rel ([string]$remote[$rel].Url) ('f{0}.svg' -f $seq)
   if ($err) { $failed[$rel] = $err }
-  if ($seq % 100 -eq 0) { Log "progress $seq/$($relList.Count) failed=$($failed.Count)" }
+  Write-SyncProgress 'download' $seq $relList.Count
+  if (($seq % 25 -eq 0) -or ($seq -eq $relList.Count)) {
+    Log "progress $seq/$($relList.Count) failed=$($failed.Count)"
+  }
 }
 if ($failed.Count -gt 0) {
   Log "retry $($failed.Count) failed downloads with a fresh connection"
   try { Connect-List $AuthMode } catch { Log "reconnect failed: $($_.Exception.Message)" }
   $still = @{}
   $seq = 0
+  $retryTotal = @($failed.Keys).Count
   foreach ($rel in @($failed.Keys)) {
     $seq++
     $err = Save-OneFile $rel ([string]$remote[$rel].Url) ('r{0}.svg' -f $seq)
     if ($err) { $still[$rel] = $err }
+    Write-SyncProgress 'download' $seq $retryTotal
   }
   $failed = $still
 }

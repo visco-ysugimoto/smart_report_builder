@@ -1599,7 +1599,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsSvgSync => 'リスト更新';
 
   @override
-  String get settingsSvgSyncing => '確認・更新しています…';
+  String get settingsSvgSyncing =>
+      '図形を取得しています。終わるまで数分かかることがあります。この画面は開いたままにしてください。';
+
+  @override
+  String settingsSvgSyncProgressPrepare(int percent, int done, int total) {
+    return '図の一覧を確認しています… $percent%（$done / $total）';
+  }
+
+  @override
+  String settingsSvgSyncProgressDownload(int percent, int done, int total) {
+    return '図形を取得しています… $percent%（$done / $total）。この画面は開いたままにしてください。';
+  }
 
   @override
   String get settingsSvgSyncDone => 'リストを更新しました';

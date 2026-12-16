@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,7 +7,7 @@ import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart'
-    show pickFolder, pickPptxFile, pythonExecutableNearLayout, reportSession;
+    show pickFolder, pickPptxFile, pythonExecutableNearLayout;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/svg_list_update.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
@@ -63,9 +64,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   String? _error;
   String? _syncNote;
   bool _syncing = false;
+  int? _syncPercent;
+  Timer? _progressTimer;
 
   @override
   void dispose() {
+    _progressTimer?.cancel();
     _caseRoot.dispose();
     _masterFolder.dispose();
     _landscape.dispose();
@@ -205,6 +209,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     child: Text(_syncing ? l10n.settingsSvgSyncing : l10n.settingsSvgSync),
                   ),
                 ),
+                if (_syncing) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: _syncPercent == null ? null : _syncPercent! / 100,
+                  ),
+                ],
                 if (_syncNote != null) ...[
                   const SizedBox(height: 6),
                   Text(_syncNote!, style: Theme.of(context).textTheme.bodySmall),
@@ -476,9 +486,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final l10n = AppLocalizations.of(context);
     setState(() {
       _syncing = true;
+      _syncPercent = null;
       _error = null;
       _syncNote = l10n.settingsSvgSyncing;
     });
+    _startProgressWatch(out);
     try {
       await Directory(out).create(recursive: true);
       final approvedFile = File(
@@ -489,27 +501,42 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             '${Directory.current.path}${Platform.pathSeparator}layout.json',
           ) ??
           'python';
-      final result = await reportSession.run(python, [
-        'sync-svg-list',
-        '--out',
-        out,
-        '--site',
-        site,
-        '--list-id',
-        listId,
-        '--client-id',
-        clientId,
-        '--auth-mode',
-        authMode,
-        '--approved-removed-json',
-        approvedFile.path,
-      ]);
+      // 編集セッション経由だと 3 分でタイムアウトし「編集処理が応答しません」になる。
+      final result = await Process.run(
+        python,
+        [
+          '-m',
+          'smart_report_builder.roi_edit',
+          'sync-svg-list',
+          '--out',
+          out,
+          '--site',
+          site,
+          '--list-id',
+          listId,
+          '--client-id',
+          clientId,
+          '--auth-mode',
+          authMode,
+          '--approved-removed-json',
+          approvedFile.path,
+        ],
+        workingDirectory: Directory.current.path,
+        environment: const {
+          'PYTHONIOENCODING': 'utf-8',
+          'PYTHONUTF8': '1',
+        },
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(minutes: 60));
+      _stopProgressWatch();
       if (!mounted) return;
       final note = result.stdout.toString().trim().isNotEmpty
           ? result.stdout.toString().trim().split('\n').last
           : result.stderr.toString().trim();
       setState(() {
         _syncing = false;
+        _syncPercent = null;
         if (result.exitCode != 0) {
           _error = note.isEmpty ? l10n.settingsSvgSyncFailed : note;
           _syncNote = null;
@@ -520,13 +547,60 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         }
       });
     } catch (error) {
+      _stopProgressWatch();
       if (!mounted) return;
       setState(() {
         _syncing = false;
+        _syncPercent = null;
         _error = error.toString();
         _syncNote = null;
       });
     }
+  }
+
+  String _progressFilePath(String out) {
+    final directory = Directory(out);
+    final parent = directory.parent.path;
+    final leaf = directory.path
+        .split(Platform.pathSeparator)
+        .where((part) => part.isNotEmpty)
+        .last;
+    return '$parent${Platform.pathSeparator}$leaf.progress.json';
+  }
+
+  void _startProgressWatch(String out) {
+    _progressTimer?.cancel();
+    final file = File(_progressFilePath(out));
+    if (file.existsSync()) file.deleteSync();
+    final l10n = AppLocalizations.of(context);
+    _progressTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (!mounted || !_syncing) return;
+      try {
+        if (!file.existsSync()) return;
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is! Map) return;
+        final percent = decoded['percent'];
+        final done = decoded['done'];
+        final total = decoded['total'];
+        final phase = decoded['phase'];
+        if (percent is! int || done is! int || total is! int || total <= 0) {
+          return;
+        }
+        final note = phase == 'prepare'
+            ? l10n.settingsSvgSyncProgressPrepare(percent, done, total)
+            : l10n.settingsSvgSyncProgressDownload(percent, done, total);
+        if (note == _syncNote && percent == _syncPercent) return;
+        setState(() {
+          _syncPercent = percent;
+          _syncNote = note;
+        });
+      } catch (_) {}
+    });
+  }
+
+  void _stopProgressWatch() {
+    _progressTimer?.cancel();
+    _progressTimer = null;
   }
 
   void _clearBadge() {
