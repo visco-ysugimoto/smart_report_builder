@@ -112,7 +112,34 @@ def test_powershell_swap_selftest() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout.strip().splitlines()[-1])
     assert payload["ok"] is True
+    assert payload.get("attachment_ok") is True
+    assert payload.get("swap_ok") is True
     files = set(payload["files"])
     assert "cam_svg/new_1.svg" in files
     assert "cable_svg/VT Digital通常.svg" in files
     assert "cam_svg/old_1.svg" not in files
+
+
+def test_powershell_rejects_space_joined_attachment_urls() -> None:
+    """複数添付の Object[] 連結 URL を捨て、単一 FileName 照合と fallback を使う。"""
+    script = sync_script_path()
+    proc = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            "-SelfTest",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["attachment_ok"] is True
