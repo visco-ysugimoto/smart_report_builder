@@ -6,7 +6,7 @@ import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart'
-    show pickFolder, pickPptxFile, pythonExecutableNearLayout, reportSession;
+    show pickFolder, pickPptxFile, pythonExecutableNearLayout;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/svg_list_update.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
@@ -489,21 +489,34 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             '${Directory.current.path}${Platform.pathSeparator}layout.json',
           ) ??
           'python';
-      final result = await reportSession.run(python, [
-        'sync-svg-list',
-        '--out',
-        out,
-        '--site',
-        site,
-        '--list-id',
-        listId,
-        '--client-id',
-        clientId,
-        '--auth-mode',
-        authMode,
-        '--approved-removed-json',
-        approvedFile.path,
-      ]);
+      // 編集セッション経由だと 3 分でタイムアウトし「編集処理が応答しません」になる。
+      final result = await Process.run(
+        python,
+        [
+          '-m',
+          'smart_report_builder.roi_edit',
+          'sync-svg-list',
+          '--out',
+          out,
+          '--site',
+          site,
+          '--list-id',
+          listId,
+          '--client-id',
+          clientId,
+          '--auth-mode',
+          authMode,
+          '--approved-removed-json',
+          approvedFile.path,
+        ],
+        workingDirectory: Directory.current.path,
+        environment: const {
+          'PYTHONIOENCODING': 'utf-8',
+          'PYTHONUTF8': '1',
+        },
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(minutes: 60));
       if (!mounted) return;
       final note = result.stdout.toString().trim().isNotEmpty
           ? result.stdout.toString().trim().split('\n').last
