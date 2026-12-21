@@ -123,8 +123,11 @@ void main() {
     expect(defaults.templateFor('landscape'), isNull);
     expect(defaults.templateFor('portrait'), isNull);
     expect(defaults.templateFor('16x9'), isNull);
-    expect(defaults.svgListSiteOrDefault, isEmpty);
-    expect(defaults.svgListIdOrDefault, isEmpty);
+    expect(
+      defaults.svgListSiteOrDefault,
+      'https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate',
+    );
+    expect(defaults.svgListIdOrDefault, 'e453bf9b-2ca0-4e73-b2f1-c222bb69f132');
     expect(defaults.svgListClientIdOrDefault, isEmpty);
     expect(defaults.svgListAuthModeOrDefault, svgAuthModeWebLogin);
     expect(isUsableSvgClientId(''), isFalse);
@@ -133,8 +136,12 @@ void main() {
       isUsableSvgClientId('{11111111-2222-3333-4444-555555555555}'),
       isTrue,
     );
-    expect(defaultSvgListSite, isEmpty);
-    expect(defaultSvgListId, isEmpty);
+    expect(
+      defaultSvgListSite,
+      'https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate',
+    );
+    expect(defaultSvgListId, 'e453bf9b-2ca0-4e73-b2f1-c222bb69f132');
+    expect(defaultSvgListName, 'レポートテンプレート図形');
   });
 
   test('default evaluation root comes from this PC profile at runtime', () {

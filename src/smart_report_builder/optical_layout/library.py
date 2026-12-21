@@ -3,7 +3,8 @@
 図の置き場所(svg_cache)の形:  <root>/<分類>/<型式>_<図番>.svg
   分類 = cam_svg(カメラ) / cable_svg(ケーブル) / led_svg(照明) / lens_svg(レンズ)
   旧名(*_svg13 / svg13_raymac / svg13 / svg13_extra)も読む(互換)。
-  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)
+  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)。
+  照明の新しい並び: 1 = 側面、2 = 正面、3 = 上面。平面図の照明は light_top_part() で選ぶ。
 図の中の目印(グループ id):
   JOIN_MARK(マゼンタ, 結合) / TIP_MARK(シアン, レンズ先端) / LIGHT_MARK(緑, 発光面) / CABLE_MARK(オレンジ, ケーブル)
   目印 = 長方形(位置) + 三角(向き)。位置 = 長方形の中心、向き = 長方形の中心 → 三角の中心。
@@ -467,6 +468,28 @@ class PartLibrary:
             if p is not None and not p.has(JOIN):
                 return p
         return None
+
+    def light_top_part(self, model: str) -> tuple[Part | None, int]:
+        """平面図に使う照明の図。(図, 図番)。省略時は (None, 0)。
+
+        4〜8 図のセット品は従来どおり図 2(LIGHT 付きなら省略)。
+        1〜3 図は、図 3 が上面図(LIGHT 付き)なら図 3、
+        古い並びで図 2 に LIGHT が無ければ図 2。上面図が無ければ省略。
+        """
+        self._refresh_if_stale()
+        extra = any(self.find_svg(model, fig) is not None for fig in range(4, 9))
+        p2 = self.part(model, 2)
+        if extra:
+            if p2 is not None and not p2.has(LIGHT):
+                return p2, 2
+            return None, 0
+        p3 = self.part(model, 3)
+        fig2_open_for_top = p2 is None or p2.has(LIGHT)
+        if p3 is not None and p3.has(LIGHT) and fig2_open_for_top:
+            return p3, 3
+        if p2 is not None and not p2.has(LIGHT):
+            return p2, 2
+        return None, 0
 
     def side_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
         """正面図に使うカメラの図番。90° 回転のとき、図 2 も JOIN 付きの側面図ならそれを使う。"""

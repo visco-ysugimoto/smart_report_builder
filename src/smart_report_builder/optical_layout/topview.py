@@ -4,7 +4,8 @@
   傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
     取り付け向き 90° のカメラは背面図を 90° 回す。
-  照明: 図 2(発光面の目印がない図)の横幅を |発光の向きの y 成分| 倍。
+  照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
+    LIGHT 付きなら長方形の中心を発光面 x に合わせ、無ければ図の中心を合わせる。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
 
@@ -105,14 +106,17 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
     for l in layout.lights:
         if not l.ok:
             continue
-        p = lib.part(l.spec.model, 2)
-        if p is not None and p.has(LIGHT):
-            p = None
+        p, _fig = lib.light_top_part(l.spec.model)
         if p is not None:
-            items.append(TopItem("picture", f"{l.id}_発光面", l.face[0], 0, p.w * abs(l.emit_dir[1]), p.h, 0, -l.face[1],
+            kx = abs(l.emit_dir[1])
+            x = l.face[0]
+            if p.has(LIGHT):
+                # 回転は従来どおり 0。三角の向きは使わない。
+                x = l.face[0] + (p.w / 2.0 - p.marks[LIGHT].px) * kx
+            items.append(TopItem("picture", f"{l.id}_発光面", x, 0, p.w * kx, p.h, 0, -l.face[1],
                                  p, owner=l.id))
         else:
-            notes.append(f"{l.id}: 発光面の図(図2)がないため、平面図では照明を省略")
+            notes.append(f"{l.id}: 発光面の図(図3/図2)がないため、平面図では照明を省略")
     # 重なり順: 低いものから(VBA と同じ単純な並べ替え。同じ高さは元の順)
     return sorted(items, key=lambda it: it.z)
 
@@ -140,5 +144,5 @@ def top_summary(layout: StageLayout) -> list[str]:
                          f"高さ {-c.tip[1]:.1f}mm{how}")
     for l in layout.lights:
         if l.ok:
-            lines.append(f"{l.id}: 発光面中心 x={l.face[0]:.1f}mm 高さ {-l.face[1]:.1f}mm  (発光面の図 横×{abs(l.emit_dir[1]):.2f})")
+            lines.append(f"{l.id}: 発光面中心 x={l.face[0]:.1f}mm 高さ {-l.face[1]:.1f}mm  (平面図の照明 横×{abs(l.emit_dir[1]):.2f})")
     return lines

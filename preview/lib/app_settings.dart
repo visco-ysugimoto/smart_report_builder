@@ -10,9 +10,11 @@ import 'package:smart_report_preview/optical_layout.dart'
 const svgSourceOnline = 'online';
 const svgSourceOffline = 'offline';
 
-/// 配布物に個人の SharePoint を埋め込まない。設定画面で組織の URL / ID を入れる。
-const defaultSvgListSite = '';
-const defaultSvgListId = '';
+/// チームサイトの部品図 List。設定画面で URL / ID を確認・変更できる。
+const defaultSvgListSite =
+    'https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate';
+const defaultSvgListId = 'e453bf9b-2ca0-4e73-b2f1-c222bb69f132';
+const defaultSvgListName = 'レポートテンプレート図形';
 
 /// サインイン窓で接続する。アプリ登録は不要。
 const svgAuthModeWebLogin = 'WebLogin';

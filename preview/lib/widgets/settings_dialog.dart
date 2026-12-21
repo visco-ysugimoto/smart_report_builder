@@ -44,10 +44,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     text: AppSettings.instance.defaults.svgRoot,
   );
   late final TextEditingController _svgListSite = TextEditingController(
-    text: AppSettings.instance.defaults.svgListSite,
+    text: AppSettings.instance.defaults.svgListSiteOrDefault,
   );
   late final TextEditingController _svgListId = TextEditingController(
-    text: AppSettings.instance.defaults.svgListId,
+    text: AppSettings.instance.defaults.svgListIdOrDefault,
   );
   late final TextEditingController _svgListClientId = TextEditingController(
     text: AppSettings.instance.defaults.svgListClientId,
