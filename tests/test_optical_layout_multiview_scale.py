@@ -63,3 +63,38 @@ def test_stack_front_not_halved_by_shared_top_scale(tmp_path: Path) -> None:
     both = build_scene(lib, lay, area, 540, 720, ["front", "top"], obstacles=[], arrangement="stack")
     assert both.scale >= front.scale * 0.75 - 1e-9
     assert any(getattr(it, "name", "").startswith("OL_平面_") for it in both.items)
+
+
+def _max_part_h(sc, prefix: str) -> float:
+    hs = [
+        it.h
+        for it in sc.items
+        if getattr(it, "name", "").startswith(prefix) and hasattr(it, "h")
+    ]
+    return max(hs) if hs else 0.0
+
+
+@pytest.mark.parametrize("pattern", ["並列", "V字"])
+def test_top_view_stays_readable_with_front(tmp_path: Path, pattern: str) -> None:
+    """平面図オンでも、平面図単独時の概ね 70% 以上の大きさを保つ。"""
+    report = _landscape_report(tmp_path / "yoko.pptx")
+    only = stage_scene(_spec(pattern, ["top"]), "ST2", report, svg_root=SVG_ROOT)
+    both = stage_scene(_spec(pattern, ["front", "top"]), "ST2", report, svg_root=SVG_ROOT)
+    assert both.arrangement == "columns"
+    h_only = _max_part_h(only, "OL_平面_")
+    h_both = _max_part_h(both, "OL_平面_")
+    assert h_only > 0 and h_both >= h_only * 0.70 - 1e-9
+
+
+@pytest.mark.parametrize("pattern", ["並列", "V字"])
+def test_rear_not_shrunk_when_top_added(tmp_path: Path, pattern: str) -> None:
+    """背面図は正面+背面のときと同程度を、平面図追加後も保つ。"""
+    report = _landscape_report(tmp_path / "yoko.pptx")
+    two = stage_scene(_spec(pattern, ["front", "rear"]), "ST2", report, svg_root=SVG_ROOT)
+    three = stage_scene(_spec(pattern, ["front", "top", "rear"]), "ST2", report, svg_root=SVG_ROOT)
+    assert two.arrangement == three.arrangement == "columns"
+    h_two = _max_part_h(two, "OL_背面_")
+    h_three = _max_part_h(three, "OL_背面_")
+    assert h_two > 0 and h_three >= h_two * 0.85 - 1e-9
+    # 正面図も維持
+    assert three.scale >= two.scale * 0.95 - 1e-9

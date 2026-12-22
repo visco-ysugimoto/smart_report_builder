@@ -567,18 +567,34 @@ def _fit_front(ctx: _Ctx, region: Region, s_cap: float, align: str, placer_facto
     return fitted or best
 
 
+def _fit_scale(width: float, height: float, bw: float, bh: float, fixed: float | None = None) -> float:
+    """幅×高さの枠に bw×bh(mm) を収める縮尺。"""
+    if fixed:
+        return fixed
+    if bw <= 0 or bh <= 0:
+        return 1.0
+    return _floor(max(0.02, min(1.0, width / bw, height / max(bh, 1e-6))))
+
+
 def _side_scale(ctx: _Ctx, width: float, height: float) -> float:
-    """平面図・背面図だけを width×height に収める縮尺(正面図とは独立)。"""
+    """平面図・背面図を width×height に収める縮尺(正面図とは独立)。
+
+    両方あるときは高さを分け、それぞれが枠に収まる縮尺の小さい方を返す(見込み用)。
+    実際の配置は _place_left_side_views で帯ごとに独立縮尺にする。
+    """
     if ctx.fixed:
         return ctx.fixed
-    s = 1.0
-    if ctx.do_top and ctx.tw > 0 and ctx.th > 0:
-        s = min(s, width / ctx.tw, height / max(ctx.th, 1e-6))
-    if ctx.do_rear and ctx.rw > 0 and ctx.rh > 0:
-        # 背面図は平面図の下に続くので、高さを分け合う
-        share = 0.55 if ctx.do_top else 1.0
-        s = min(s, width / ctx.rw, (height * share) / max(ctx.rh, 1e-6))
-    return _floor(max(0.02, s))
+    if ctx.do_top and ctx.do_rear:
+        h_top = height * 0.55
+        h_rear = height * 0.45
+        s_top = _fit_scale(width, h_top, ctx.tw, ctx.th)
+        s_rear = _fit_scale(width, h_rear, ctx.rw, ctx.rh)
+        return min(s_top, s_rear)
+    if ctx.do_top:
+        return _fit_scale(width, height, ctx.tw, ctx.th)
+    if ctx.do_rear:
+        return _fit_scale(width, height, ctx.rw, ctx.rh)
+    return 1.0
 
 
 def _stack(ctx: _Ctx) -> Scene:
@@ -605,10 +621,27 @@ def _stack(ctx: _Ctx) -> Scene:
     # 注記が長くても設定幅に上限を付け、右に平面図スロットを残す
     ws_fit = min(ws, W * 0.40) if ws else 0.0
 
+    # 平面・背面スロットを先に決め、正面図フィット時にブロックする(ラベル重なり防止)
+    side_slot = None
+    if below and ws_fit >= 40.0 and ws_fit + 48.0 < W:
+        settings_box = (L, T + H - hs, ws_fit, hs)
+        sx = L + ws_fit + 8.0
+        sw = L + W - sx
+        # 設定高だけより高くし、平面・背面を読める帯にする
+        want = 96.0 + (40.0 if (ctx.do_top and ctx.do_rear) else 0.0)
+        if ctx.do_top:
+            want = max(want, min(H * 0.28, ctx.th * 0.40))
+        if ctx.do_rear:
+            want = max(want, min(H * 0.18, ctx.rh * 0.35))
+        sh = max(hs, min(want, H * 0.36))
+        sy = T + H - sh
+        side_slot = (sx, sy, sw, sh)
+
     if ctx.do_front:
         # 下段は独立縮尺なので extra_h で正面図を縛らない
         s, ox, oy, items, placer, _ = _fit_front(ctx, region, s_cap, "center", factory, 0.25, 0.0)
-        # 設定を左下に寄せて図を大きくする(平面図ありでも同じ)
+        # 設定を左下に寄せて図を大きくする(平面図ありでも同じ)。
+        # 側スロットは後で置き、重なるラベルは配置後にずらす(先に塞ぐと正面図が潰れる)。
         if sl and not ctx.fixed and ws_fit >= 40.0:
             sbox = (L, T + H - hs, ws_fit, hs)
             full = Region(L, T, W, H)
@@ -625,7 +658,6 @@ def _stack(ctx: _Ctx) -> Scene:
                     cand = _fit_front(ctx, full, s_try, align, factory2, 0.25)
                     boxes = [b for b in (_item_box(it) for it in cand[3]) if b]
                     boxes += [(t.x, t.y, t.x + t.w, t.y + t.h) for t in cand[4].tags if t.text]
-                    # 中心基準の配置枠も範囲内に(テストの AABB と一致)
                     boxes += [_axis_box(it) for it in cand[3] if _axis_box(it)]
                     sb = (sbox[0], sbox[1], sbox[0] + sbox[2], sbox[1] + sbox[3])
                     in_area = all(b[0] >= L - 0.5 and b[2] <= L + W + 0.5 for b in boxes)
@@ -665,70 +697,64 @@ def _stack(ctx: _Ctx) -> Scene:
         sc.items.extend(items)
         sc.front_origin = (ox, oy)
 
-    # 平面図スロット: 設定が狭いときはその右。否则は正面図本体下の残り
-    side_slot = None
-    if below and settings_box[2] <= W * 0.45 and settings_box[2] + 48.0 < W:
-        sx = settings_box[0] + settings_box[2] + 8.0
-        side_slot = (sx, settings_box[1], L + W - sx, settings_box[3])
-
     if side_slot is not None:
         sx, sy, sw, sh = side_slot
-        y = sy
-        s_side = _side_scale(ctx, sw, max(sh - ctx.below_fixed_h, 16.0))
-        if ctx.do_top:
-            tx0, tx1, th = ctx.tbox
-            if multi:
-                sc.items.append(Text(P + "caption_top", "平面図(上から)", sx, y, min(120.0, sw), CAPTION_H, 9,
-                                     _caption(), kind="caption"))
-                y += CAPTION_H
-            tox = sx + sw / 2 - s_side * (tx0 + tx1) / 2
-            tox = max(sx, min(tox, sx + sw - s_side * max(tx1 - tx0, 1e-6)))
-            toy = min(y + s_side * th / 2, sy + sh - s_side * th / 2)
-            toy = max(toy, sy + s_side * th / 2)
-            sc.top_origin = (tox, toy)
-            _top(sc, ctx.layout, ctx.tops, s_side, tox, toy, placer, P)
-            y = min(sy + sh, toy + s_side * th / 2 + ctx.top_label_h)
-        if ctx.do_rear:
-            if ctx.do_top:
-                y += VIEW_GAP
-            if multi:
-                sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", sx, min(y, sy + sh - CAPTION_H),
-                                     min(120.0, sw), CAPTION_H, 9, _caption(), kind="caption"))
-                y = min(y + CAPTION_H, sy + sh)
-            y = _place_rear(sc, ctx, s_side, sx, sx + sw, y)
+        # 帯ごとに独立縮尺(左列と同じ考え方)。設定は別枠なので予約しない
+        dummy = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        used = _place_left_side_views(
+            dummy, ctx, Region(sx, sy, sw, sh), None, ssize, 0.0, multi,
+        )
+        sc.items.extend(dummy.items)
+        sc.top_origin = dummy.top_origin
+        sc.rear_origin = dummy.rear_origin
+        y = sy + used
+        _separate_side_labels(sc, sx, sy, sw, sh)
     elif below:
         # 図本体の下端から設定までの残り(ラベル帯は食い込ませてよい)
         y = (oy + s * ctx.fbox[3] + VIEW_GAP) if ctx.do_front else region.y
         avail = max(settings_box[1] - y - 4.0, 28.0)
-        s_side = _side_scale(ctx, W, max(avail - ctx.below_fixed_h, 16.0))
-        if ctx.do_top:
-            tx0, tx1, th = ctx.tbox
-            if multi:
-                sc.items.append(Text(P + "caption_top", "平面図(上から)", L, y, 120, CAPTION_H, 9, _caption(),
-                                     kind="caption"))
-                y += CAPTION_H
-            tox = sc.front_origin[0] if ctx.do_front else L + W / 2 - s_side * (tx0 + tx1) / 2
-            if tox + s_side * tx0 < L or tox + s_side * tx1 > L + W:
-                tox = L + W / 2 - s_side * (tx0 + tx1) / 2
-            toy = y + s_side * th / 2
-            sc.top_origin = (tox, toy)
-            n0 = len(sc.items)
-            _top(sc, ctx.layout, ctx.tops, s_side, tox, toy, placer, P)
-            boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
-            y = max([toy + s_side * th / 2 + ctx.top_label_h] + [b[3] for b in boxes])
-        if ctx.do_rear:
-            if multi:
-                if ctx.do_top:
-                    y += VIEW_GAP
-                sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", L, y, 120, CAPTION_H, 9, _caption(),
-                                     kind="caption"))
-                y += CAPTION_H
-            y = _place_rear(sc, ctx, s_side, L, L + W, y)
+        band = Region(L, y, W, avail)
+        dummy = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        used = _place_left_side_views(dummy, ctx, band, None, ssize, 0.0, multi)
+        sc.items.extend(dummy.items)
+        sc.top_origin = dummy.top_origin
+        sc.rear_origin = dummy.rear_origin
+        y = y + used
+        _separate_side_labels(sc, L, y - used, W, used)
 
     if sl:
         sc.items.append(Text(P + "settings", "\n".join(sl), settings_box[0], settings_box[1], settings_box[2],
                              settings_box[3], ssize, _note(), wrap=True, kind="settings"))
     return sc
+
+
+def _separate_side_labels(sc: Scene, sx: float, sy: float, sw: float, sh: float) -> None:
+    """平面・背面のラベルと正面図ラベルが重なるとき、正面図ラベルを側スロット外へずらす。"""
+    front_labels = []
+    side_boxes = []
+    for it in sc.items:
+        if not isinstance(it, Text) or it.kind != "label":
+            continue
+        box = (it.x, it.y, it.x + it.w, it.y + it.h)
+        if "平面_" in it.name or "背面_" in it.name:
+            side_boxes.append(box)
+        else:
+            front_labels.append(it)
+    if not front_labels or not side_boxes:
+        return
+    slot = (sx, sy, sx + sw, sy + sh)
+    for lab in front_labels:
+        for _ in range(10):
+            lb = (lab.x, lab.y, lab.x + lab.w, lab.y + lab.h)
+            hits_side = any(_boxes_hit(lb, sb, 1.0) > 0 for sb in side_boxes)
+            hits_slot = _boxes_hit(lb, slot, 1.0) > 0
+            if not hits_side and not hits_slot:
+                break
+            # 側スロットの左へ(設定側)、だめなら上へ
+            lab.x = max(0.0, sx - lab.w - 4.0)
+            lb = (lab.x, lab.y, lab.x + lab.w, lab.y + lab.h)
+            if any(_boxes_hit(lb, sb, 1.0) > 0 for sb in side_boxes) or _boxes_hit(lb, slot, 1.0) > 0:
+                lab.y = max(0.0, sy - lab.h - 4.0)
 
 
 def _fit_avoiding(ctx: _Ctx, region: Region, blocks, s_hi: float, s_lo: float, aligns=("right", "center")):
@@ -851,6 +877,9 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
     right, left, _s_cap, sl, ssize, hs = plan
     blocks = [(o[0], o[1], o[2] - o[0], o[3] - o[1]) for o in ctx.obstacles
               if o[0] >= right.x - 2]
+    # 左列(平面・設定)に正面図のラベルを食い込ませない
+    if ctx.do_top or ctx.do_rear or sl:
+        blocks.append((left.x, left.y, left.w + COLUMN_GAP, left.h))
     multi = ctx.n_views > 1
     cap = CAPTION_H if multi else 0.0
 
@@ -903,38 +932,59 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
 
 
 def _place_left_side_views(sc: Scene, ctx: _Ctx, left: Region, sl, ssize, hs, multi: bool) -> float:
-    """左列に平面図・背面図を独立縮尺で置く。戻り値 = 左列で使った高さ。"""
+    """左列に平面図・背面図を帯ごとに独立縮尺で置く。戻り値 = 左列で使った高さ。
+
+    設定一覧は呼び出し側が残りに載せる前提で、ここでは最小限しか空けない。
+    平面図と背面図は同じ縮尺に縛らず、割り当て高さいっぱいに拡大する。
+    """
     if not (ctx.do_top or ctx.do_rear):
         return 0.0
     P = ctx.P
     y = left.y
-    reserve = (hs + 6.0) if sl else 0.0
-    avail = max(left.y1 - y - reserve - ctx.below_fixed_h, 24.0)
-    s_side = _side_scale(ctx, left.w, avail)
+    # 設定は後段。側ビューを優先し、最低限の帯だけ残す
+    reserve = min(hs * 0.35, left.h * 0.18) if sl else 0.0
+    reserve = max(reserve, 20.0) if sl else 0.0
+    avail = max(left.y1 - y - reserve, 36.0)
+    both = ctx.do_top and ctx.do_rear
+    cap = CAPTION_H if multi else 0.0
+    # 帯の高さ(見出し込み)。両方あるときは 58:42 で分ける
+    if both:
+        gap = VIEW_GAP
+        usable = max(avail - gap, 32.0)
+        h_top_band = usable * 0.58
+        h_rear_band = usable - h_top_band
+    else:
+        h_top_band = avail if ctx.do_top else 0.0
+        h_rear_band = avail if ctx.do_rear else 0.0
     top_h = 0.0
     if ctx.do_top:
         tx0, tx1, th = ctx.tbox
+        draw_h = max(h_top_band - cap - ctx.top_label_h, 20.0)
+        s_top = _fit_scale(left.w, draw_h, ctx.tw, ctx.th, ctx.fixed)
         if multi:
             sc.items.append(Text(P + "caption_top", "平面図(上から)", left.x, y, 120, CAPTION_H, 9, _caption(),
                                  kind="caption"))
             y += CAPTION_H
-        tox = left.x + (left.w - s_side * (tx1 - tx0)) / 2 - s_side * tx0
-        toy = y + s_side * th / 2
+        tox = left.x + (left.w - s_top * (tx1 - tx0)) / 2 - s_top * tx0
+        toy = y + s_top * th / 2
         sc.top_origin = (tox, toy)
-        tp = TagPlacer(left.x, left.x1, left.y, left.y1)
+        # 右列との隙間を残してラベルが正面図側へはみ出さないようにする
+        tp = TagPlacer(left.x, max(left.x + 40.0, left.x1 - 4.0), left.y, left.y1)
         n0 = len(sc.items)
-        _top(sc, ctx.layout, ctx.tops, s_side, tox, toy, tp, P)
+        _top(sc, ctx.layout, ctx.tops, s_top, tox, toy, tp, P)
         boxes = [b for b in (_item_box(it) for it in sc.items[n0:]) if b]
-        top_h = max([y + s_side * th] + [b[3] for b in boxes]) - left.y
+        top_h = max([y + s_top * th] + [b[3] for b in boxes]) - left.y
         y = left.y + top_h
     if ctx.do_rear:
         if ctx.do_top:
             y += VIEW_GAP
+        draw_h = max(h_rear_band - cap - TOP_LABEL_H, 20.0)
+        s_rear = _fit_scale(left.w, draw_h, ctx.rw, ctx.rh, ctx.fixed)
         if multi:
             sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", left.x, y, 120, CAPTION_H, 9, _caption(),
                                  kind="caption"))
             y += CAPTION_H
-        top_h = _place_rear(sc, ctx, s_side, left.x, left.x1, y) - left.y
+        top_h = _place_rear(sc, ctx, s_rear, left.x, left.x1, y) - left.y
     return top_h
 
 
@@ -952,8 +1002,11 @@ def _columns(ctx: _Ctx) -> Scene:
         return _columns_tall_right(ctx)
     # 左の列に何も置かないなら、境目は文字の右端(または範囲の左端)
     left_needed = bool(sl0) or ctx.do_top or ctx.do_rear or not ctx.do_front
+    left_views = ctx.do_top or ctx.do_rear
+    # 平面・背面があるときは左列をある程度確保(狭すぎると図が潰れる)
+    min_left = 130.0 if left_views else MIN_LEFT_W
     cands: list[float] = []
-    lo = L + (MIN_LEFT_W if left_needed else 0.0)
+    lo = L + (min_left if left_needed else 0.0)
     for k in range(0, 41):
         x0 = lo + (W * 0.75 - (lo - L)) * k / 40
         if x0 > L + W * 0.75:
@@ -1028,6 +1081,9 @@ def _columns(ctx: _Ctx) -> Scene:
         p = TagPlacer(right.x, right.x1, T, B)
         for b in blocks:
             p.block(*b)
+        # 左列に正面図ラベルを食い込ませない
+        if left.w > 0:
+            p.block(left.x, left.y, left.w + COLUMN_GAP, left.h)
         return p
 
     if ctx.do_front:
@@ -1109,19 +1165,31 @@ def _columns_plan(ctx: _Ctx, right: Region, left: Region, margins=(0.0, 0.0, 0.0
     if sl:
         max_h = left.h - (ctx.below_fixed_h + 20 if left_views else 0)
         if left_views:
-            max_h = min(max_h, left.h * 0.55)    # 平面図・背面図を優先(残りは「…ほか N 行」)
+            # 側ビューを大きく残す(設定は短く「…ほか」でもよい)
+            max_h = min(max_h, left.h * 0.28)
         sl2, ssize, hs = fit_settings(sl, left.w, max(max_h, 20))
         truncated = len(sl2) != len(sl) or sl2[-1] != sl[-1]
         sl = sl2
     s_side = 1.0
     if left_views:
-        avail = left.h - hs - ctx.below_fixed_h - 4
+        # 配置時と同様、設定は最小限しか見込まない
+        reserve = min(hs * 0.35, left.h * 0.18) if sl else 0.0
+        avail = left.h - max(reserve, 20.0 if sl else 0.0) - 4
         s_side = _side_scale(ctx, left.w, max(avail, 5))
     if ctx.fixed:
         s_front = ctx.fixed
         s_side = ctx.fixed
-    # 正面図の見やすさを優先し、平面図が極端に小さい分割は減点
-    score = (s_front * 0.82 + s_side * 0.18) * (0.9 if truncated else 1.0)
+    # 正面図を主にしつつ、平面・背面が読めない分割は大きく減点
+    if left_views:
+        score = (s_front * 0.72 + s_side * 0.28) * (0.92 if truncated else 1.0)
+        if s_side < 0.12:
+            score *= 0.35
+        elif s_side < 0.20:
+            score *= 0.65
+        if left.w < 120:
+            score *= 0.8
+    else:
+        score = s_front * (0.9 if truncated else 1.0)
     score -= 0.02 if ssize < SETTINGS_SIZE else 0.0
     s_cap = s_front if ctx.do_front else s_side
     return score, (right, left, max(0.02, min(1.0, s_cap * 1.05 if ctx.do_front else s_cap)), sl, ssize, hs)
