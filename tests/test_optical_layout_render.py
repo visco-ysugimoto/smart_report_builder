@@ -304,7 +304,8 @@ def test_landscape_columns(tmp_path, pattern, views):
     fr = sc.regions["front"]
     assert fr[0] + fr[2] == pytest.approx(L + W) and fr[0] > L + 50
     fx = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
-    tall_right = "top" not in views and pattern in ("並列", "V字", "対向(上下)")
+    # 縦長配置は平面図オンでも右ペイン最大化(正面図と平面図は独立縮尺)
+    tall_right = pattern in ("並列", "V字", "対向(上下)")
     if tall_right:
         # 縦長は視野テキスト右隣を題名直下から使い、本体は上詰め
         assert fr[1] <= T + 12
