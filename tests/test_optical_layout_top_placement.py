@@ -259,6 +259,8 @@ def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
     rear_top = min(b[1] for b in rears)
     same_column = min(b[0] for b in rears) < max(b[2] for b in tops) - 40.0 and max(b[2] for b in rears) > min(b[0] for b in tops) + 40.0
     assert not (same_column and rear_top >= top_bottom - 4.0 and top_w < only_w * 0.85)
+    # 背面図は平面図より左
+    assert max(b[2] for b in rears) <= min(b[0] for b in tops) + 16.0
     for box in tops:
         assert all(not _hit(box, rear) for rear in rears)
     obst = _obstacles(report, _LONG_INFO)
@@ -270,7 +272,7 @@ def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
 
 
 def test_parallel_rear_sits_beside_top(tmp_path: Path) -> None:
-    """縦カメラでも平面図と背面図は横並びで、背面追加で平面図を潰さない。"""
+    """縦カメラでも平面図と背面図は横並びで、背面図は平面図の左。背面追加で平面図を潰さない。"""
     report = _report(tmp_path / "parallel-rear.pptx")
     both = stage_scene(_spec(["front", "top"]), "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
     three = stage_scene(_spec(["front", "top", "rear"]), "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
@@ -286,9 +288,59 @@ def test_parallel_rear_sits_beside_top(tmp_path: Path) -> None:
         top_cy = (min(b[1] for b in top_three) + max(b[3] for b in top_three)) / 2
         rear_cy = (min(b[1] for b in rears) + max(b[3] for b in rears)) / 2
         assert abs(top_cy - rear_cy) < 90.0
-        assert min(b[0] for b in rears) >= max(b[2] for b in top_three) - 16.0
+        assert max(b[2] for b in rears) <= min(b[0] for b in top_three) + 16.0
     for box in top_three:
         assert all(not _hit(box, rear) for rear in rears)
     obst = _obstacles(report, _SHORT_INFO)
     for box in top_three + rears:
         assert all(not _hit(box, o) for o in obst)
+
+
+def test_facing_up_keeps_top_beside_side_and_puts_rear_left(tmp_path: Path) -> None:
+    """対向(上下)では平面図を側面図の左隣に残し、背面図をいちばん左へ置く。"""
+    report = _report(tmp_path / "facing-up.pptx")
+    spec = _spec(["front", "top", "rear"])
+    spec.stage("ST2").pattern = "対向(上下)"
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    tops = _top_boxes(sc)
+    rears = _view_boxes(sc, "OL_背面_")
+    fronts = [
+        _box(it) for it in sc.items
+        if getattr(it, "name", "").startswith("OL_Cam") and getattr(it, "name", "").endswith("_カメラ")
+    ]
+    fronts = [b for b in fronts if b]
+    assert tops and rears and fronts
+    assert max(b[2] for b in rears) <= min(b[0] for b in tops) + 16.0
+    assert max(b[2] for b in tops) <= min(b[0] for b in fronts) + 24.0
+
+
+def test_light_labels_stay_near_their_own_lights(tmp_path: Path) -> None:
+    """照明ラベルは自分の照明に最も近く、他のラベルや寸法値と重ならない。"""
+    report = _report(tmp_path / "lights.pptx")
+    spec = _spec(["front", "top", "rear"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    lights = [it for it in sc.items if getattr(it, "name", "").endswith("_照明") and hasattr(it, "cx")]
+    labels = [it for it in sc.items if getattr(it, "kind", "") == "label"]
+    dims = [it for it in sc.items if getattr(it, "kind", "") == "dim"]
+    assert lights and labels
+    for light in lights:
+        light_id = light.name[len("OL_"):-len("_照明")]
+        label = next(it for it in labels if it.name == f"OL_{light_id}_ラベル")
+        lb = (label.x, label.y, label.x + label.w, label.y + label.h)
+        def _gap(pic):
+            pb = (pic.cx - pic.w / 2, pic.cy - pic.h / 2, pic.cx + pic.w / 2, pic.cy + pic.h / 2)
+            dx = max(pb[0] - lb[2], lb[0] - pb[2], 0.0)
+            dy = max(pb[1] - lb[3], lb[1] - pb[3], 0.0)
+            return (dx * dx + dy * dy) ** 0.5
+        own = _gap(light)
+        others = [
+            _gap(other) for other in lights
+            if other is not light and (abs(other.cx - light.cx) > 8.0 or abs(other.cy - light.cy) > 8.0)
+        ]
+        assert own <= 36.0
+        if others:
+            assert own <= min(others) + 8.0
+    boxes = [_box(it) for it in labels + dims]
+    boxes = [b for b in boxes if b]
+    for i, a in enumerate(boxes):
+        assert all(not _hit(a, b, 0.6) for b in boxes[i + 1:])

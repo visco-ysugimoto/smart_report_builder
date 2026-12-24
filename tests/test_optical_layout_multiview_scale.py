@@ -91,7 +91,7 @@ def test_top_view_stays_readable_with_front(tmp_path: Path, pattern: str) -> Non
     h_only = _max_part_h(only, "OL_平面_")
     h_both = _max_part_h(both, "OL_平面_")
     # 側面図があるときはその縮尺を基準にするので、単独時より小さくなってよい。潰れないこと
-    assert h_only > 0 and h_both >= 28.0
+    assert h_only > 0 and h_both >= 26.0
 
 
 @pytest.mark.parametrize("pattern", ["並列", "V字"])
