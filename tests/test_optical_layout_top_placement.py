@@ -98,10 +98,14 @@ def test_combined_top_clears_filled_info_and_side_label(tmp_path: Path) -> None:
     boxes = _top_boxes(sc)
     assert boxes
     height = max(b[3] for b in boxes) - min(b[1] for b in boxes)
-    assert height >= 80.0
+    assert height >= 120.0
     obst = _obstacles(report, _LONG_INFO)
     for box in boxes:
         assert all(not _hit(box, o) for o in obst)
+    settings = next(it for it in sc.items if getattr(it, "name", "") == "OL_settings")
+    assert settings.w >= 90.0
+    sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+    assert all(not _hit(sbox, box) for box in boxes)
 
 
 def _svg(width: float, height: float, *, light: bool) -> str:
@@ -140,4 +144,45 @@ def test_light_top_view_keeps_margin_from_info_text(tmp_path: Path) -> None:
     assert min(b[1] for b in boxes) >= text_bottom + 8.0
     for box in boxes:
         assert all(not _hit(box, o, 0.5) for o in obst)
+    clear_libraries()
+
+
+_SHORT_INFO = "カメラ2-1　：VTC DG30M00-SE\nレンズ2-1　：VTL0513\n検査視野：\n分解能：\n検査項目："
+
+
+def test_short_info_top_stays_below_text_with_room_for_lights(tmp_path: Path) -> None:
+    """短い視野情報でも平面図は文字の下に離れ、照明の上面図を足しても余白が残る。"""
+    report = _report(tmp_path / "short.pptx")
+    spec = _spec(["front", "top"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    boxes = _top_boxes(sc)
+    assert boxes
+    height = max(b[3] for b in boxes) - min(b[1] for b in boxes)
+    assert height >= 120.0
+    obst = _obstacles(report, _SHORT_INFO)
+    text_bottom = max(o[3] for o in obst if o[2] - o[0] > 120)
+    assert min(b[1] for b in boxes) >= text_bottom + 8.0
+    for box in boxes:
+        assert all(not _hit(box, o) for o in obst)
+
+    root = tmp_path / "svg"
+    shutil.copytree(SVG_ROOT, root)
+    led = root / "led_svg"
+    for model in ("IFVA-50WHV", "IFVA-70WHV", "IPQC-78WHV"):
+        (led / f"{model}_2.svg").write_text(_svg(160, 70, light=True), encoding="utf-8")
+        (led / f"{model}_3.svg").write_text(_svg(180, 90, light=True), encoding="utf-8")
+    clear_libraries()
+    lit = stage_scene(spec, "ST2", report, svg_root=root, info_text=_SHORT_INFO)
+    lights = [it for it in lit.items if getattr(it, "name", "").endswith("_発光面")]
+    assert lights
+    lit_boxes = _top_boxes(lit)
+    lit_obst = _obstacles(report, _SHORT_INFO)
+    lit_bottom = max(o[3] for o in lit_obst if o[2] - o[0] > 120)
+    assert min(b[1] for b in lit_boxes) >= lit_bottom + 12.0
+    for box in lit_boxes:
+        assert all(not _hit(box, o, 0.5) for o in lit_obst)
+    for light in lights:
+        lbox = _box(light)
+        assert lbox is not None
+        assert all(not _hit(lbox, o, 0.5) for o in lit_obst)
     clear_libraries()
