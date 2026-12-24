@@ -186,3 +186,98 @@ def test_short_info_top_stays_below_text_with_room_for_lights(tmp_path: Path) ->
         assert lbox is not None
         assert all(not _hit(lbox, o, 0.5) for o in lit_obst)
     clear_libraries()
+
+
+def _facing_spec(views: list[str]) -> LayoutSpec:
+    spec = _spec(views)
+    st = spec.stage("ST2")
+    st.pattern = "対向(左右)"
+    st.params = []
+    return spec
+
+
+def _view_boxes(sc, prefix: str):
+    boxes = []
+    for it in sc.items:
+        name = getattr(it, "name", "") or ""
+        if name.startswith(prefix):
+            box = _box(it)
+            if box:
+                boxes.append(box)
+    return boxes
+
+
+def test_facing_top_stacks_under_or_beside_text_and_stays_readable(tmp_path: Path) -> None:
+    """対向(左右)では正面図と平面図を縦に分け、平面図は文字に重ねず読める大きさにする。"""
+    report = _report(tmp_path / "facing.pptx")
+    spec = _facing_spec(["front", "top"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    assert sc.arrangement == "stack"
+    tops = _top_boxes(sc)
+    fronts = _view_boxes(sc, "OL_Cam")
+    assert tops and fronts
+    top_w = max(b[2] for b in tops) - min(b[0] for b in tops)
+    top_h = max(b[3] for b in tops) - min(b[1] for b in tops)
+    assert top_w >= 160.0 or top_h >= 70.0
+    # 平面図と正面図は縦方向に分かれる
+    assert max(b[3] for b in tops) <= min(b[1] for b in fronts) + 8.0 or min(b[1] for b in tops) >= max(b[3] for b in fronts) - 8.0
+    obst = _obstacles(report, _LONG_INFO)
+    for box in tops:
+        assert all(not _hit(box, o) for o in obst)
+    settings = next(it for it in sc.items if getattr(it, "name", "") == "OL_settings")
+    sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+    assert all(not _hit(sbox, box) for box in tops)
+    assert all(not _hit(sbox, o) for o in obst)
+
+
+def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
+    """対向(左右)で背面図を足しても、平面図と背面図は縦積みにしない。"""
+    report = _report(tmp_path / "facing-rear.pptx")
+    spec = _facing_spec(["front", "top", "rear"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    tops = _top_boxes(sc)
+    rears = _view_boxes(sc, "OL_背面_")
+    assert tops and rears
+    only = stage_scene(_facing_spec(["front", "top"]), "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    only_tops = _top_boxes(only)
+    top_w = max(b[2] for b in tops) - min(b[0] for b in tops)
+    only_w = max(b[2] for b in only_tops) - min(b[0] for b in only_tops)
+    assert top_w >= only_w * 0.85 - 1e-6
+    # 平面図の真下へ背面図を積んで平面図を潰していない
+    top_bottom = max(b[3] for b in tops)
+    rear_top = min(b[1] for b in rears)
+    same_column = min(b[0] for b in rears) < max(b[2] for b in tops) - 40.0 and max(b[2] for b in rears) > min(b[0] for b in tops) + 40.0
+    assert not (same_column and rear_top >= top_bottom - 4.0 and top_w < only_w * 0.85)
+    for box in tops:
+        assert all(not _hit(box, rear) for rear in rears)
+    obst = _obstacles(report, _LONG_INFO)
+    for box in tops + rears:
+        assert all(not _hit(box, o) for o in obst)
+    settings = next(it for it in sc.items if getattr(it, "name", "") == "OL_settings")
+    sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+    assert all(not _hit(sbox, o) for o in obst)
+
+
+def test_parallel_rear_sits_beside_top(tmp_path: Path) -> None:
+    """縦カメラでも平面図と背面図は横並びで、背面追加で平面図を潰さない。"""
+    report = _report(tmp_path / "parallel-rear.pptx")
+    both = stage_scene(_spec(["front", "top"]), "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    three = stage_scene(_spec(["front", "top", "rear"]), "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    top_both = _top_boxes(both)
+    top_three = _top_boxes(three)
+    rears = _view_boxes(three, "OL_背面_")
+    assert top_both and top_three and rears
+    h_both = max(b[3] for b in top_both) - min(b[1] for b in top_both)
+    h_three = max(b[3] for b in top_three) - min(b[1] for b in top_three)
+    assert h_three >= 90.0
+    side_w = three.regions.get("left", (0, 0, 0, 0))[2]
+    if side_w >= 260.0:
+        top_cy = (min(b[1] for b in top_three) + max(b[3] for b in top_three)) / 2
+        rear_cy = (min(b[1] for b in rears) + max(b[3] for b in rears)) / 2
+        assert abs(top_cy - rear_cy) < 90.0
+        assert min(b[0] for b in rears) >= max(b[2] for b in top_three) - 16.0
+    for box in top_three:
+        assert all(not _hit(box, rear) for rear in rears)
+    obst = _obstacles(report, _SHORT_INFO)
+    for box in top_three + rears:
+        assert all(not _hit(box, o) for o in obst)

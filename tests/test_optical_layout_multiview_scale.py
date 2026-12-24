@@ -39,14 +39,21 @@ def test_front_stays_large_when_top_enabled(tmp_path: Path, pattern: str) -> Non
     report = _landscape_report(tmp_path / "yoko.pptx")
     front = stage_scene(_spec(pattern, ["front"]), "ST2", report, svg_root=SVG_ROOT)
     both = stage_scene(_spec(pattern, ["front", "top"]), "ST2", report, svg_root=SVG_ROOT)
-    assert both.arrangement == "columns"
+    if pattern == "対向(左右)":
+        assert both.arrangement == "stack"
+    else:
+        assert both.arrangement == "columns"
     assert both.scale >= front.scale * 0.8 - 1e-9
     assert _max_cam_h(both) >= _max_cam_h(front) * 0.8 - 1e-9
     tops = [it for it in both.items if getattr(it, "name", "").startswith("OL_平面_")]
     assert tops
-    # 左列の平面図は正面図より左
     assert both.top_origin is not None and both.front_origin is not None
-    assert both.top_origin[0] < both.front_origin[0]
+    if pattern == "対向(左右)":
+        # 対向(左右)は正面図と平面図を縦に並べる
+        assert both.top_origin[1] != both.front_origin[1]
+    else:
+        # 左列の平面図は正面図より左
+        assert both.top_origin[0] < both.front_origin[0]
 
 
 def test_stack_front_not_halved_by_shared_top_scale(tmp_path: Path) -> None:
@@ -76,14 +83,14 @@ def _max_part_h(sc, prefix: str) -> float:
 
 @pytest.mark.parametrize("pattern", ["並列", "V字"])
 def test_top_view_stays_readable_with_front(tmp_path: Path, pattern: str) -> None:
-    """平面図オンでも、平面図単独時の概ね 70% 以上の大きさを保つ。"""
+    """平面図オンでも、平面図単独時の概ね 80% 以上の大きさを保つ。"""
     report = _landscape_report(tmp_path / "yoko.pptx")
     only = stage_scene(_spec(pattern, ["top"]), "ST2", report, svg_root=SVG_ROOT)
     both = stage_scene(_spec(pattern, ["front", "top"]), "ST2", report, svg_root=SVG_ROOT)
     assert both.arrangement == "columns"
     h_only = _max_part_h(only, "OL_平面_")
     h_both = _max_part_h(both, "OL_平面_")
-    assert h_only > 0 and h_both >= h_only * 0.90 - 1e-9
+    assert h_only > 0 and h_both >= h_only * 0.80 - 1e-9
 
 
 @pytest.mark.parametrize("pattern", ["並列", "V字"])
