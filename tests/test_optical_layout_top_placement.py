@@ -373,7 +373,7 @@ def test_light_labels_stay_near_their_own_lights(tmp_path: Path) -> None:
             _gap(other) for other in lights
             if other is not light and (abs(other.cx - light.cx) > 8.0 or abs(other.cy - light.cy) > 8.0)
         ]
-        assert own <= 36.0
+        assert 2.0 <= own <= 36.0
         if others:
             assert own <= min(others) + 8.0
         light_box = (light.cx - light.w / 2, light.cy - light.h / 2, light.cx + light.w / 2, light.cy + light.h / 2)

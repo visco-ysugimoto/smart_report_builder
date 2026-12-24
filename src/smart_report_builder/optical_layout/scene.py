@@ -2284,9 +2284,6 @@ def _front_text_obstacles(scene: Scene, skip: str | None = None) -> list[tuple[f
             continue
         if "平面_" in name or "背面_" in name:
             continue
-        if isinstance(it, Line) and "寸法線" in name:
-            boxes.append(_line_obstacle(it, 1.2))
-            continue
         if isinstance(it, Text) and getattr(it, "kind", "") in ("label", "dim", "caption", "settings"):
             box = _item_box(it)
             if box:
@@ -2296,6 +2293,19 @@ def _front_text_obstacles(scene: Scene, skip: str | None = None) -> list[tuple[f
             if box:
                 boxes.append(box)
     return boxes
+
+
+LIGHT_LABEL_GAP = 3.0
+
+
+def _side_order(prefer: str) -> tuple[str, ...]:
+    if prefer == "left":
+        return ("left", "below", "above", "right")
+    if prefer == "right":
+        return ("right", "below", "above", "left")
+    if prefer == "below":
+        return ("below", "left", "right", "above")
+    return ("above", "below", "left", "right")
 
 
 def _light_label_candidates(box, tw: float, th: float, prefer: str) -> list[tuple[float, float]]:
@@ -2310,8 +2320,7 @@ def _light_label_candidates(box, tw: float, th: float, prefer: str) -> list[tupl
             "above": (cx - tw / 2, y0 - gap - th),
             "below": (cx - tw / 2, y1 + gap),
         }
-        order = [prefer] + [side for side in ("above", "below", "left", "right") if side != prefer]
-        for side in order:
+        for side in _side_order(prefer):
             spots.append(sides[side])
             if side in ("above", "below"):
                 spots.append((x0 - tw, sides[side][1]))
@@ -2322,25 +2331,152 @@ def _light_label_candidates(box, tw: float, th: float, prefer: str) -> list[tupl
     return spots
 
 
-def _choose_light_label(box, tw, th, prefer, obstacles, others, x_min, x_max, y_min, y_max):
+def _label_hits(cand, obstacles) -> float:
+    return sum(_boxes_hit(cand, other, 1.4) for other in obstacles)
+
+
+def _wrong_side(cand, box, origin_x: float | None) -> bool:
+    """照明と反対側のカメラ側へはみ出したラベルは、対応が取りにくい。"""
+    if origin_x is None:
+        return False
+    light_cx = (box[0] + box[2]) / 2
+    label_cx = (cand[0] + cand[2]) / 2
+    if light_cx <= origin_x - 4.0:
+        return label_cx > origin_x + 8.0
+    if light_cx >= origin_x + 4.0:
+        return label_cx < origin_x - 8.0
+    return False
+
+
+def _choose_light_label(box, tw, th, prefer, obstacles, others, x_min, x_max, y_min, y_max, origin_x=None):
     best = None
+    min_gap = 2.0
     for x, y in _light_label_candidates(box, tw, th, prefer):
         cand = (x, y, x + tw, y + th)
         if cand[0] < x_min - 0.5 or cand[2] > x_max + 0.5 or cand[1] < y_min - 0.5 or cand[3] > y_max + 0.5:
             continue
-        hit = sum(_boxes_hit(cand, other, 0.8) for other in obstacles)
+        if _wrong_side(cand, box, origin_x):
+            continue
         own = _box_gap(cand, box)
+        if own < min_gap:
+            continue
+        hit = _label_hits(cand, obstacles)
         nearer_other = min((_box_gap(cand, other) for other in others), default=99.0)
-        penalty = 30.0 if nearer_other + 1.0 < own else 0.0
+        if nearer_other + 1.0 < own:
+            continue
+        far = max(0.0, own - 16.0) * 2.0
         # 重なりのある候補は、空いている候補より必ず後ろにする
-        score = (1000.0 if hit > 0 else 0.0) + hit + own + penalty
+        score = (1000.0 if hit > 0 else 0.0) + hit + own + far
         if best is None or score < best[0] - 1e-6:
             best = (score, cand, hit)
-        if hit <= 0 and penalty <= 0 and own <= 8.0:
+        if hit <= 0 and own <= 10.0:
             break
     if best is None:
-        x = box[2] + 2.0
-        return (x, box[1] - th - 2.0, x + tw, box[1] - 2.0)
+        x = box[2] + min_gap
+        return (x, box[3] + min_gap, x + tw, box[3] + min_gap + th)
+    return best[1]
+
+
+def _column_boxes(union, sizes, side: str, gap: float):
+    cx = (union[0] + union[2]) / 2
+    cy = (union[1] + union[3]) / 2
+    total_h = sum(th for _tw, th in sizes) + 2.0 * (len(sizes) - 1)
+    spots = []
+    if side in ("left", "right"):
+        y = cy - total_h / 2
+        for tw, th in sizes:
+            x = union[0] - gap - tw if side == "left" else union[2] + gap
+            spots.append((x, y, x + tw, y + th))
+            y += th + 2.0
+    else:
+        y = union[1] - gap - total_h if side == "above" else union[3] + gap
+        for tw, th in sizes:
+            x = cx - tw / 2
+            spots.append((x, y, x + tw, y + th))
+            y += th + 2.0
+    return spots
+
+
+def _plan_view_right(scene: Scene) -> float | None:
+    right = None
+    for it in scene.items:
+        name = getattr(it, "name", "") or ""
+        if not (name.startswith("OL_平面_") or name.endswith("caption_top")):
+            continue
+        box = _item_box(it)
+        if box:
+            right = box[2] if right is None else max(right, box[2])
+    return right
+
+
+def _outward_label_gap(scene: Scene, union, side: str, base: str, label_w: float = 72.0) -> float:
+    """照明のすぐ横。平面図にかかるときだけ、平面図の右へ寄せる。"""
+    gap = 4.0
+    if side == "left":
+        plan_right = _plan_view_right(scene)
+        if plan_right is not None:
+            left = union[0] - gap - label_w
+            if left < plan_right + 3.0:
+                gap = max(2.0, union[0] - label_w - (plan_right + 3.0))
+    return gap
+
+
+def _clear_dims_from_boxes(scene: Scene, boxes, x_min: float, x_max: float) -> None:
+    """照明ラベルの列にかかる寸法値を、列の上下へ寄せる。"""
+    if not boxes:
+        return
+    top = min(box[1] for box in boxes)
+    bottom = max(box[3] for box in boxes)
+    for dim in [it for it in scene.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim"]:
+        box = _item_box(dim)
+        raw = (dim.x, dim.y, dim.x + dim.w, dim.y + dim.h)
+        if not box:
+            continue
+        hits = any(_boxes_hit(box, other, 1.2) > 0 or _boxes_hit(raw, other, 1.2) > 0 for other in boxes)
+        if not hits:
+            continue
+        if box[3] > top and box[1] < bottom:
+            up = box[3] - (top - 2.0)
+            down = (bottom + 2.0) - box[1]
+            dim.y += -up if up <= down else down
+        dim.x = min(max(dim.x, x_min), max(x_min, x_max - dim.w))
+
+
+def _stacked_label_positions(union, sizes, prefer, obstacles, others, x_min, x_max, y_min, y_max, origin_x=None, side_gap=3.0):
+    """重なった照明のラベルを、同じ側へ番号順に並べる。"""
+    if not sizes:
+        return None
+    sides = []
+    for side in (prefer, "below", "above", "left", "right"):
+        if side not in sides:
+            sides.append(side)
+    best = None
+    for gap in (3.0, 6.0, 10.0, 16.0, 22.0):
+        for side in sides:
+            use_gap = max(gap, side_gap) if side == prefer else gap
+            boxes = _column_boxes(union, sizes, side, use_gap)
+            if any(
+                box[0] < x_min - 0.5 or box[2] > x_max + 0.5 or box[1] < y_min - 0.5 or box[3] > y_max + 0.5
+                for box in boxes
+            ):
+                continue
+            if any(_box_gap(box, union) < LIGHT_LABEL_GAP for box in boxes):
+                continue
+            if any(_wrong_side(box, union, origin_x) for box in boxes):
+                continue
+            hit = sum(_label_hits(box, obstacles) for box in boxes)
+            hit += sum(_boxes_hit(a, b, 1.4) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+            own = max(_box_gap(box, union) for box in boxes)
+            nearer = min((_box_gap(box, other) for box in boxes for other in others), default=99.0)
+            if nearer + 1.0 < own:
+                continue
+            score = (1000.0 if hit > 0 else 0.0) + hit + own
+            if best is None or score < best[0] - 1e-6:
+                best = (score, [(box[0], box[1]) for box in boxes], hit, own)
+            if hit <= 0 and own <= 12.0:
+                return [(box[0], box[1]) for box in boxes]
+    if best is None or best[2] > 0 or best[3] > 52.0:
+        return None
     return best[1]
 
 
@@ -2363,31 +2499,47 @@ def _place_front_light_labels(scene: Scene, layout: StageLayout, dims, s: float,
             max(boxes[item.id][3] for item in group),
         )
         stacked = len(group) > 1 and (union[3] - union[1]) < 28.0
+        prefer = "left" if union[0] <= ox else "right"
+        texts = [light_label_text(light, not isinstance(dims.get(light.id), LightDims)) for light in group]
+        sizes = [text_box_size(text, 9) for text in texts]
+        placed_group = None
+        if stacked:
+            gap = _outward_label_gap(scene, union, prefer, base, max(tw for tw, _th in sizes))
+            _clear_dims_from_boxes(scene, _column_boxes(union, sizes, prefer, gap), placer.x_min, placer.x_max)
+            obstacles = _front_text_obstacles(scene)
+            obstacles.extend((t.x, t.y, t.x + t.w, t.y + t.h) for t in placer.tags if t.name and not t.name.startswith("block"))
+            others = [boxes[other.id] for other in lights if other.base != base]
+            placed_group = _stacked_label_positions(
+                union, sizes, prefer, obstacles, others,
+                placer.x_min, placer.x_max, y_min, y_max, ox, gap,
+            )
         for index, light in enumerate(group):
             box = boxes[light.id]
-            text = light_label_text(light, not isinstance(dims.get(light.id), LightDims))
-            tw, th = text_box_size(text, 9)
-            if stacked:
-                prefer = "left" if union[0] <= ox else "right"
-                anchor = union
-            elif (box[3] - box[1]) >= (box[2] - box[0]):
-                prefer = "below"
-                anchor = box
+            text = texts[index]
+            tw, th = sizes[index]
+            if placed_group is not None:
+                px, py = placed_group[index]
+                placed = (px, py, px + tw, py + th)
             else:
-                prefer = "left" if box[0] <= ox else "right"
-                anchor = box
-            obstacles = _front_text_obstacles(scene, skip=f"{prefix}{light.id}_ラベル")
-            obstacles.extend((t.x, t.y, t.x + t.w, t.y + t.h) for t in placer.tags if t.name and not t.name.startswith("block"))
-            others = [boxes[other.id] for other in lights if other.id != light.id and not (
-                stacked and other.base == light.base
-            )]
-            placed = _choose_light_label(
-                anchor, tw, th, prefer, obstacles, others,
-                placer.x_min, placer.x_max, y_min, y_max,
-            )
+                if (box[3] - box[1]) >= (box[2] - box[0]):
+                    one_prefer = "below"
+                    anchor = box
+                else:
+                    one_prefer = "left" if box[0] <= ox else "right"
+                    anchor = box
+                obstacles = _front_text_obstacles(scene, skip=f"{prefix}{light.id}_ラベル")
+                obstacles.extend((t.x, t.y, t.x + t.w, t.y + t.h) for t in placer.tags if t.name and not t.name.startswith("block"))
+                others = [boxes[other.id] for other in lights if other.id != light.id]
+                placed = _choose_light_label(
+                    anchor, tw, th, one_prefer, obstacles, others,
+                    placer.x_min, placer.x_max, y_min, y_max, ox,
+                )
             tag = Tag(text, placed[0], placed[1], tw, th, 1, _light_label(), 9, f"{prefix}{light.id}_ラベル")
             placer.tags.append(tag)
-            scene.items.append(_tag_text(tag))
+            item = _tag_text(tag)
+            item.fill = (255, 255, 255)
+            item.fill_transparency = 0.12
+            scene.items.append(item)
 
 
 def _realign_rear_labels(sc: Scene, ctx: _Ctx) -> None:
@@ -2533,60 +2685,145 @@ def _reseat_front_light_labels(sc: Scene, ctx: _Ctx) -> None:
             continue
         union = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
         stacked = len(group) > 1 and (union[3] - union[1]) < 28.0
-        for index, pic in enumerate(group):
+        origin_x = sc.front_origin[0] if sc.front_origin else union[0]
+        prefer = "left" if union[0] <= origin_x else "right"
+        labels = []
+        for pic in group:
+            light_id = (pic.name or "")[len(ctx.P):-len("_照明")]
+            label = next((it for it in sc.items if isinstance(it, Text) and (it.name or "") == f"{ctx.P}{light_id}_ラベル"), None)
+            if label is not None:
+                labels.append(label)
+        placed_group = None
+        if stacked and len(labels) == len(group):
+            gap = _outward_label_gap(sc, union, prefer, base, max(label.w for label in labels))
+            _clear_dims_from_boxes(
+                sc, _column_boxes(union, [(label.w, label.h) for label in labels], prefer, gap),
+                x_min, x_max,
+            )
+            obstacles = []
+            skip = {id(label) for label in labels}
+            for it in sc.items:
+                if id(it) in skip:
+                    continue
+                name = getattr(it, "name", "") or ""
+                if isinstance(it, Text) and getattr(it, "kind", "") in ("label", "dim", "caption", "settings"):
+                    box = _item_box(it)
+                    if box:
+                        obstacles.append(box)
+                elif isinstance(it, (Pic, Box)):
+                    box = _item_box(it)
+                    if box:
+                        obstacles.append(box)
+            others = []
+            for other in lights:
+                other_id = (other.name or "")[len(ctx.P):-len("_照明")]
+                if other_id.rsplit("_L", 1)[0] == base:
+                    continue
+                other_box = _item_box(other)
+                if other_box:
+                    others.append(other_box)
+            placed_group = _stacked_label_positions(
+                union, [(label.w, label.h) for label in labels], prefer, obstacles, others,
+                x_min, min(sc.slide_w - 4.0, x_max + 8.0), y_min, y_max, origin_x, gap,
+            )
+        if placed_group is not None:
+            for label, (px, py) in zip(labels, placed_group):
+                label.x, label.y = px, py
+                label.fill = (255, 255, 255)
+                label.fill_transparency = 0.12
+            continue
+        for pic in group:
             light_id = (pic.name or "")[len(ctx.P):-len("_照明")]
             label = next((it for it in sc.items if isinstance(it, Text) and (it.name or "") == f"{ctx.P}{light_id}_ラベル"), None)
             box = _item_box(pic)
             if label is None or box is None:
                 continue
-            origin_x = sc.front_origin[0] if sc.front_origin else box[0]
-            if stacked:
-                prefer = "left" if union[0] <= origin_x else "right"
-                anchor = union
-            elif (box[3] - box[1]) >= (box[2] - box[0]):
-                prefer = "below"
-                anchor = box
+            if (box[3] - box[1]) >= (box[2] - box[0]):
+                one_prefer = "below"
             else:
-                prefer = "left" if box[0] <= origin_x else "right"
-                anchor = box
-            obstacles = _label_obstacles(sc, label, lines=True)
+                one_prefer = "left" if box[0] <= origin_x else "right"
+            obstacles = _label_obstacles(sc, label, lines=False)
             others = []
             for other in lights:
                 if other is pic:
-                    continue
-                other_id = (other.name or "")[len(ctx.P):-len("_照明")]
-                if stacked and other_id.rsplit("_L", 1)[0] == base:
                     continue
                 other_box = _item_box(other)
                 if other_box:
                     others.append(other_box)
             placed = _choose_light_label(
-                anchor, label.w, label.h, prefer, obstacles, others, x_min, x_max, y_min, y_max,
+                box, label.w, label.h, one_prefer, obstacles, others, x_min, x_max, y_min, y_max, origin_x,
             )
             label.x, label.y = placed[0], placed[1]
+            label.fill = (255, 255, 255)
+            label.fill_transparency = 0.12
 
 
-def _spread_light_dim_texts(sc: Scene, ctx: _Ctx) -> None:
-    """照明の LWD 寸法値を、寸法線の外側へ寄せて中央の込み合いを減らす。"""
-    origin_x = sc.front_origin[0] if sc.front_origin else 0.0
-    for dim in [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim"]:
-        name = dim.name or ""
-        if "_L" not in name or "寸法値" not in name or "平面_" in name or "背面_" in name:
-            continue
-        line_name = name.replace("寸法値", "寸法線")
-        line = next((it for it in sc.items if isinstance(it, Line) and (it.name or "") == line_name), None)
+def _dim_line(sc: Scene, dim: Text):
+    name = dim.name or ""
+    if "寸法値" not in name:
+        return None
+    line_name = name.replace("寸法値", "寸法線")
+    return next((it for it in sc.items if isinstance(it, Line) and (it.name or "") == line_name), None)
+
+
+def _dim_line_offset(dim: Text, line: Line) -> float:
+    """寸法値の中心が、寸法線の中央からどれだけ離れているか。"""
+    box = _item_box(dim)
+    if not box:
+        return 0.0
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    mx, my = (line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2
+    return math.hypot(cx - mx, cy - my)
+
+
+def _pull_dim_texts_to_lines(sc: Scene, ctx: _Ctx) -> None:
+    """寸法線から離れすぎた寸法値を、重ならない範囲で線の近くへ戻す。"""
+    dims = [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim"]
+    for dim in dims:
+        line = _dim_line(sc, dim)
         if line is None:
             continue
+        if _dim_line_offset(dim, line) <= 16.0:
+            continue
+        obstacles = []
+        for it in sc.items:
+            if it is dim:
+                continue
+            name = getattr(it, "name", "") or ""
+            if isinstance(it, Text) and getattr(it, "kind", "") in ("label", "dim", "caption", "settings"):
+                box = _item_box(it)
+                if box:
+                    obstacles.append(box)
+            elif isinstance(it, (Pic, Box)) and "平面_" not in name and "背面_" not in name:
+                box = _item_box(it)
+                if box:
+                    obstacles.append(box)
+        mx, my = (line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2
+        vertical = abs(line.x1 - line.x2) <= 1.0
         box = _item_box(dim)
         if not box:
             continue
-        vertical = abs(line.x1 - line.x2) <= 1.0
-        if not vertical:
-            continue
-        mid_x = (line.x1 + line.x2) / 2
-        outward = -1.0 if mid_x <= origin_x else 1.0
-        dim.x += outward * 6.0
-        dim.x = min(max(dim.x, 4.0), sc.slide_w - dim.w - 4.0)
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        best = None
+        for step in (4.0, 8.0, 12.0, 16.0, 22.0):
+            if vertical:
+                target_x = mx + (6.7 if cx >= mx else -6.7)
+                cand_x = dim.x + max(-step, min(step, target_x - cx))
+                cand_y = dim.y
+            else:
+                target_y = my + (6.7 if cy >= my else -6.7)
+                cand_x = dim.x
+                cand_y = dim.y + max(-step, min(step, target_y - cy))
+            moved = Text(dim.name, dim.text, cand_x, cand_y, dim.w, dim.h, dim.size, dim.color, dim.align, dim.rot)
+            cand = _item_box(moved)
+            if not cand:
+                continue
+            hit = sum(_boxes_hit(cand, other, 1.0) for other in obstacles)
+            offset = _dim_line_offset(moved, line)
+            if hit <= 0 and (best is None or offset < best[0]):
+                best = (offset, cand_x, cand_y)
+        if best and best[0] + 1.0 < _dim_line_offset(dim, line):
+            dim.x, dim.y = best[1], best[2]
 
 
 def _separate_dim_texts(sc: Scene, ctx: _Ctx) -> None:
@@ -2611,10 +2848,11 @@ def _separate_dim_texts(sc: Scene, ctx: _Ctx) -> None:
                     obstacles.append(box)
         box = _item_box(dim)
         raw = (dim.x, dim.y, dim.x + dim.w, dim.y + dim.h)
-        if not box or not any(_boxes_hit(box, other, 0.6) > 0 or _boxes_hit(raw, other, 0.6) > 0 for other in obstacles):
+        if not box or not any(_boxes_hit(box, other, 1.2) > 0 or _boxes_hit(raw, other, 1.2) > 0 for other in obstacles):
             continue
+        line = _dim_line(sc, dim)
         best = None
-        for dist in (4.0, 8.0, 12.0, 16.0):
+        for dist in (3.0, 6.0, 9.0, 12.0, 16.0):
             for dx, dy in ((0.0, -dist), (0.0, dist), (-dist, 0.0), (dist, 0.0), (-dist, -dist), (dist, -dist), (-dist, dist), (dist, dist)):
                 cand_x = min(max(dim.x + dx, x_min), max(x_min, x_max - dim.w))
                 cand_y = min(max(dim.y + dy, y_min), max(y_min, y_max - dim.h))
@@ -2623,16 +2861,18 @@ def _separate_dim_texts(sc: Scene, ctx: _Ctx) -> None:
                 if not cand:
                     continue
                 raw_cand = (cand_x, cand_y, cand_x + dim.w, cand_y + dim.h)
-                hit = sum(_boxes_hit(cand, other, 0.6) + _boxes_hit(raw_cand, other, 0.6) for other in obstacles)
+                hit = sum(_boxes_hit(cand, other, 1.2) + _boxes_hit(raw_cand, other, 1.2) for other in obstacles)
                 shift = abs(dx) + abs(dy)
-                if best is None or hit < best[0] - 1e-6 or (abs(hit - best[0]) < 1e-6 and shift < best[1]):
-                    best = (hit, shift, cand_x, cand_y)
+                offset = _dim_line_offset(moved, line) if line is not None else 0.0
+                rank = (hit, offset, shift)
+                if best is None or rank < best[0]:
+                    best = (rank, cand_x, cand_y)
                 if hit <= 0:
                     break
-            if best and best[0] <= 0:
+            if best and best[0][0] <= 0:
                 break
         if best:
-            dim.x, dim.y = best[2], best[3]
+            dim.x, dim.y = best[1], best[2]
 
 
 def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
@@ -2642,7 +2882,6 @@ def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
     L, T, W, H = sc.area if sc.area else (0.0, 0.0, sc.slide_w, sc.slide_h)
     x_min, x_max = max(4.0, L - 4.0), min(sc.slide_w - 4.0, L + W + 4.0)
     y_min, y_max = max(4.0, T), min(sc.slide_h - 4.0, T + H)
-    _spread_light_dim_texts(sc, ctx)
     _separate_dim_texts(sc, ctx)
     _reseat_front_light_labels(sc, ctx)
     for label in [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "label"]:
@@ -2653,16 +2892,17 @@ def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
         label.y = min(max(label.y, y_min), y_max - label.h)
         _nudge_label_clear(label, _label_obstacles(sc, label), x_min, x_max, y_min, y_max)
     # 寸法値がラベルや図に重なるときは、寸法値を少しずらす
-    _spread_light_dim_texts(sc, ctx)
     _separate_dim_texts(sc, ctx)
     _reseat_front_light_labels(sc, ctx)
     _separate_dim_texts(sc, ctx)
+    _pull_dim_texts_to_lines(sc, ctx)
     for label in [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "label"]:
         name = label.name or ""
         if name.endswith("_ラベル") and "_L" in name and "平面_" not in name and "背面_" not in name:
             continue
         _nudge_label_clear(label, _label_obstacles(sc, label), x_min, x_max, y_min, y_max)
     _separate_dim_texts(sc, ctx)
+    _pull_dim_texts_to_lines(sc, ctx)
     # まだ重なるラベルは、もう一度だけ離す
     labels = [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "label"]
     for label in labels:
@@ -2680,6 +2920,67 @@ def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
                 b.x = min(max(a.x + a.w + 2.0, x_min), max(x_min, x_max - b.w))
     _free_rear_labels_from_settings(sc, ctx)
     _drop_settings_clear_of_rear(sc, ctx)
+    _lift_dims_off_light_labels(sc)
+    _restore_front_camera_labels(sc, ctx)
+
+
+def _lift_dims_off_light_labels(sc: Scene) -> None:
+    """照明ラベルにかかった WD 寸法値を、ラベルの上へ逃がす。"""
+    labels = [
+        it for it in sc.items
+        if isinstance(it, Text) and (it.name or "").endswith("_ラベル") and "_L" in (it.name or "")
+        and "平面_" not in (it.name or "") and "背面_" not in (it.name or "")
+    ]
+    for dim in [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim" and "WD" in (it.name or "")]:
+        box = _item_box(dim)
+        if not box:
+            continue
+        hit = [lb for lb in labels if _boxes_hit(box, (lb.x, lb.y, lb.x + lb.w, lb.y + lb.h), 1.0) > 0]
+        if not hit:
+            continue
+        top = min(lb.y for lb in hit)
+        dim.y -= box[3] - (top - 2.0)
+
+
+def _restore_front_camera_labels(sc: Scene, ctx: _Ctx) -> None:
+    """図本体へ落ちたカメラ名を、カメラの横へ戻す。"""
+    for pic in [it for it in sc.items if isinstance(it, Pic) and (it.name or "").endswith("_カメラ")
+                and "平面_" not in (it.name or "") and "背面_" not in (it.name or "")]:
+        cam_id = (pic.name or "")[len(ctx.P):-len("_カメラ")]
+        label = next((it for it in sc.items if isinstance(it, Text) and (it.name or "") == f"{ctx.P}{cam_id}_ラベル"), None)
+        body = _item_box(pic)
+        if label is None or body is None:
+            continue
+        lens = next((it for it in sc.items if isinstance(it, Pic) and (it.name or "") == f"{ctx.P}{cam_id}_レンズ"), None)
+        lens_box = _item_box(lens) if lens is not None else None
+        lb = (label.x, label.y, label.x + label.w, label.y + label.h)
+        on_body = _boxes_hit(lb, body, 0.6) > 0 or (lens_box is not None and _boxes_hit(lb, lens_box, 0.6) > 0)
+        dropped = label.y > body[3] + 8.0
+        if not on_body and not dropped:
+            continue
+        spots = (
+            (body[2] + 4.0, body[1] - label.h - 2.0),
+            (body[2] + 4.0, (body[1] + body[3]) / 2 - label.h / 2),
+            (body[0] - 4.0 - label.w, body[1] - label.h - 2.0),
+        )
+        obstacles = []
+        for it in sc.items:
+            if it is label:
+                continue
+            name = getattr(it, "name", "") or ""
+            if "平面_" in name or "背面_" in name:
+                continue
+            box = _item_box(it)
+            if box and (isinstance(it, (Pic, Box)) or getattr(it, "kind", "") in ("label", "dim")):
+                obstacles.append(box)
+        for x, y in spots:
+            cand = (x, y, x + label.w, y + label.h)
+            if cand[0] < 4.0 or cand[2] > sc.slide_w - 4.0:
+                continue
+            if any(_boxes_hit(cand, other, 1.0) > 0 for other in obstacles):
+                continue
+            label.x, label.y = x, y
+            break
 
 def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, P: str) -> None:
     it = scene.items
