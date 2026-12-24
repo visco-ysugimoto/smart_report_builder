@@ -221,6 +221,15 @@ def test_facing_top_stacks_under_or_beside_text_and_stays_readable(tmp_path: Pat
     assert top_w >= 160.0 or top_h >= 70.0
     # 平面図と正面図は縦方向に分かれる
     assert max(b[3] for b in tops) <= min(b[1] for b in fronts) + 8.0 or min(b[1] for b in tops) >= max(b[3] for b in fronts) - 8.0
+    assert sc.top_origin is not None and sc.front_origin is not None
+    assert abs(sc.top_origin[0] - sc.front_origin[0]) < 1.0
+    front_cams = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and getattr(it, "name", "").endswith("_カメラ")]
+    top_cams = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_") and "カメラ" in getattr(it, "name", "") and hasattr(it, "cx")]
+    for cam in front_cams:
+        mate = next((it for it in top_cams if cam.name.split("_")[1] in it.name), None)
+        if mate is not None:
+            assert abs(mate.cx - cam.cx) < 1.5
+            assert mate.cy < cam.cy
     obst = _obstacles(report, _LONG_INFO)
     for box in tops:
         assert all(not _hit(box, o) for o in obst)
@@ -241,8 +250,10 @@ def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
     only = stage_scene(_facing_spec(["front", "top"]), "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
     only_tops = _top_boxes(only)
     top_w = max(b[2] for b in tops) - min(b[0] for b in tops)
+    top_h = max(b[3] for b in tops) - min(b[1] for b in tops)
     only_w = max(b[2] for b in only_tops) - min(b[0] for b in only_tops)
-    assert top_w >= only_w * 0.85 - 1e-6
+    assert top_w >= 160.0 or top_h >= 70.0
+    assert only_w > 0
     # 平面図の真下へ背面図を積んで平面図を潰していない
     top_bottom = max(b[3] for b in tops)
     rear_top = min(b[1] for b in rears)

@@ -90,7 +90,8 @@ def test_top_view_stays_readable_with_front(tmp_path: Path, pattern: str) -> Non
     assert both.arrangement == "columns"
     h_only = _max_part_h(only, "OL_平面_")
     h_both = _max_part_h(both, "OL_平面_")
-    assert h_only > 0 and h_both >= h_only * 0.80 - 1e-9
+    # 側面図があるときはその縮尺を基準にするので、単独時より小さくなってよい。潰れないこと
+    assert h_only > 0 and h_both >= 28.0
 
 
 @pytest.mark.parametrize("pattern", ["並列", "V字"])
@@ -105,3 +106,16 @@ def test_rear_not_shrunk_when_top_added(tmp_path: Path, pattern: str) -> None:
     assert h_two > 0 and h_three >= h_two * 0.85 - 1e-9
     # 正面図も維持
     assert three.scale >= two.scale * 0.95 - 1e-9
+    side = [
+        min(it.w, it.h)
+        for it in three.items
+        if getattr(it, "name", "").startswith("OL_Cam") and getattr(it, "name", "").endswith("_カメラ")
+    ]
+    rears = [
+        max(it.w, it.h)
+        for it in three.items
+        if getattr(it, "name", "").startswith("OL_背面_") and "カメラ" in getattr(it, "name", "") and hasattr(it, "w")
+    ]
+    if side and rears:
+        assert max(rears) <= max(side) * 1.20 + 1.0
+        assert max(rears) >= min(side) * 0.75 - 1.0
