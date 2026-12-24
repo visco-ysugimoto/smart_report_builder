@@ -376,6 +376,17 @@ def test_light_labels_stay_near_their_own_lights(tmp_path: Path) -> None:
         assert own <= 36.0
         if others:
             assert own <= min(others) + 8.0
+        light_box = (light.cx - light.w / 2, light.cy - light.h / 2, light.cx + light.w / 2, light.cy + light.h / 2)
+        assert not _hit(lb, light_box, 0.4)
+    bodies = [
+        _box(it) for it in sc.items
+        if getattr(it, "name", "").endswith(("_カメラ", "_レンズ")) and hasattr(it, "cx")
+    ]
+    for label in labels:
+        if "_L" not in label.name or "平面_" in label.name or "背面_" in label.name:
+            continue
+        lb = (label.x, label.y, label.x + label.w, label.y + label.h)
+        assert all(not _hit(lb, body, 0.4) for body in bodies if body)
     boxes = [_box(it) for it in labels + dims]
     boxes = [b for b in boxes if b]
     for i, a in enumerate(boxes):
