@@ -269,6 +269,42 @@ def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
     settings = next(it for it in sc.items if getattr(it, "name", "") == "OL_settings")
     sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
     assert all(not _hit(sbox, o) for o in obst)
+    assert all(not _hit(sbox, box) for box in tops + rears)
+
+
+def test_facing_top_keeps_camera_and_work_as_one_view(tmp_path: Path) -> None:
+    """対向(左右)の平面図は側面図と同じ縮尺・同じ左右位置で、カメラとワークを光軸でつなぐ。"""
+    report = _report(tmp_path / "facing-axis.pptx")
+    spec = _facing_spec(["front", "top", "rear"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    assert sc.top_origin is not None and sc.front_origin is not None
+    assert abs(sc.top_origin[0] - sc.front_origin[0]) < 1.0
+    front_work = next(it for it in sc.items if getattr(it, "name", "") == "OL_ワーク")
+    top_work = next(it for it in sc.items if getattr(it, "name", "") == "OL_平面_ワーク")
+    assert abs((front_work.x + front_work.w / 2) - (top_work.x + top_work.w / 2)) < 1.0
+    assert abs(front_work.w - top_work.w) < 1.0
+    front_cams = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and getattr(it, "name", "").endswith("_カメラ")]
+    top_cams = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_") and "カメラ" in getattr(it, "name", "") and hasattr(it, "cx")]
+    assert front_cams and top_cams
+    for cam in front_cams:
+        mate = next(it for it in top_cams if cam.name.split("_")[1] in it.name)
+        assert abs(mate.cx - cam.cx) < 1.5
+        assert abs(mate.w - cam.w) < 1.5
+        assert mate.cy < cam.cy
+    axes = [it for it in sc.items if (getattr(it, "name", "") or "").startswith("OL_平面_") and (getattr(it, "name", "") or "").endswith("_光軸")]
+    assert axes
+    work_left, work_right = top_work.x, top_work.x + top_work.w
+    for axis in axes:
+        lo, hi = min(axis.x1, axis.x2), max(axis.x1, axis.x2)
+        assert hi >= work_left - 1.0 and lo <= work_right + 1.0
+        assert abs(axis.y1 - axis.y2) < 0.5
+    rears = _view_boxes(sc, "OL_背面_")
+    tops = _top_boxes(sc)
+    assert max(b[2] for b in rears) <= min(b[0] for b in tops) + 16.0
+    settings = next(it for it in sc.items if getattr(it, "name", "") == "OL_settings")
+    sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+    rear_labels = [_box(it) for it in sc.items if (getattr(it, "name", "") or "").startswith("OL_背面_") and (getattr(it, "name", "") or "").endswith("_ラベル")]
+    assert rear_labels and all(box and not _hit(sbox, box) for box in rear_labels)
 
 
 def test_parallel_rear_sits_beside_top(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@
 平面図と背面図は縦に積まず、左から背面図、平面図、側面図の順に横並びにする。
 対向(上下)でも平面図は側面図の左隣に残し、背面図はその左へ置く。
 照明ラベルは対応する照明の近くに置き、寸法値や他のラベルと重ねない。
+横向きカメラの平面図は、レンズ先端からワークまで光軸を引き、カメラと視野を一塊に見せる。
 """
 
 from __future__ import annotations
@@ -1508,17 +1509,52 @@ def _columns_wide_stack_once(ctx: _Ctx) -> Scene:
         start_y = max(text_bottom, label_bottom) + 4.0
         drawn = _drawing_boxes()
         blocked = list(obst) + drawn
-        slot = Region(L, start_y, max(min(settings_w, max(text_right - L, settings_w)), 90.0), max(bottom - start_y - 4.0, 24.0))
+        pair_left = min(
+            (
+                b[0]
+                for it in sc.items
+                for b in [_item_box(it)]
+                if b and (
+                    (getattr(it, "name", "") or "").startswith(P + "平面_")
+                    or (getattr(it, "name", "") or "").startswith(P + "Cam")
+                    or (getattr(it, "name", "") or "") == P + "ワーク"
+                )
+            ),
+            default=L + W,
+        )
+        # 一覧は背面図の列に収め、平面図・側面図の下まで広げない
+        set_w = min(max(settings_w, 140.0), max(pair_left - L - 8.0, 90.0), max(text_right - L, 90.0))
+        slot = Region(L, start_y, set_w, max(bottom - start_y - 4.0, 24.0))
         trial = (slot.x, slot.y, slot.x + slot.w, slot.y + min(56.0, slot.h))
         if any(_boxes_hit(trial, b, 2.0) > 0 for b in blocked):
-            # 図の左に残った幅、なければ図の下
             left_gap = min((b[0] for b in drawn), default=L) - L - 6.0
             if left_gap >= 90.0:
-                slot = Region(L, start_y, left_gap, max(bottom - start_y - 4.0, 24.0))
+                slot = Region(L, start_y, min(left_gap, set_w), max(bottom - start_y - 4.0, 24.0))
             else:
-                slot = Region(L, min(bottom - 36.0, max(front_bottom + 4.0, start_y)), min(max(text_right - L, 140.0), 260.0), 32.0)
+                slot = Region(L, min(bottom - 36.0, max(front_bottom + 4.0, start_y)), set_w, 32.0)
         sl, ssize, hs = fit_settings(ctx.settings, slot.w, max(min(slot.h, 72.0), 20.0))
-        sc.items.append(Text(P + "settings", "\n".join(sl), slot.x, slot.y, slot.w, min(hs, max(slot.h, 16.0)),
+        set_h = min(hs, max(slot.h, 16.0))
+        set_box = (slot.x, slot.y, slot.x + slot.w, slot.y + set_h)
+        named_hits = []
+        for it in sc.items:
+            if getattr(it, "kind", "") == "settings":
+                continue
+            b = _item_box(it)
+            if b and _boxes_hit(set_box, b, 2.0) > 0:
+                named_hits.append(((getattr(it, "name", "") or ""), b))
+        # 図本体に重なるときはその下へ。背面ラベルだけなら、一覧が読める高さが残るときに下へ逃がす。
+        # 残らないときは一覧をそのまま置き、あとでラベルをカメラの横へ逃がす。
+        drawing_hits = [b for name, b in named_hits if not (name.startswith(P + "背面_") and name.endswith("_ラベル"))]
+        label_hits = [b for name, b in named_hits if name.startswith(P + "背面_") and name.endswith("_ラベル")]
+        move_hits = drawing_hits or label_hits
+        if move_hits:
+            below = max(b[3] for b in move_hits) + 4.0
+            room = 28.0 if not drawing_hits else 18.0
+            if below + room <= bottom:
+                slot = Region(L, below, slot.w, max(bottom - below - 2.0, 18.0))
+                sl, ssize, hs = fit_settings(ctx.settings, slot.w, max(min(slot.h, 72.0), 18.0))
+                set_h = min(hs, max(slot.h, 16.0))
+        sc.items.append(Text(P + "settings", "\n".join(sl), slot.x, slot.y, slot.w, set_h,
                              ssize, _note(), wrap=True, kind="settings"))
     return sc
 
@@ -2126,6 +2162,10 @@ def _label_obstacles(sc: Scene, skip: Text) -> list[tuple[float, float, float, f
             box = _item_box(it)
             if box:
                 boxes.append(box)
+        elif isinstance(it, Text) and getattr(it, "kind", "") == "settings":
+            box = _item_box(it)
+            if box:
+                boxes.append(box)
     return boxes
 
 
@@ -2142,6 +2182,72 @@ def _nudge_label_clear(label: Text, obstacles, x_min: float, x_max: float,
             if not any(_boxes_hit(cand, other, 0.8) > 0 for other in obstacles):
                 label.x, label.y = cand_x, cand_y
                 return
+
+
+def _drop_settings_clear_of_rear(sc: Scene, ctx: _Ctx) -> None:
+    """背面ラベルを直下へ戻したあと一覧が重なるなら、読める高さが残る範囲で一覧を下げる。"""
+    settings = next((it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "settings"), None)
+    if settings is None or not ctx.do_rear:
+        return
+    rear_boxes = []
+    for it in sc.items:
+        name = getattr(it, "name", "") or ""
+        if name.startswith(ctx.P + "背面_") or name.endswith("caption_rear"):
+            box = _item_box(it)
+            if box:
+                rear_boxes.append(box)
+    sbox = _item_box(settings)
+    if not rear_boxes or not sbox or not any(_boxes_hit(sbox, box, 1.0) > 0 for box in rear_boxes):
+        return
+    bottom = (sc.area[1] + sc.area[3]) if sc.area else sc.slide_h - 36.0
+    below = max(box[3] for box in rear_boxes) + 4.0
+    if below + 28.0 > bottom:
+        return
+    settings.y = below
+    settings.h = min(settings.h, max(16.0, bottom - below - 2.0))
+    _realign_rear_labels(sc, ctx)
+
+
+def _free_rear_labels_from_settings(sc: Scene, ctx: _Ctx) -> None:
+    """設定一覧にかかった背面ラベルを、対応する背面カメラの横へ逃がす。"""
+    settings = next((it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "settings"), None)
+    if settings is None or not ctx.do_rear:
+        return
+    sbox = _item_box(settings)
+    if not sbox:
+        return
+    pics = [it for it in sc.items if isinstance(it, Pic) and (it.name or "").startswith(ctx.P + "背面_") and "カメラ" in (it.name or "")]
+    others = []
+    for it in sc.items:
+        if it is settings:
+            continue
+        name = getattr(it, "name", "") or ""
+        if name.startswith(ctx.P + "背面_") and name.endswith("_ラベル"):
+            continue
+        box = _item_box(it)
+        if box:
+            others.append(box)
+    for pic in pics:
+        owner = (pic.name or "").replace(ctx.P + "背面_", "").split("_")[0]
+        label = next((it for it in sc.items if isinstance(it, Text) and (it.name or "") == f"{ctx.P}背面_{owner}_ラベル"), None)
+        if label is None or _boxes_hit(_item_box(label), sbox, 1.0) <= 0:
+            continue
+        cy = pic.cy - label.h / 2
+        candidates = (
+            (pic.cx + pic.w / 2 + 4.0, cy),
+            (pic.cx - pic.w / 2 - 4.0 - label.w, cy),
+        )
+        for x, y in candidates:
+            cand = (x, y, x + label.w, y + label.h)
+            if cand[0] < 4.0 or cand[2] > sc.slide_w - 4.0:
+                continue
+            if _boxes_hit(cand, sbox, 1.0) > 0:
+                continue
+            if any(_boxes_hit(cand, other, 1.0) > 0 for other in others):
+                continue
+            label.x, label.y = x, y
+            others.append(cand)
+            break
 
 
 def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
@@ -2185,6 +2291,8 @@ def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
             b.y = min(a.y + a.h + 1.5, max(y_min, y_max - b.h))
             if b.y < a.y + a.h and b.x < a.x + a.w and a.x < b.x + b.w:
                 b.x = min(max(a.x + a.w + 2.0, x_min), max(x_min, x_max - b.w))
+    _free_rear_labels_from_settings(sc, ctx)
+    _drop_settings_clear_of_rear(sc, ctx)
 
 def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, P: str) -> None:
     it = scene.items
@@ -2198,6 +2306,13 @@ def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, 
         else:
             it.append(Box(P + "平面_" + t.name, cx - w / 2, cy - h / 2, w, h, t.color, ellipse=t.kind == "ellipse",
                           transparency=0.35 if t.name == "ワーク" else 0.0))
+    for c in layout.cameras:
+        if not c.ok:
+            continue
+        # 横向きは先端と焦点の左右が離れる。縦向きは同じ点になるので線を引かない
+        x1, x2 = ox + s * c.tip[0], ox + s * c.focus[0]
+        if abs(x2 - x1) > 1.0:
+            it.append(Line(f"{P}平面_{c.id}_光軸", x1, oy, x2, oy, _axis(), dash=True))
     for c in layout.cameras:
         if c.ok:
             tag = placer.place(ox + s * c.rear[0], oy + s * hmax + 2, 2, f"{c.id} {fmt_signed(c.tilt)}°", _axis(), 10,
