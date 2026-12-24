@@ -154,21 +154,51 @@ def clear_generated(slide) -> int:
 
 # ---------------------------------------------------------------- 描画範囲
 
+def _shape_wraps(shape) -> bool:
+    """テキスト枠が折り返すか。wrap=none のときだけ 1 行のまま右へはみ出す。"""
+    try:
+        body = shape.text_frame._txBody
+        props = body.find(qn("a:bodyPr"))
+        wrap = props.get("wrap") if props is not None else None
+    except Exception:
+        wrap = None
+    return wrap != "none"
+
+
+def _wrapped_row_count(text: str, size: float, inner_w: float) -> int:
+    if not text or inner_w <= 8.0 or text_width(text, size) <= inner_w:
+        return 1
+    rows, cur = 1, ""
+    for ch in text:
+        trial = cur + ch
+        if cur and text_width(trial, size) > inner_w:
+            rows += 1
+            cur = ch
+        else:
+            cur = trial
+    return rows
+
+
 def _text_bottom(shape) -> float:
     """テキストの下端の目安(pt)。大きな枠でも、文字の行数から見積もる。"""
     top = shape.top / 12700
     tf = shape.text_frame
-    lines = 0
     size_sum = 0.0
+    inner = max((shape.width or 0) / 12700 - 4.0, 8.0)
+    wraps = _shape_wraps(shape)
     for p in tf.paragraphs:
         sz = None
         for r in p.runs:
             if r.font.size:
                 sz = r.font.size.pt
         sz = sz or 14.0
-        lines += 1
-        size_sum += sz * 1.25
+        text = "".join(r.text for r in p.runs) or (p.text or "")
+        rows = _wrapped_row_count(text, sz, inner) if wraps else 1
+        size_sum += rows * sz * 1.25
     bottom_text = top + size_sum + 8
+    # 折り返しで枠より下へ出る文字も、図が重ならないよう下端に含める
+    if wraps and bottom_text > top + shape.height / 12700:
+        return bottom_text
     return min(top + shape.height / 12700, bottom_text)
 
 
@@ -235,13 +265,19 @@ def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[floa
                 continue
             if (x1 - x0) > slide_w * 0.3:          # 大きな枠: 左寄せの文字として幅を見積もる
                 tf = shp.text_frame
-                ins = (tf.margin_left or 91440) / 12700
+                ins = (tf.margin_left or 0) / 12700
                 wmax = 0.0
                 for p in tf.paragraphs:
                     t = "".join(r.text for r in p.runs)
                     if t.strip():
                         wmax = max(wmax, text_width(t, _run_size(p)))
-                x1 = min(x1, x0 + ins + wmax * 1.06 + ins)
+                text_right = x0 + ins + wmax * 1.06 + 4.0
+                inner = max((x1 - x0) - 2.0 * ins, 8.0)
+                # 左寄せの本文は文字幅まで障害物を縮める。折り返さず枠より長い行だけ右へ広げる
+                if _shape_wraps(shp) and wmax > inner:
+                    x1 = x1
+                else:
+                    x1 = max(text_right, x0 + 20.0)
             y1 = _text_bottom(shp)
         out.append((x0, y0, x1, y1))
     return out

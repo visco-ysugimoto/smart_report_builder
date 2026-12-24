@@ -286,17 +286,27 @@ def _free_top(obstacles, xa: float, xb: float, top: float, bottom: float) -> flo
     return y
 
 
+def _clips_column_bottom(obstacle, slide_h: float) -> bool:
+    """列の下端を切る障害物か。「側面図」のような短い見出しは下端扱いにしない。"""
+    ox0, oy0, ox1, _oy1 = obstacle
+    wide = (ox1 - ox0) >= 120.0
+    low = oy0 > slide_h * 0.62
+    return low or (wide and oy0 > slide_h * 0.4)
+
+
 def _bottom_obstacles(obstacles, xa: float, xb: float, top: float, bottom: float, slide_h: float) -> list:
-    """x の範囲 [xa, xb] に横で重なる、下側(スライドの 4 割より下)の障害物(注釈など)。"""
+    """x の範囲 [xa, xb] に横で重なる、下側の障害物(注釈など)。"""
     return [o for o in obstacles
-            if o[0] < xb and o[2] > xa and o[1] > max(top + 40.0, slide_h * 0.4) and o[1] < bottom]
+            if o[0] < xb and o[2] > xa and o[1] > max(top + 40.0, slide_h * 0.4) and o[1] < bottom
+            and _clips_column_bottom(o, slide_h)]
 
 
 def _free_bottom(obstacles, xa: float, xb: float, top: float, bottom: float, slide_h: float) -> float:
-    """x の範囲 [xa, xb] で、下側(スライドの 4 割より下)にある障害物(注釈など)の上端 − 4。無ければ bottom。"""
+    """x の範囲 [xa, xb] で、下側の障害物(注釈など)の上端 − 4。無ければ bottom。"""
     y = bottom
-    for (ox0, oy0, ox1, oy1) in obstacles:
-        if ox0 < xb and ox1 > xa and oy0 > max(top + 40.0, slide_h * 0.4) and oy0 < bottom:
+    for o in obstacles:
+        ox0, oy0, ox1, _oy1 = o
+        if ox0 < xb and ox1 > xa and oy0 > max(top + 40.0, slide_h * 0.4) and oy0 < bottom and _clips_column_bottom(o, slide_h):
             y = min(y, oy0 - 4)
     return y
 
@@ -851,46 +861,99 @@ def _front_draw_left(sc: Scene, prefix: str) -> float:
     return left
 
 
+SIDE_CLEAR = 10.0
+LIGHT_TOP_CLEAR = 16.0
+
+
+def _has_top_lights(ctx: _Ctx) -> bool:
+    return any("発光面" in getattr(it, "name", "") for it in ctx.tops)
+
+
+def _side_clearance(ctx: _Ctx) -> float:
+    return LIGHT_TOP_CLEAR if _has_top_lights(ctx) else SIDE_CLEAR
+
+
 def _side_region_score(ctx: _Ctx, region: Region, multi: bool) -> float:
     if region.w < 60.0 or region.h < 40.0:
         return 0.0
     cap = CAPTION_H if multi else 0.0
-    draw_h = max(region.h - cap - ctx.top_label_h - 4.0, 20.0)
+    clear = _side_clearance(ctx)
+    draw_h = max(region.h - cap - ctx.top_label_h - clear - 4.0, 20.0)
     return _side_scale(ctx, region.w, draw_h)
+
+
+def _region_hits_obstacle(region: Region, obstacles, pad: float) -> bool:
+    box = (region.x, region.y, region.x1, region.y1)
+    for ox0, oy0, ox1, oy1 in obstacles:
+        if box[0] < ox1 + pad and ox0 < box[2] + pad and box[1] < oy1 + pad and oy0 < box[3] + pad:
+            return True
+    return False
 
 
 def _best_side_region(ctx: _Ctx, sc: Scene, left: Region, multi: bool) -> Region:
     """正面図の左に残った空きも使い、平面図・背面図がいちばん大きくなる矩形を選ぶ。
 
     候補:
-      1) 視野テキストの下で、左端から正面図手前まで
-      2) 視野テキストの右で、題名付近から注釈手前まで
+      1) 視野テキストと「側面図」の下で、左端から正面図手前まで
+      2) 視野テキストの下、「側面図」の右
+      3) 視野テキストの右で、題名付近から注釈手前まで
     """
     if not ctx.do_front or not (ctx.do_top or ctx.do_rear) or left.w <= 0:
         return left
     L, T, W, H = ctx.area
-    bottom = left.y1
+    area_bottom = T + H
+    bottom = _free_bottom(ctx.obstacles, L, L + W * 0.55, T, area_bottom, ctx.slide_h)
+    bottom = max(bottom, left.y1, left.y + 40.0)
     front_left = _front_draw_left(sc, ctx.P)
     x1 = min(L + W, front_left - COLUMN_GAP)
-    if x1 < left.x + 60.0:
+    if x1 < L + 60.0:
         return left
-    below_y = max(left.y, _free_top(ctx.obstacles, left.x, x1, left.y, bottom))
-    wide = Region(left.x, below_y, x1 - left.x, max(bottom - below_y, 40.0))
+    clear = _side_clearance(ctx)
+    below_y = max(T, _free_top(ctx.obstacles, L, x1, T, bottom)) + clear
+    wide = Region(L, below_y, x1 - L, max(bottom - below_y, 40.0))
+    # 「側面図」など短い見出しの右。見出しの下まで下げずに高さを取る
+    label_right = L
+    text_bottom = T
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if ox0 > L + W * 0.55 or oy1 <= T or oy0 >= bottom:
+            continue
+        if (oy1 - oy0) >= 36.0 or (ox1 - ox0) >= 120.0:
+            text_bottom = max(text_bottom, oy1)
+        elif ox0 < L + W * 0.4:
+            label_right = max(label_right, ox1)
+    beside_label_y = text_bottom + clear
+    # 見出しがこの帯に掛かるときだけ右へ寄せる。見出しより下なら左端から使う
+    label_blocks = False
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if ox0 < L + W * 0.4 and (oy1 - oy0) < 36.0 and (ox1 - ox0) < 120.0 and oy1 > beside_label_y and oy0 < bottom:
+            label_blocks = True
+            label_right = max(label_right, ox1)
+    beside_label_x = L if not label_blocks else min(max(label_right + clear, L), x1 - 60.0)
+    beside_label_y = max(beside_label_y, _free_top(ctx.obstacles, beside_label_x, x1, text_bottom, bottom))
+    beside_label = Region(beside_label_x, beside_label_y, x1 - beside_label_x, max(bottom - beside_label_y, 40.0))
     fov_right = _left_info_right_edge(ctx.obstacles, L, W, T, T + H)
-    beside_x = min(max(fov_right + 6.0, left.x), x1 - 60.0)
-    # 題名帯には重ねない。正面図ペインの上端より上へは出さない
+    beside_x = min(max(fov_right + clear, L), x1 - 60.0)
     header_y = T
     front_reg = sc.regions.get("front")
     if front_reg:
         header_y = max(header_y, front_reg[1])
     beside_y = max(header_y, _free_top(ctx.obstacles, beside_x, x1, header_y, bottom))
     beside = Region(beside_x, beside_y, x1 - beside_x, max(bottom - beside_y, 40.0))
-    best = wide
-    if _side_region_score(ctx, beside, multi) > _side_region_score(ctx, wide, multi) + 1e-6:
-        best = beside
-    if _side_region_score(ctx, best, multi) + 1e-6 < _side_region_score(ctx, left, multi):
-        return left
-    return best
+    cands = [wide, beside_label, beside, left]
+    best = left
+    best_score = -1.0
+    for cand in cands:
+        if cand.w < 60.0 or cand.h < 40.0:
+            continue
+        if _region_hits_obstacle(cand, ctx.obstacles, 2.0):
+            continue
+        score = _side_region_score(ctx, cand, multi)
+        # 右へ寄せると設定の置き場が狭く、平面図の高さを譲ることになる
+        if ctx.settings and cand.x > L + 40.0 and (cand.x - L) < 140.0:
+            score = _side_region_score(ctx, Region(cand.x, cand.y, cand.w, max(cand.h - 28.0, 40.0)), multi)
+        if score > best_score + 1e-6:
+            best, best_score = cand, score
+    return best if best_score > 0 else left
 
 
 def _side_items_bottom(sc: Scene, prefix: str, fallback: float) -> float:
@@ -908,12 +971,18 @@ def _settings_slot(left: Region, side: Region, side_bottom: float) -> Region:
     """設定一覧の置き場。平面図の下に空きがあれば横に広く置き、足りなければ左の余り。"""
     below_y = side_bottom + 6.0
     remain = left.y1 - below_y
+    strip_w = side.x - left.x - 6.0
+    if remain >= 36.0:
+        w = max(left.w, side.x1 - left.x, 60.0)
+        return Region(left.x, below_y, w, remain)
+    # 「側面図」の右へ平面図を寄せたとき、左の余りが狭いと設定が潰れる
+    if strip_w >= 140.0 and left.y1 - left.y >= 36.0:
+        return Region(left.x, left.y, strip_w, max(left.y1 - left.y, 20.0))
     if remain >= 20.0:
         w = max(left.w, side.x1 - left.x, 60.0)
         return Region(left.x, below_y, w, remain)
-    if side.x >= left.x + 50.0 and left.y1 - left.y >= 36.0:
-        w = max(side.x - left.x - 6.0, 60.0)
-        return Region(left.x, left.y, w, max(left.y1 - left.y, 20.0))
+    if strip_w >= 60.0 and left.y1 - left.y >= 36.0:
+        return Region(left.x, left.y, strip_w, max(left.y1 - left.y, 20.0))
     y = min(below_y, left.y1)
     return Region(left.x, y, max(left.w, 40.0), max(left.y1 - y, 8.0))
 
@@ -943,8 +1012,9 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
     right = Region(x0, T_right, L + W - x0, B_right - T_right)
     # 左の設定・平面図は注釈より上。平面図は本文テキストを避けてから始める
     notes_bottom = B
-    for ox0, oy0, ox1, oy1 in ctx.obstacles:
-        if oy0 > ctx.slide_h * 0.4 and ox0 < L + W * 0.55:
+    for obstacle in ctx.obstacles:
+        ox0, oy0, _ox1, _oy1 = obstacle
+        if ox0 < L + W * 0.55 and _clips_column_bottom(obstacle, ctx.slide_h):
             notes_bottom = min(notes_bottom, oy0 - 4)
     left_y = T
     if ctx.do_top or ctx.do_rear:
@@ -1008,6 +1078,9 @@ def _columns_tall_right(ctx: _Ctx) -> Scene:
     top_h = _place_left_side_views(sc, ctx, left, sl, ssize, hs, multi)
     if sl:
         slot = _settings_slot(left0, left, _side_items_bottom(sc, P, left.y + top_h))
+        front_x = sc.regions.get("front", (L + W, 0, 0, 0))[0]
+        if slot.x + slot.w > front_x - 4.0:
+            slot = Region(slot.x, slot.y, max(front_x - 4.0 - slot.x, 40.0), slot.h)
         sl, ssize, hs = fit_settings(ctx.settings, slot.w, slot.h)
         sy = slot.y
         sc.items.append(Text(P + "settings", "\n".join(sl), slot.x, sy, slot.w, min(hs, slot.y1 - sy),
@@ -1028,6 +1101,13 @@ def _place_left_side_views(sc: Scene, ctx: _Ctx, left: Region, sl, ssize, hs, mu
     # 設定は後段。側ビューを優先し、最低限の帯だけ残す
     reserve = min(hs * 0.35, left.h * 0.18) if sl else 0.0
     reserve = max(reserve, 20.0) if sl else 0.0
+    # 文字や「側面図」とのあいだ、照明の上面図が上へ伸びる分の余白
+    # 照明の上面図があるときだけ、文字側へ伸びる分の余白を先に空ける
+    inset = LIGHT_TOP_CLEAR if ctx.do_top and _has_top_lights(ctx) else 0.0
+    y += inset
+    # 平面図を右へ寄せて左が狭いときは、設定を下へ回す余地を残す
+    if sl and left.x > 70.0:
+        reserve = max(reserve, 44.0)
     avail = max(left.y1 - y - reserve, 36.0)
     both = ctx.do_top and ctx.do_rear
     cap = CAPTION_H if multi else 0.0
@@ -1218,6 +1298,9 @@ def _columns(ctx: _Ctx) -> Scene:
     if sl:
         if left_views:
             slot = _settings_slot(left0, left, _side_items_bottom(sc, P, left.y + top_h))
+            front_x = sc.regions.get("front", (left.x1, 0, 0, 0))[0]
+            if slot.x + slot.w > front_x - 4.0:
+                slot = Region(slot.x, slot.y, max(front_x - 4.0 - slot.x, 40.0), slot.h)
             sl, ssize, hs = fit_settings(ctx.settings, slot.w, slot.h)
             sy = slot.y
             sc.items.append(Text(P + "settings", "\n".join(sl), slot.x, sy, slot.w, min(hs, max(slot.y1 - sy, 12.0)),
