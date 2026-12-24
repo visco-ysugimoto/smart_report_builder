@@ -83,7 +83,7 @@ def test_top_view_stays_readable_with_front(tmp_path: Path, pattern: str) -> Non
     assert both.arrangement == "columns"
     h_only = _max_part_h(only, "OL_平面_")
     h_both = _max_part_h(both, "OL_平面_")
-    assert h_only > 0 and h_both >= h_only * 0.70 - 1e-9
+    assert h_only > 0 and h_both >= h_only * 0.90 - 1e-9
 
 
 @pytest.mark.parametrize("pattern", ["並列", "V字"])

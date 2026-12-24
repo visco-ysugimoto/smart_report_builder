@@ -1,16 +1,19 @@
 """平面図(上から見た図)の部品(VBA 版 TopItems / AddForeshort と同じ規則)。
 
-座標: x = 正面図と同じ(右 +)、y = 奥行き(0 = 正面図の面、下 +)。奥行きの位置はすべて 0。
+座標: x = 正面図と同じ(右 +)、y = 奥行き(0 = 正面図の面、下 +)。
+  カメラとワークは奥行き 0。照明は同じカメラ軸に重なるので、上面から見えるよう奥行きへずらす。
   傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
     取り付け向き 90° のカメラは背面図を 90° 回す。
   照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
     LIGHT 付きなら長方形の中心を発光面 x に合わせ、無ければ図の中心を合わせる。
+    同じカメラの照明が複数なら、カメラの上下へ振り分ける。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from .geometry import Placed, StageLayout, ang, is_tilted_for_top, norm_deg, rot
@@ -103,6 +106,7 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
                                          -c.rear[1], rear, owner=c.id))
             else:
                 notes.append(f"{c.id}: カメラ背面の図がないため、平面図ではカメラを省略")
+    pending: list[tuple] = []
     for l in layout.lights:
         if not l.ok:
             continue
@@ -113,12 +117,69 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
             if p.has(LIGHT):
                 # 回転は従来どおり 0。三角の向きは使わない。
                 x = l.face[0] + (p.w / 2.0 - p.marks[LIGHT].px) * kx
-            items.append(TopItem("picture", f"{l.id}_発光面", x, 0, p.w * kx, p.h, 0, -l.face[1],
-                                 p, owner=l.id))
+            pending.append((l, p, x, kx))
         else:
             notes.append(f"{l.id}: 発光面の図(図3/図2)がないため、平面図では照明を省略")
-    # 重なり順: 低いものから(VBA と同じ単純な並べ替え。同じ高さは元の順)
+    for l, p, x, y, kx in _place_top_lights(layout, items, pending):
+        items.append(TopItem("picture", f"{l.id}_発光面", x, y, p.w * kx, p.h, 0, -y,
+                             p, owner=l.id))
+    # 重なり順: 低いものから(同じ高さは元の順)
     return sorted(items, key=lambda it: it.z)
+
+
+PLAN_GAP = 4.0
+
+
+def _owner_half_y(items: list[TopItem], owner: str) -> float:
+    hs = [it.extent()[2] for it in items if it.owner == owner]
+    return max(hs) if hs else 0.0
+
+
+def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[tuple]) -> list[tuple]:
+    """カメラと同じ x に乗る照明を、上面から見える奥行きへずらす。
+
+    戻り値は (light, part, x, y, kx)。カメラが無い照明は y=0 のまま。
+    """
+    if not pending:
+        return []
+    by_base: dict[str, list] = defaultdict(list)
+    for rec in pending:
+        by_base[rec[0].base].append(rec)
+    placed: list[tuple] = []
+    cam_ids = {c.id for c in layout.cameras if c.ok}
+    for base, recs in by_base.items():
+        owner = base if base in cam_ids else ""
+        if not owner:
+            owner = _camera_under_light(layout, items, recs[0][2], recs[0][1].w * recs[0][3] / 2.0)
+        half_c = _owner_half_y(items, owner) if owner else 0.0
+        n = len(recs)
+        for i, (light, part, x, kx) in enumerate(recs):
+            half_l = part.h / 2.0
+            if half_c <= 0.0:
+                y = 0.0
+            elif n == 1:
+                y = half_c + half_l + PLAN_GAP
+            else:
+                side = -1.0 if i % 2 == 0 else 1.0
+                row = i // 2
+                y = side * (half_c + half_l + PLAN_GAP + row * (part.h + PLAN_GAP))
+            placed.append((light, part, x, y, kx))
+    order = {id(rec[0]): i for i, rec in enumerate(pending)}
+    placed.sort(key=lambda rec: order[id(rec[0])])
+    return placed
+
+
+def _camera_under_light(layout: StageLayout, items: list[TopItem], x: float, half_w: float) -> str:
+    """ワーク基準などでカメラ ID が無い照明が、どのカメラの上に乗るか。"""
+    best, best_d = "", 1e30
+    for c in layout.cameras:
+        if not c.ok:
+            continue
+        half_c = _owner_half_y(items, c.id) or 12.0
+        d = abs(x - c.rear[0])
+        if d <= half_c + half_w + PLAN_GAP and d < best_d:
+            best, best_d = c.id, d
+    return best
 
 
 def top_bbox(items: list[TopItem]) -> tuple[float, float, float]:

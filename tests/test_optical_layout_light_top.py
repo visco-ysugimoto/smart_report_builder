@@ -166,5 +166,36 @@ def test_legacy_unmarked_keeps_drawing_center(tmp_path: Path) -> None:
     items = top_items(lib, _layout("CENTER", face_x=18.0), [])
     item = next(it for it in items if it.owner == "L1")
     assert item.x == 18.0
+    assert item.y == 0.0
     assert item.part is not None
     assert not item.part.has(LIGHT)
+
+
+def test_two_lights_on_one_camera_separate_in_depth(tmp_path: Path) -> None:
+    """同じカメラの照明は上面図でカメラ中心に重ねず、奥行き方向へ分ける。"""
+    from optical_layout_helpers import SVG_ROOT, golden_files, load_golden
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.model import LayoutSpec
+
+    spec = LayoutSpec.from_dict(load_golden(next(p for p in golden_files() if p.stem == "q5_v"))["spec"])
+    for light in spec.lights:
+        if light.id == "Cam1-2_L2":
+            light.model = "IFVA-70WHV"
+    lib = PartLibrary(SVG_ROOT)
+    layout = build_stage(lib, spec, "ST2")
+    items = top_items(lib, layout, [])
+    lights = [it for it in items if it.name.endswith("_発光面")]
+    assert lights
+    cams = {c.id: c for c in layout.cameras if c.ok}
+    by_base: dict[str, list] = {}
+    for light in layout.lights:
+        if light.ok:
+            by_base.setdefault(light.base, []).append(light.id)
+    for it in lights:
+        cam = cams.get(next(l.base for l in layout.lights if l.id == it.owner))
+        if cam is not None:
+            assert abs(it.y) > 1.0
+    for ids in by_base.values():
+        ys = [it.y for it in lights if it.owner in ids]
+        if len(ys) >= 2:
+            assert max(ys) - min(ys) > 8.0

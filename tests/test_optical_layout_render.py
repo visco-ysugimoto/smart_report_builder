@@ -221,7 +221,10 @@ def test_arrangement_stack_or_columns():
     spec.stage("ST2").area_pt = [20, 120, 680, 260]
     sc = stage_scene(spec, "ST2", svg_root=SVG_ROOT)
     assert sc.arrangement == "columns" and sc.front_origin[0] > sc.top_origin[0]
-    assert sc.regions["front"][0] > sc.regions["left"][0] + sc.regions["left"][2]     # 列が重ならない
+    tops = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_")]
+    fronts = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
+    assert tops and fronts
+    assert max(_drawn_box(type("S", (), {"items": [t]})())[2] for t in tops) <= min(it.cx - it.w / 2 for it in fronts) + 1.0
     spec.stage("ST2").views = ["front"]
     sc = stage_scene(spec, "ST2", svg_root=SVG_ROOT)
     assert sc.top_origin is None and not any(getattr(i, "name", "").startswith("OL_平面_") for i in sc.items)
@@ -323,7 +326,14 @@ def test_landscape_columns(tmp_path, pattern, views):
     if "top" in views:
         assert sc.top_origin[0] < sc.front_origin[0]
         tops = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_")]
-        assert tops and all(_drawn_box(type("S", (), {"items": [t]})())[2] <= fr[0] for t in tops)
+        assert tops
+        # 平面図は正面図の図・寸法より左。右ペインの空きには入ってよい
+        front_draw_left = min(
+            (it.cx - it.w / 2 for it in sc.items
+             if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")),
+            default=fr[0],
+        )
+        assert all(_drawn_box(type("S", (), {"items": [t]})())[2] <= front_draw_left + 1.0 for t in tops)
     st = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
     assert st and st[0].x + st[0].w <= fr[0] and st[0].y + st[0].h <= T + H + 0.5
     # 狭い帯だけ使うより小さくならない(高さで決まる図は大きくなる)
