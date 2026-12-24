@@ -6,6 +6,7 @@
 同じ縮尺・同じ左右位置で縦に並べ、側面のカメラの真上に平面のカメラが来るようにする。
 平面図と背面図は縦に積まず、左から背面図、平面図、側面図の順に横並びにする。
 対向(上下)でも平面図は側面図の左隣に残し、背面図はその左へ置く。
+対向(左右)は、右端のラベルではみ出した分だけ縮尺を落とさず、視野テキストの下の幅を使う。
 照明ラベルは対応する照明の近くに置き、寸法値や他のラベルと重ねない。
 横向きカメラの平面図は、レンズ先端からワークまで光軸を引き、カメラと視野を一塊に見せる。
 """
@@ -382,6 +383,8 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
                 break
             s_hint = scene.scale
         _tidy_scene_labels(scene, ctx)
+        if _front_is_wide(ctx) and ctx.do_front:
+            _facing_drop_into_gap(scene, ctx)
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
     finally:
@@ -1291,12 +1294,139 @@ def _facing_band_scale(ctx: _Ctx, band: Region, span_w: float, top_mm: float, fr
     return s, rear_w
 
 
+def _facing_right_limit(ctx: _Ctx) -> float:
+    L, _T, W, _H = ctx.area
+    return min(ctx.slide_w - 4.0, L + W + 28.0)
+
+
+def _facing_item_boxes(sc: Scene, *, drawings_only: bool = False) -> list[tuple[float, float, float, float]]:
+    boxes = []
+    for it in sc.items:
+        if getattr(it, "kind", "") == "settings":
+            continue
+        if drawings_only and isinstance(it, Text):
+            continue
+        box = _item_box(it)
+        if box:
+            boxes.append(box)
+    return boxes
+
+
+def _facing_pull_in_right(sc: Scene, ctx: _Ctx) -> None:
+    """右端からはみ出したラベルを内側へ戻し、図本体だけがはみ出すときは左へ寄せる。
+
+    ラベルが右へ伸びただけで縮尺を落とすと、対向の図が幅も高さも余らせて小さくなる。
+    """
+    limit = _facing_right_limit(ctx)
+    for it in sc.items:
+        if isinstance(it, Text) and it.x + it.w > limit + 0.2:
+            it.x = max(4.0, limit - it.w)
+    boxes = _facing_item_boxes(sc, drawings_only=True)
+    if not boxes:
+        return
+    overflow = max(b[2] for b in boxes) - limit
+    if overflow <= 0.5:
+        return
+    L, _T, _W, _H = ctx.area
+    text_bottom, text_right = _text_block_bottom(ctx)
+    top_boxes = [
+        box for it in sc.items
+        for box in [_item_box(it)]
+        if box and (
+            (getattr(it, "name", "") or "").startswith(ctx.P + "平面_")
+            or (getattr(it, "name", "") or "").endswith("caption_top")
+        )
+    ]
+    min_left = L - 8.0
+    if top_boxes and min(b[1] for b in top_boxes) < text_bottom - 1.0:
+        min_left = max(min_left, text_right + SIDE_CLEAR)
+        top_left = min(b[0] for b in top_boxes)
+    else:
+        top_left = min(b[0] for b in boxes)
+    shift = min(overflow + 0.5, max(0.0, top_left - min_left))
+    if shift <= 0.5:
+        return
+    moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+    _nudge_items(moving, -shift, 0.0)
+    if sc.front_origin:
+        sc.front_origin = (sc.front_origin[0] - shift, sc.front_origin[1])
+    if sc.top_origin:
+        sc.top_origin = (sc.top_origin[0] - shift, sc.top_origin[1])
+
+
+def _facing_content_floor(ctx: _Ctx) -> float:
+    """視野テキストと左の「側面図」より下。設定一覧と正面図だけの対向はここから置く。"""
+    L, T, W, _H = ctx.area
+    text_bottom, _text_right = _text_block_bottom(ctx)
+    floor = text_bottom
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if ox0 < L + W * 0.45 and oy1 > text_bottom - 1.0 and (oy1 - oy0) < 40.0:
+            floor = max(floor, oy1)
+    return floor
+
+
+def _facing_drop_into_gap(sc: Scene, ctx: _Ctx) -> None:
+    """対向の図の下に注釈までの空きが残っているときは、図を下げて余白を減らす。"""
+    L, T, W, H = ctx.area
+    bottom = _free_bottom(ctx.obstacles, L, L + W, T, T + H, ctx.slide_h)
+    boxes = _facing_item_boxes(sc)
+    if not boxes:
+        return
+    gap = bottom - max(b[3] for b in boxes) - 4.0
+    settings = next((it for it in sc.items if getattr(it, "name", "") == ctx.P + "settings"), None)
+    if gap > 8.0:
+        moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+        _nudge_items(moving, 0.0, gap)
+        if sc.front_origin:
+            sc.front_origin = (sc.front_origin[0], sc.front_origin[1] + gap)
+        if sc.top_origin:
+            sc.top_origin = (sc.top_origin[0], sc.top_origin[1] + gap)
+    if gap > 8.0 and settings is not None and (ctx.do_top or ctx.do_rear):
+        floor = _facing_content_floor(ctx) + 4.0
+        settings.x = ctx.area[0]
+        settings.y = floor
+        sbox = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+        drawn = _facing_item_boxes(sc)
+        if any(_boxes_hit(sbox, box, 2.0) > 0 for box in drawn):
+            # 背面図と重なるときは、背面図を設定一覧の下へずらす
+            rear_items = [it for it in sc.items if (getattr(it, "name", "") or "").startswith(ctx.P + "背面_")
+                          or (getattr(it, "name", "") or "").endswith("caption_rear")]
+            rear_boxes = [b for b in (_item_box(it) for it in rear_items) if b]
+            if rear_boxes and any(_boxes_hit(sbox, box, 2.0) > 0 for box in rear_boxes):
+                shift = settings.y + settings.h + 4.0 - min(b[1] for b in rear_boxes)
+                if shift > 0.5 and max(b[3] for b in rear_boxes) + shift <= bottom + 1.0:
+                    _nudge_items(rear_items, 0.0, shift)
+    # 寸法が注釈の上端を越えていたら、設定一覧に当たらない範囲で上げる
+    boxes = _facing_item_boxes(sc)
+    if not boxes:
+        return
+    overflow = max(b[3] for b in boxes) - bottom
+    if overflow <= 0.5:
+        return
+    ceiling = _facing_content_floor(ctx) + 4.0
+    if settings is not None:
+        ceiling = max(ceiling, settings.y + settings.h + 2.0)
+    room = min(b[1] for b in boxes) - ceiling
+    lift = min(overflow, max(0.0, room))
+    if lift <= 0.5:
+        return
+    moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+    _nudge_items(moving, 0.0, -lift)
+    if sc.front_origin:
+        sc.front_origin = (sc.front_origin[0], sc.front_origin[1] - lift)
+    if sc.top_origin:
+        sc.top_origin = (sc.top_origin[0], sc.top_origin[1] - lift)
+
+
 def _columns_wide_stack(ctx: _Ctx) -> Scene:
     """対向(左右): 側面図と平面図を同じ縮尺・同じ左右位置で縦に並べる。背面図は横へ置く。"""
     if ctx.fixed:
-        return _columns_wide_stack_once(ctx)
+        sc = _columns_wide_stack_once(ctx)
+        _facing_pull_in_right(sc, ctx)
+        return sc
     saved = ctx.fixed
     sc = _columns_wide_stack_once(ctx)
+    _facing_pull_in_right(sc, ctx)
     try:
         for _ in range(7):
             if _facing_stack_clear(sc, ctx):
@@ -1306,6 +1436,7 @@ def _columns_wide_stack(ctx: _Ctx) -> Scene:
                 return sc
             ctx.fixed = nxt
             sc = _columns_wide_stack_once(ctx)
+            _facing_pull_in_right(sc, ctx)
         return sc
     finally:
         ctx.fixed = saved
@@ -1733,6 +1864,53 @@ def _text_block_bottom(ctx: _Ctx) -> tuple[float, float]:
     return bottom, right
 
 
+def _facing_front_band(ctx: _Ctx) -> Scene:
+    """対向(左右)の正面図だけ。視野テキストの下で、範囲の全幅を使って置く。"""
+    L, T, W, H = ctx.area
+    B = T + H
+    text_bottom, _text_right = _text_block_bottom(ctx)
+    bottom = _free_bottom(ctx.obstacles, L, L + W, T, B, ctx.slide_h)
+    floor = _facing_content_floor(ctx)
+    top = max(T, floor + 4.0) if floor > T + 1.0 else T
+    settings_h = 0.0
+    settings_x = L
+    if ctx.settings:
+        side_right = L
+        for ox0, oy0, ox1, oy1 in ctx.obstacles:
+            if ox0 < L + W * 0.45 and (oy1 - oy0) < 40.0 and oy1 > text_bottom - 1.0:
+                side_right = max(side_right, ox1)
+        settings_x = side_right + 8.0 if side_right > L + 1.0 else L
+        _sl, _ssize, settings_h = fit_settings(ctx.settings, min(180.0, max(W - (settings_x - L), 90.0)), 72.0)
+        # 設定一覧は「側面図」の右、図はその下の全幅。高さを残して横幅を使う
+        top = max(top, text_bottom + 4.0 + settings_h + 6.0, floor + 4.0)
+    region = Region(L, top, W, max(bottom - top, 40.0))
+
+    def factory():
+        placer = TagPlacer(L, L + W, T, B)
+        for o in ctx.obstacles:
+            placer.block(o[0], o[1], o[2] - o[0], o[3] - o[1])
+        return placer
+
+    s, ox, oy, items, _placer, _ = _fit_front(ctx, region, ctx.fixed or 1.0, "center", factory, 0.35)
+    sc = ctx.new_scene(s, "columns")
+    sc.area = (L, T, W, bottom - T)
+    sc.items.extend(items)
+    sc.front_origin = (ox, oy)
+    sc.regions = {"front": (region.x, region.y, region.w, region.h)}
+    if ctx.settings:
+        drawn = [b for b in (_item_box(it) for it in sc.items) if b]
+        draw_top = min((b[1] for b in drawn), default=region.y)
+        draw_left = min((b[0] for b in drawn), default=L + W)
+        slot_w = min(180.0, max(L + W - settings_x, 90.0))
+        slot_y = text_bottom + 4.0
+        slot_h = max(min(settings_h, max(draw_top - slot_y - 4.0, 20.0)), 20.0)
+        sl, ssize, hs = fit_settings(ctx.settings, slot_w, max(slot_h, 20.0))
+        sc.items.append(Text(ctx.P + "settings", "\n".join(sl), settings_x, slot_y, slot_w, min(hs, max(slot_h, hs)),
+                             ssize, _note(), wrap=True, kind="settings"))
+        sc.regions["left"] = (settings_x, slot_y, slot_w, slot_h)
+    return sc
+
+
 def _columns(ctx: _Ctx) -> Scene:
     """横長の範囲: 右の列 = 正面図(右寄せ)、左の列 = 平面図(上)と設定一覧(下)。
     左右の境目は、テンプレートの文字を避けたうえで縮尺が最大になる位置を探す。
@@ -1747,6 +1925,9 @@ def _columns(ctx: _Ctx) -> Scene:
     # 対向(左右)は WD で縦に見えても、正面図と平面図を縦に並べる
     if facing and (ctx.do_top or ctx.do_rear):
         return _columns_wide_stack(ctx)
+    # 正面図だけの対向は、視野テキストの下の全幅を使って横に広げる
+    if facing and ctx.do_front and not ctx.do_top and not ctx.do_rear:
+        return _facing_front_band(ctx)
     # 縦長は右ペイン全面で正面図を最大化。平面図オンでも同じ経路(平面図は左列で独立縮尺)。
     if tall:
         return _columns_tall_right(ctx)

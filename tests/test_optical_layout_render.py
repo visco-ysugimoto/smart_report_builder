@@ -305,7 +305,13 @@ def test_landscape_columns(tmp_path, pattern, views):
     pad = 24.0
     assert x0 >= L - pad and x1 <= L + W + pad and y0 >= T - pad and y1 <= T + H + pad
     fr = sc.regions["front"]
-    assert fr[0] + fr[2] == pytest.approx(L + W) and fr[0] > L + 50
+    facing_front = pattern == "対向(左右)" and views == ["front"]
+    assert fr[0] + fr[2] == pytest.approx(L + W)
+    if facing_front:
+        # 対向(左右)の正面図だけは、視野テキストの下で全幅を使う
+        assert fr[0] == pytest.approx(L)
+    else:
+        assert fr[0] > L + 50
     fx = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
     # 縦長配置は平面図オンでも右ペイン最大化(正面図と平面図は独立縮尺)
     tall_right = pattern in ("並列", "V字", "対向(上下)")
@@ -335,7 +341,14 @@ def test_landscape_columns(tmp_path, pattern, views):
         )
         assert all(_drawn_box(type("S", (), {"items": [t]})())[2] <= front_draw_left + 1.0 for t in tops)
     st = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
-    assert st and st[0].x + st[0].w <= fr[0] and st[0].y + st[0].h <= T + H + 0.5
+    assert st and st[0].y + st[0].h <= T + H + 0.5
+    if facing_front:
+        sbox = (st[0].x, st[0].y, st[0].x + st[0].w, st[0].y + st[0].h)
+        drawn = [_drawn_box(type("S", (), {"items": [it]})()) for it in sc.items if getattr(it, "kind", "") != "settings"]
+        assert all(box is None or not _overlap(sbox, box) for box in drawn)
+        assert all(not _overlap(sbox, o) for o in obst)
+    else:
+        assert st[0].x + st[0].w <= fr[0]
     # 狭い帯だけ使うより小さくならない(高さで決まる図は大きくなる)
     from smart_report_builder.optical_layout.api import library
     from smart_report_builder.optical_layout.geometry import build_stage
