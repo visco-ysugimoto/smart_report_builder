@@ -2776,6 +2776,165 @@ def _dim_line_offset(dim: Text, line: Line) -> float:
     return math.hypot(cx - mx, cy - my)
 
 
+def _dim_text_obstacles(sc: Scene, dim: Text) -> list[tuple[float, float, float, float]]:
+    obstacles = []
+    for it in sc.items:
+        if it is dim:
+            continue
+        name = getattr(it, "name", "") or ""
+        if isinstance(it, Text) and getattr(it, "kind", "") in ("label", "dim", "caption", "settings"):
+            box = _item_box(it)
+            if box:
+                obstacles.append(box)
+        elif isinstance(it, (Pic, Box)) and "平面_" not in name and "背面_" not in name:
+            box = _item_box(it)
+            if box:
+                obstacles.append(box)
+    return obstacles
+
+
+def _dim_overlaps_span(dim: Text, line: Line) -> bool:
+    """寸法値の中心が、対応する寸法線の長さの範囲に入っているか。"""
+    box = _item_box(dim)
+    if not box:
+        return False
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    if abs(line.x1 - line.x2) <= 1.0:
+        lo, hi = sorted((line.y1, line.y2))
+        return lo - 2.0 <= cy <= hi + 2.0
+    lo, hi = sorted((line.x1, line.x2))
+    return lo - 2.0 <= cx <= hi + 2.0
+
+
+def _slide_wd_texts_onto_lines(sc: Scene) -> None:
+    """寸法線の範囲から外れた WD 値を、線の上へ戻す。"""
+    dims = [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim" and "WD" in (it.name or "")]
+    for _pass in range(2):
+        for dim in dims:
+            line = _dim_line(sc, dim)
+            if line is None or _dim_overlaps_span(dim, line):
+                continue
+            box = _item_box(dim)
+            if not box:
+                continue
+            obstacles = _dim_text_obstacles(sc, dim)
+            mx, my = (line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2
+            vertical = abs(line.x1 - line.x2) <= 1.0
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            best = None
+            for shift in (0.0, -6.0, 6.0, -12.0, 12.0, -18.0, 18.0, -24.0, 24.0):
+                for step in range(0, 24):
+                    dist = 4.0 * step
+                    if vertical:
+                        cand_x = dim.x + shift
+                        cand_y = dim.y + ((dist if my >= cy else -dist) if step else 0.0)
+                    else:
+                        cand_x = dim.x + ((dist if mx >= cx else -dist) if step else 0.0)
+                        cand_y = dim.y + shift
+                    moved = Text(dim.name, dim.text, cand_x, cand_y, dim.w, dim.h, dim.size, dim.color, dim.align, dim.rot)
+                    cand = _item_box(moved)
+                    if not cand or not _dim_overlaps_span(moved, line):
+                        continue
+                    if any(_boxes_hit(cand, other, 1.4) > 0 for other in obstacles):
+                        continue
+                    offset = _dim_line_offset(moved, line)
+                    rank = (abs(shift), offset)
+                    if best is None or rank < best[0]:
+                        best = (rank, cand_x, cand_y)
+                if best and best[0][0] == abs(shift):
+                    break
+            if best:
+                dim.x, dim.y = best[1], best[2]
+
+
+def _pull_wd_texts_to_line_side(sc: Scene) -> None:
+    """線の範囲には戻ったが、線から上下に離れた WD 値を線の近くへ戻す。"""
+    for dim in [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim" and "WD" in (it.name or "")]:
+        line = _dim_line(sc, dim)
+        box = _item_box(dim)
+        if line is None or not box or not _dim_overlaps_span(dim, line):
+            continue
+        vertical = abs(line.x1 - line.x2) <= 1.0
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        mx, my = (line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2
+        gap = abs(cx - mx) if vertical else abs(cy - my)
+        if gap <= 14.0:
+            continue
+        obstacles = _dim_text_obstacles(sc, dim)
+        best = None
+        for step in range(1, 12):
+            dist = 3.0 * step
+            if vertical:
+                cand_x = dim.x + (dist if mx >= cx else -dist)
+                cand_y = dim.y
+            else:
+                cand_x = dim.x
+                cand_y = dim.y + (dist if my >= cy else -dist)
+            moved = Text(dim.name, dim.text, cand_x, cand_y, dim.w, dim.h, dim.size, dim.color, dim.align, dim.rot)
+            cand = _item_box(moved)
+            if not cand or not _dim_overlaps_span(moved, line):
+                continue
+            if any(_boxes_hit(cand, other, 1.4) > 0 for other in obstacles):
+                continue
+            mcx, mcy = (cand[0] + cand[2]) / 2, (cand[1] + cand[3]) / 2
+            new_gap = abs(mcx - mx) if vertical else abs(mcy - my)
+            if new_gap + 1.0 < gap and (best is None or new_gap < best[0]):
+                best = (new_gap, cand_x, cand_y)
+        if best:
+            dim.x, dim.y = best[1], best[2]
+
+
+def _spread_close_dim_texts(sc: Scene) -> None:
+    """隣り合う寸法値が近すぎるとき、それぞれの寸法線側へ寄せる。"""
+    dims = [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim"]
+    for _pass in range(2):
+        moved_any = False
+        for dim in dims:
+            box = _item_box(dim)
+            line = _dim_line(sc, dim)
+            if not box or line is None:
+                continue
+            close = False
+            for other in dims:
+                if other is dim:
+                    continue
+                other_box = _item_box(other)
+                if not other_box:
+                    continue
+                dx = max(other_box[0] - box[2], box[0] - other_box[2], 0.0)
+                dy = max(other_box[1] - box[3], box[1] - other_box[3], 0.0)
+                if (dx * dx + dy * dy) ** 0.5 < 3.0:
+                    close = True
+                    break
+            if not close:
+                continue
+            obstacles = _dim_text_obstacles(sc, dim)
+            mx, my = (line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2
+            vertical = abs(line.x1 - line.x2) <= 1.0
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            best = None
+            for dist in (3.0, 6.0, 9.0, 12.0):
+                if vertical:
+                    cand_x = dim.x + (dist if mx >= cx else -dist)
+                    cand_y = dim.y
+                else:
+                    cand_x = dim.x
+                    cand_y = dim.y + (dist if my >= cy else -dist)
+                moved = Text(dim.name, dim.text, cand_x, cand_y, dim.w, dim.h, dim.size, dim.color, dim.align, dim.rot)
+                cand = _item_box(moved)
+                if not cand or any(_boxes_hit(cand, other, 1.4) > 0 for other in obstacles):
+                    continue
+                if not _dim_overlaps_span(moved, line):
+                    continue
+                best = (cand_x, cand_y)
+                break
+            if best:
+                dim.x, dim.y = best
+                moved_any = True
+        if not moved_any:
+            break
+
+
 def _pull_dim_texts_to_lines(sc: Scene, ctx: _Ctx) -> None:
     """寸法線から離れすぎた寸法値を、重ならない範囲で線の近くへ戻す。"""
     dims = [it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "dim"]
@@ -2920,7 +3079,16 @@ def _tidy_scene_labels(sc: Scene, ctx: _Ctx) -> None:
                 b.x = min(max(a.x + a.w + 2.0, x_min), max(x_min, x_max - b.w))
     _free_rear_labels_from_settings(sc, ctx)
     _drop_settings_clear_of_rear(sc, ctx)
+    _slide_wd_texts_onto_lines(sc)
+    _pull_wd_texts_to_line_side(sc)
+    _spread_close_dim_texts(sc)
+    _reseat_front_light_labels(sc, ctx)
+    _separate_dim_texts(sc, ctx)
+    _slide_wd_texts_onto_lines(sc)
+    _pull_wd_texts_to_line_side(sc)
     _lift_dims_off_light_labels(sc)
+    _spread_close_dim_texts(sc)
+    _pull_wd_texts_to_line_side(sc)
     _restore_front_camera_labels(sc, ctx)
 
 

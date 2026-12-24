@@ -391,3 +391,20 @@ def test_light_labels_stay_near_their_own_lights(tmp_path: Path) -> None:
     boxes = [b for b in boxes if b]
     for i, a in enumerate(boxes):
         assert all(not _hit(a, b, 0.6) for b in boxes[i + 1:])
+
+
+def test_facing_wd_texts_stay_on_their_dimension_lines(tmp_path: Path) -> None:
+    """対向の WD 値は、対応する寸法線の範囲から外れない。"""
+    report = _report(tmp_path / "facing-wd.pptx")
+    spec = _facing_spec(["front", "top", "rear"])
+    sc = stage_scene(spec, "ST2", report, svg_root=SVG_ROOT, info_text=_SHORT_INFO)
+    dims = [it for it in sc.items if getattr(it, "kind", "") == "dim" and "WD" in getattr(it, "name", "")]
+    assert dims
+    for dim in dims:
+        line_name = dim.name.replace("寸法値", "寸法線")
+        line = next(it for it in sc.items if getattr(it, "name", "") == line_name)
+        box = _box(dim)
+        assert box is not None
+        cx = (box[0] + box[2]) / 2
+        lo, hi = sorted((line.x1, line.x2))
+        assert lo - 2.0 <= cx <= hi + 2.0
