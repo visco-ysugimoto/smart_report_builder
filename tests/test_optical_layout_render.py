@@ -142,6 +142,8 @@ def test_preview_png_and_geometry(tmp_path):
     assert png.is_file() and png.stat().st_size > 5000
     assert data["scale_pt_per_mm"] > 0 and len(data["cameras"]) == 2
     assert [c["tilt_deg"] for c in data["cameras"]] == [0.0, 30.0]
+    tops = [light for light in data["lights"] if "top_x_mm" in light]
+    assert tops
     json.dumps(data, ensure_ascii=False)
     from PIL import Image
     im = Image.open(png).convert("L")

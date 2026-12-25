@@ -1777,6 +1777,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutLwd => 'LWD mm';
 
   @override
+  String get layoutLightX => 'X mm';
+
+  @override
+  String get layoutLightY => 'Y mm';
+
+  @override
   String get layoutKindFront => 'フロント';
 
   @override

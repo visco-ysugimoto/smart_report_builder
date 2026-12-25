@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -96,6 +97,8 @@ class Light:
     kind: str = "front"                   # front(フロント) / backlight(バックライト=透過)
     distance_mm: float | None = None      # None = 種類ごとの既定
     angle_deg: float | None = None        # None = front 0°, backlight 180°
+    x_mm: float | None = None             # 平面図の照明中心の左右。None = 発光面 x から自動
+    y_mm: float | None = None             # 平面図の照明中心の奥行き。None = カメラから離す自動配置
     table_model: str | None = None        # 表に書かれた型式(記録用)
     name: str = ""                        # 品名(記録用)
     flags: list[str] = field(default_factory=list)
@@ -229,6 +232,19 @@ class LayoutSpec:
                 errors.append(f"{light.id}: {exc}")
             if light.distance_mm is not None and light.distance_mm < 0:
                 errors.append(f"{light.id}: 距離は 0 以上にしてください")
+            for attr, label in (("x_mm", "X"), ("y_mm", "Y")):
+                value = getattr(light, attr)
+                if value is None:
+                    continue
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    errors.append(f"{light.id}: {label} は数値にしてください")
+                    continue
+                if not math.isfinite(number):
+                    errors.append(f"{light.id}: {label} は有限の数にしてください")
+                    continue
+                setattr(light, attr, number)
         if self.work_width_mm <= 0:
             errors.append("ワーク幅は正の数にしてください")
         if self.scale is not None and self.scale <= 0:
@@ -309,6 +325,10 @@ def json_schema() -> dict[str, Any]:
                     "distance_mm": {"type": ["number", "null"], "minimum": 0,
                                     "description": "LWD = 発光面から基準点(カメラのピント面中心 = ワーク)までの mm。null = 種類ごとの既定"},
                     "angle_deg": num_or_null,
+                    "x_mm": {"type": ["number", "null"],
+                             "description": "平面図の照明中心の左右位置 mm。右+。null = 発光面 x から自動"},
+                    "y_mm": {"type": ["number", "null"],
+                             "description": "平面図の照明中心の奥行き mm。0 = 正面図の面、下+。null = カメラから離す自動配置"},
                     "table_model": {"type": ["string", "null"]}, "name": {"type": "string"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},

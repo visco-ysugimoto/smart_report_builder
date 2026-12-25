@@ -159,6 +159,8 @@ class OpticalSpec {
       if (previous == null) continue;
       light.distanceMm = previous.distanceMm;
       light.angleDeg = previous.angleDeg;
+      light.xMm = previous.xMm;
+      light.yMm = previous.yMm;
       light.kind = previous.kind;
       if (previous.base == opticalBaseWork ||
           equipment.camerasOf(light.stage).any((camera) => camera.id == previous.base)) {
@@ -344,6 +346,8 @@ class OpticalLight {
     this.kind = 'front',
     this.distanceMm,
     this.angleDeg,
+    this.xMm,
+    this.yMm,
     this.tableModel,
     this.name = '',
     List<String>? flags,
@@ -357,6 +361,8 @@ class OpticalLight {
   String kind;
   double? distanceMm;
   double? angleDeg;
+  double? xMm;
+  double? yMm;
   String? tableModel;
   String name;
   List<String> flags;
@@ -371,6 +377,8 @@ class OpticalLight {
       kind: normalizeLightKind(_asString(json['kind'])),
       distanceMm: _asDouble(json['distance_mm']),
       angleDeg: _asDouble(json['angle_deg']),
+      xMm: _asDouble(json['x_mm']),
+      yMm: _asDouble(json['y_mm']),
       tableModel: _asString(json['table_model']),
       name: _asString(json['name']) ?? '',
       flags: _asStringList(json['flags']),
@@ -387,6 +395,8 @@ class OpticalLight {
       'kind': kind,
       'distance_mm': distanceMm,
       'angle_deg': angleDeg,
+      'x_mm': xMm,
+      'y_mm': yMm,
       'table_model': tableModel,
       'name': name,
       'flags': flags,
@@ -414,6 +424,8 @@ class ResolvedLight {
     this.lwdMm,
     this.lwdSource = '',
     this.angleDeg,
+    this.topXMm,
+    this.topYMm,
   });
 
   final double? distanceMm;
@@ -421,6 +433,9 @@ class ResolvedLight {
   final double? lwdMm;
   final String lwdSource;
   final double? angleDeg;
+  /// 平面図の照明中心。空欄セルの薄い表示用。
+  final double? topXMm;
+  final double? topYMm;
 
   /// 空欄ヒントに出す値。lwd_mm があれば優先し、なければ distance_mm。
   double? get resolvedLwdMm => lwdMm ?? distanceMm;
@@ -462,6 +477,8 @@ class StagePreview {
         lwdMm: _asDouble(item['lwd_mm']),
         lwdSource: _asString(item['lwd_source']) ?? '',
         angleDeg: _asDouble(item['angle_deg']),
+        topXMm: _asDouble(item['top_x_mm']),
+        topYMm: _asDouble(item['top_y_mm']),
       );
     }
     return StagePreview(
@@ -620,6 +637,8 @@ void resetStageInputs(OpticalSpec spec, String stageName) {
   for (final light in spec.lightsOf(stageName)) {
     light.distanceMm = null;
     light.angleDeg = null;
+    light.xMm = null;
+    light.yMm = null;
   }
 }
 

@@ -309,6 +309,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     for (final light in spec.lightsOf(name)) {
       _setField('dist-${light.id}', formatOptionalNumber(light.distanceMm));
       _setField('lang-${light.id}', formatOptionalNumber(light.angleDeg));
+      _setField('lx-${light.id}', formatOptionalNumber(light.xMm));
+      _setField('ly-${light.id}', formatOptionalNumber(light.yMm));
     }
   }
 
@@ -343,6 +345,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       light.angleDeg = parseOptionalNumber(
         _fields['lang-${light.id}']?.text ?? '',
       );
+      light.xMm = parseOptionalNumber(_fields['lx-${light.id}']?.text ?? '');
+      light.yMm = parseOptionalNumber(_fields['ly-${light.id}']?.text ?? '');
     }
   }
 
@@ -1064,7 +1068,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         3: FixedColumnWidth(140),
         4: FixedColumnWidth(116),
         5: FixedColumnWidth(116),
-        6: FixedColumnWidth(160),
+        6: FixedColumnWidth(116),
+        7: FixedColumnWidth(116),
+        8: FixedColumnWidth(160),
       },
       [
         _headerCells([
@@ -1074,6 +1080,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           l10n.layoutKind,
           l10n.layoutLwd,
           l10n.layoutTilt,
+          l10n.layoutLightX,
+          l10n.layoutLightY,
           l10n.layoutFlags,
         ]),
         for (final light in lights)
@@ -1140,6 +1148,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             _inlineNumber(context,
               _field('lang-${light.id}', formatOptionalNumber(light.angleDeg)),
               hint: _hint(_preview?.lights[light.id]?.angleDeg),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _inlineNumber(context,
+              _field('lx-${light.id}', formatOptionalNumber(light.xMm)),
+              hint: _hint(_preview?.lights[light.id]?.topXMm),
+              onChanged: (_) => _scheduleSave(),
+            ),
+            _inlineNumber(context,
+              _field('ly-${light.id}', formatOptionalNumber(light.yMm)),
+              hint: _hint(_preview?.lights[light.id]?.topYMm),
               onChanged: (_) => _scheduleSave(),
             ),
             _flagText(light.flags.join('\n')),

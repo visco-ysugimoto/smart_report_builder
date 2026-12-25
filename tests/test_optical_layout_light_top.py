@@ -171,6 +171,69 @@ def test_legacy_unmarked_keeps_drawing_center(tmp_path: Path) -> None:
     assert not item.part.has(LIGHT)
 
 
+def _top_light(lib: PartLibrary, layout: StageLayout):
+    return next(it for it in top_items(lib, layout, []) if it.owner == "L1")
+
+
+def test_blank_xy_keeps_automatic_top_position(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "AUTOXY", 1, light=True)
+    _write(led, "AUTOXY", 3, light=True, mark_cx=70.0)
+    layout = _layout("AUTOXY", face_x=25.0, emit_y=0.5)
+    assert layout.lights[0].spec.x_mm is None
+    assert layout.lights[0].spec.y_mm is None
+    item = _top_light(lib, layout)
+    part = item.part
+    assert part is not None and part.has(LIGHT)
+    kx = item.w / part.w
+    mark_x = item.x + (part.marks[LIGHT].px - part.w / 2.0) * kx
+    assert abs(mark_x - 25.0) < 1e-6
+    assert item.y == 0.0
+    assert layout.lights[0].face == (25.0, -8.0)
+
+
+def test_set_xy_moves_top_item_and_keeps_front_face(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "SETXY", 1, light=True)
+    _write(led, "SETXY", 3, light=True, mark_cx=70.0)
+    layout = _layout("SETXY", face_x=25.0, emit_y=0.5)
+    auto = _top_light(lib, layout)
+    layout.lights[0].spec.x_mm = 12.0
+    layout.lights[0].spec.y_mm = -30.0
+    item = _top_light(lib, layout)
+    assert item.x == 12.0
+    assert item.y == -30.0
+    assert item.z == 30.0
+    assert item.x != auto.x or item.y != auto.y
+    assert layout.lights[0].face == (25.0, -8.0)
+
+
+def test_set_only_x_keeps_automatic_y(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "ONLYX", 1, light=True)
+    _write(led, "ONLYX", 3, light=True)
+    layout = _layout("ONLYX", face_x=18.0)
+    auto = _top_light(lib, layout)
+    layout.lights[0].spec.x_mm = -4.5
+    item = _top_light(lib, layout)
+    assert item.x == -4.5
+    assert item.y == auto.y
+    assert layout.lights[0].face[0] == 18.0
+
+
+def test_set_only_y_keeps_automatic_x(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "ONLYY", 1, light=True)
+    _write(led, "ONLYY", 3, light=True)
+    layout = _layout("ONLYY", face_x=18.0)
+    auto = _top_light(lib, layout)
+    layout.lights[0].spec.y_mm = 22.0
+    item = _top_light(lib, layout)
+    assert item.x == auto.x
+    assert item.y == 22.0
+    assert layout.lights[0].face[0] == 18.0
+
+
 def test_two_lights_on_one_camera_separate_in_depth(tmp_path: Path) -> None:
     """同じカメラの照明は上面図でカメラ中心に重ねず、奥行き方向へ分ける。"""
     from optical_layout_helpers import SVG_ROOT, golden_files, load_golden

@@ -5,9 +5,10 @@
   傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
     取り付け向き 90° のカメラは背面図を 90° 回す。
-  照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
+    照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
     LIGHT 付きなら長方形の中心を発光面 x に合わせ、無ければ図の中心を合わせる。
     同じカメラの照明が複数なら、カメラの上下へ振り分ける。
+    lights[].x_mm / y_mm があるときは、その照明の平面図中心をその値にする。空欄は上記の自動のまま。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
 
@@ -163,6 +164,10 @@ def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[t
                 side = -1.0 if i % 2 == 0 else 1.0
                 row = i // 2
                 y = side * (half_c + half_l + PLAN_GAP + row * (part.h + PLAN_GAP))
+            if light.spec.x_mm is not None:
+                x = float(light.spec.x_mm)
+            if light.spec.y_mm is not None:
+                y = float(light.spec.y_mm)
             placed.append((light, part, x, y, kx))
     order = {id(rec[0]): i for i, rec in enumerate(pending)}
     placed.sort(key=lambda rec: order[id(rec[0])])

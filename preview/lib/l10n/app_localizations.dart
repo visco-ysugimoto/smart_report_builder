@@ -3362,6 +3362,18 @@ abstract class AppLocalizations {
   /// **'LWD mm'**
   String get layoutLwd;
 
+  /// No description provided for @layoutLightX.
+  ///
+  /// In ja, this message translates to:
+  /// **'X mm'**
+  String get layoutLightX;
+
+  /// No description provided for @layoutLightY.
+  ///
+  /// In ja, this message translates to:
+  /// **'Y mm'**
+  String get layoutLightY;
+
   /// No description provided for @layoutKindFront.
   ///
   /// In ja, this message translates to:

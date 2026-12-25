@@ -614,6 +614,8 @@
   "layoutBase": "基準",
   "layoutKind": "種類",
   "layoutLwd": "LWD mm",
+  "layoutLightX": "X mm",
+  "layoutLightY": "Y mm",
   "layoutKindFront": "フロント",
   "layoutKindBacklight": "バックライト",
   "layoutReset": "既定に戻す",

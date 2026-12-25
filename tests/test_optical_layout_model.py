@@ -55,6 +55,28 @@ def test_bad_json_message():
 def test_schema_lists_fields():
     s = json_schema()
     assert "stages" in s["properties"] and "cameras" in s["properties"]
+    lights = s["properties"]["lights"]["items"]["properties"]
+    assert "x_mm" in lights and "y_mm" in lights
+
+
+def test_light_xy_round_trip_and_blank_stays_automatic():
+    spec = _spec()
+    assert spec.lights[0].x_mm is None and spec.lights[0].y_mm is None
+    spec.lights[0].x_mm = -12.5
+    spec.lights[0].y_mm = 8
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.lights[0].x_mm == -12.5
+    assert again.lights[0].y_mm == 8.0
+    blank = LayoutSpec.from_dict(_spec().to_dict())
+    assert blank.lights[0].x_mm is None and blank.lights[0].y_mm is None
+
+
+def test_light_xy_rejects_non_finite():
+    data = _spec().to_dict()
+    data["lights"][0]["x_mm"] = "横"
+    with pytest.raises(SpecError) as err:
+        LayoutSpec.from_dict(data)
+    assert "X" in str(err.value)
 
 
 def test_library_resolve_and_cable():

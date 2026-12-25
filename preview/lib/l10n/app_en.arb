@@ -585,6 +585,8 @@
   "layoutBase": "Base",
   "layoutKind": "Kind",
   "layoutLwd": "LWD mm",
+  "layoutLightX": "X mm",
+  "layoutLightY": "Y mm",
   "layoutKindFront": "Front",
   "layoutKindBacklight": "Backlight",
   "layoutReset": "Restore defaults",

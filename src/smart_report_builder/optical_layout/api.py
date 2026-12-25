@@ -16,6 +16,7 @@ from pathlib import Path
 from .geometry import StageLayout, build_stage
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
+from .topview import top_items
 from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, find_slide, layout_slides,
                           set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
                           write_scene)
@@ -278,6 +279,12 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         spec, stage, template_pptx, svg_root, info_text=info_text, layout=lay,
     )
     data = layout_to_dict({stage: lay})["stages"][0]
+    tops = {item.owner: item for item in top_items(lib, lay, []) if item.name.endswith("_発光面")}
+    for light in data.get("lights", []):
+        item = tops.get(light.get("id"))
+        if item is not None:
+            light["top_x_mm"] = _r(item.x)
+            light["top_y_mm"] = _r(item.y)
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]

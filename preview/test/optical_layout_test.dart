@@ -85,6 +85,8 @@ void main() {
     spec.cameras.first.wdMm = 80;
     spec.cameras.first.tiltDeg = 12;
     spec.lights.first.distanceMm = 10;
+    spec.lights.first.xMm = 6;
+    spec.lights.first.yMm = -14;
 
     resetStageInputs(spec, 'ST1');
 
@@ -96,7 +98,34 @@ void main() {
     expect(spec.cameras.first.wdMm, isNull);
     expect(spec.cameras.first.tiltDeg, isNull);
     expect(spec.lights.first.distanceMm, isNull);
+    expect(spec.lights.first.xMm, isNull);
+    expect(spec.lights.first.yMm, isNull);
     expect(spec.cameras.first.cameraModel, 'VTC-D050M0A-SE');
+  });
+
+  test('light xy round-trips and equipment reload keeps it', () {
+    final spec = _sampleSpec();
+    expect(spec.lights.first.xMm, isNull);
+    expect(spec.lights.first.yMm, isNull);
+    spec.lights.first.xMm = -8.5;
+    spec.lights.first.yMm = 21;
+    final again = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(again.lights.first.xMm, -8.5);
+    expect(again.lights.first.yMm, 21);
+    expect(again.lights.first.toJson()['x_mm'], -8.5);
+    expect(again.lights.first.toJson()['y_mm'], 21);
+
+    final missing = OpticalLight.fromJson({
+      'id': 'L9', 'stage': 'ST1', 'model': 'M',
+    });
+    expect(missing.xMm, isNull);
+    expect(missing.yMm, isNull);
+
+    final reloaded = again.withEquipment(_sampleSpec());
+    expect(reloaded.lights.first.xMm, -8.5);
+    expect(reloaded.lights.first.yMm, 21);
   });
 
   test('json keeps nulls so the core can treat them as automatic', () {
@@ -187,6 +216,8 @@ void main() {
           'lwd_mm': 20,
           'lwd_source': '既定:同軸',
           'angle_deg': 0,
+          'top_x_mm': 4.5,
+          'top_y_mm': -18,
         },
       ],
     });
@@ -196,6 +227,8 @@ void main() {
     expect(preview.lights['Cam1-1_L1']?.lwdMm, 20);
     expect(preview.lights['Cam1-1_L1']?.lwdSource, '既定:同軸');
     expect(preview.lights['Cam1-1_L1']?.resolvedLwdMm, 20);
+    expect(preview.lights['Cam1-1_L1']?.topXMm, 4.5);
+    expect(preview.lights['Cam1-1_L1']?.topYMm, -18);
     expect(preview.notes.single, contains('干渉の可能性'));
 
     final filled = decodeFilledSlides(
@@ -247,6 +280,8 @@ void main() {
     expect(find.text('MGTL0345VM'), findsOneWidget);
     expect(find.text('表記ゆれ'), findsOneWidget);
     expect(find.text('LWD mm'), findsOneWidget);
+    expect(find.text('X mm'), findsOneWidget);
+    expect(find.text('Y mm'), findsOneWidget);
     expect(find.text('LWD を表示'), findsOneWidget);
     expect(find.text('WD を表示'), findsOneWidget);
     expect(find.byKey(const Key('layout-pattern')), findsOneWidget);
