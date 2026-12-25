@@ -23,6 +23,7 @@ PATTERNS = ("並列", "対向(上下)", "対向(左右)", "直角", "V字")
 VIEWS = ("front", "top", "rear")
 ORIENTATIONS = (0, 90)
 LIGHT_KINDS = ("front", "backlight")
+LIGHT_XY_ORIGINS = ("work", "camera")
 _LIGHT_KIND_ALIASES = {
     "front": "front", "フロント": "front", "frontlight": "front",
     "coaxial": "front", "同軸": "front", "other": "front", "その他": "front",
@@ -97,8 +98,8 @@ class Light:
     kind: str = "front"                   # front(フロント) / backlight(バックライト=透過)
     distance_mm: float | None = None      # None = 種類ごとの既定
     angle_deg: float | None = None        # None = front 0°, backlight 180°
-    x_mm: float | None = None             # 平面図の照明中心の左右。None = 発光面 x から自動
-    y_mm: float | None = None             # 平面図の照明中心の奥行き。None = カメラから離す自動配置
+    x_mm: float | None = None             # 発光面の左右。None = LWD と角度から自動。原点はステージの light_xy_origin
+    y_mm: float | None = None             # 側面図は発光面の上下(下+)、平面図は照明図中心の奥行き(下+)。None = 自動
     table_model: str | None = None        # 表に書かれた型式(記録用)
     name: str = ""                        # 品名(記録用)
     flags: list[str] = field(default_factory=list)
@@ -113,6 +114,7 @@ class Stage:
     work_width_mm: float | None = None
     slide_name: str | None = None         # 描く先のスライド名(p:cSld@name)。None = 自動で探す
     area_pt: list[float] | None = None    # 描く範囲 [left, top, width, height] (pt)。None = 自動
+    light_xy_origin: str = "work"         # ステージの照明全体。work = ワーク中心、camera = 各照明の基準カメラの WD 地点
 
 
 @dataclass
@@ -202,6 +204,11 @@ class LayoutSpec:
                 errors.append(f"{stage.name}: 並列の間隔は正の数にしてください")
             if stage.area_pt is not None and (len(stage.area_pt) != 4 or min(stage.area_pt[2:]) <= 0):
                 errors.append(f"{stage.name}: area_pt は [left, top, width, height] で指定してください")
+            origin = (stage.light_xy_origin or "work").strip() or "work"
+            if origin not in LIGHT_XY_ORIGINS:
+                errors.append(f"{stage.name}: 照明 XY の基準は work か camera にしてください")
+            else:
+                stage.light_xy_origin = origin
         cam_ids = [c.id for c in self.cameras]
         if len(set(cam_ids)) != len(cam_ids):
             errors.append("カメラ id が重複しています")
@@ -302,6 +309,8 @@ def json_schema() -> dict[str, Any]:
                     "work_width_mm": num_or_null,
                     "slide_name": {"type": ["string", "null"]},
                     "area_pt": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+                    "light_xy_origin": {"enum": list(LIGHT_XY_ORIGINS), "default": "work",
+                                        "description": "ステージ上の照明全体の XY 原点。work = ワーク中心、camera = 各照明の基準カメラの WD 地点。省略時は work"},
                 }}},
             "cameras": {"type": "array", "items": {
                 "type": "object", "required": ["id", "stage", "camera_model", "lens_model"],
@@ -326,9 +335,9 @@ def json_schema() -> dict[str, Any]:
                                     "description": "LWD = 発光面から基準点(カメラのピント面中心 = ワーク)までの mm。null = 種類ごとの既定"},
                     "angle_deg": num_or_null,
                     "x_mm": {"type": ["number", "null"],
-                             "description": "平面図の照明中心の左右位置 mm。右+。null = 発光面 x から自動"},
+                             "description": "発光面の左右位置 mm。右+。原点は stages[].light_xy_origin。null = LWD と角度から自動"},
                     "y_mm": {"type": ["number", "null"],
-                             "description": "平面図の照明中心の奥行き mm。0 = 正面図の面、下+。null = カメラから離す自動配置"},
+                             "description": "側面図は発光面の上下 mm（下+）、平面図は照明図中心の奥行き mm（下+）。原点は stages[].light_xy_origin。null = 自動"},
                     "table_model": {"type": ["string", "null"]}, "name": {"type": "string"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},

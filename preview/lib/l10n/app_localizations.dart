@@ -3374,6 +3374,24 @@ abstract class AppLocalizations {
   /// **'Y mm'**
   String get layoutLightY;
 
+  /// No description provided for @layoutLightXyOrigin.
+  ///
+  /// In ja, this message translates to:
+  /// **'照明全体のXY基準'**
+  String get layoutLightXyOrigin;
+
+  /// No description provided for @layoutLightXyWork.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーク中心'**
+  String get layoutLightXyWork;
+
+  /// No description provided for @layoutLightXyCamera.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラ（WD地点）'**
+  String get layoutLightXyCamera;
+
   /// No description provided for @layoutKindFront.
   ///
   /// In ja, this message translates to:

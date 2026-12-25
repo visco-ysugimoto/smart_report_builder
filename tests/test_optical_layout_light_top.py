@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from smart_report_builder.optical_layout.geometry import LightResult, StageLayout
 from smart_report_builder.optical_layout.library import LIGHT, PartLibrary
 from smart_report_builder.optical_layout.model import Light, Stage
@@ -192,7 +194,16 @@ def test_blank_xy_keeps_automatic_top_position(tmp_path: Path) -> None:
     assert layout.lights[0].face == (25.0, -8.0)
 
 
-def test_set_xy_moves_top_item_and_keeps_front_face(tmp_path: Path) -> None:
+def _mark_x(item) -> float:
+    part = item.part
+    assert part is not None
+    if not part.has(LIGHT):
+        return item.x
+    kx = item.w / part.w
+    return item.x + (part.marks[LIGHT].px - part.w / 2.0) * kx
+
+
+def test_set_xy_moves_top_item_to_the_emitting_face(tmp_path: Path) -> None:
     lib, led = _lib(tmp_path)
     _write(led, "SETXY", 1, light=True)
     _write(led, "SETXY", 3, light=True, mark_cx=70.0)
@@ -201,11 +212,10 @@ def test_set_xy_moves_top_item_and_keeps_front_face(tmp_path: Path) -> None:
     layout.lights[0].spec.x_mm = 12.0
     layout.lights[0].spec.y_mm = -30.0
     item = _top_light(lib, layout)
-    assert item.x == 12.0
+    assert abs(_mark_x(item) - 12.0) < 1e-6
     assert item.y == -30.0
     assert item.z == 30.0
     assert item.x != auto.x or item.y != auto.y
-    assert layout.lights[0].face == (25.0, -8.0)
 
 
 def test_set_only_x_keeps_automatic_y(tmp_path: Path) -> None:
@@ -216,9 +226,8 @@ def test_set_only_x_keeps_automatic_y(tmp_path: Path) -> None:
     auto = _top_light(lib, layout)
     layout.lights[0].spec.x_mm = -4.5
     item = _top_light(lib, layout)
-    assert item.x == -4.5
+    assert abs(_mark_x(item) - (-4.5)) < 1e-6
     assert item.y == auto.y
-    assert layout.lights[0].face[0] == 18.0
 
 
 def test_set_only_y_keeps_automatic_x(tmp_path: Path) -> None:
@@ -229,9 +238,106 @@ def test_set_only_y_keeps_automatic_x(tmp_path: Path) -> None:
     auto = _top_light(lib, layout)
     layout.lights[0].spec.y_mm = 22.0
     item = _top_light(lib, layout)
-    assert item.x == auto.x
+    assert abs(_mark_x(item) - _mark_x(auto)) < 1e-6
     assert item.y == 22.0
-    assert layout.lights[0].face[0] == 18.0
+
+
+def test_camera_origin_shifts_top_x_by_the_base_camera() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import LIGHT, PartLibrary
+
+    spec = _st2_spec()
+    spec.stage("ST2").light_xy_origin = "camera"
+    light = next(item for item in spec.lights if item.id == "Cam1-2_L1")
+    light.x_mm = 5.0
+    lib = PartLibrary(SVG_ROOT)
+    layout = build_stage(lib, spec, "ST2")
+    cam = next(item for item in layout.cameras if item.id == "Cam1-2")
+    placed = next(item for item in layout.lights if item.id == "Cam1-2_L1")
+    assert placed.face[0] == pytest.approx(cam.focus[0] + 5.0)
+    part, _fig = lib.light_top_part(placed.spec.model)
+    if part is not None:
+        item = next(it for it in top_items(lib, layout, []) if it.owner == "Cam1-2_L1")
+        assert abs(_mark_x(item) - (cam.focus[0] + 5.0)) < 1e-6
+    mark = placed.placed.mark(LIGHT)
+    assert abs(mark[0] - placed.face[0]) < 1e-6
+
+
+def _st2_spec():
+    from optical_layout_helpers import golden_files, load_golden
+    from smart_report_builder.optical_layout.model import LayoutSpec
+
+    return LayoutSpec.from_dict(load_golden(next(p for p in golden_files() if p.stem == "q5_v"))["spec"])
+
+
+def test_blank_xy_keeps_side_face_from_lwd_and_angle() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+
+    spec = _st2_spec()
+    lib = PartLibrary(SVG_ROOT)
+    before = {light.id: light.face for light in build_stage(lib, spec, "ST2").lights if light.ok}
+    spec.stage("ST2").light_xy_origin = "camera"
+    after = {light.id: light.face for light in build_stage(lib, spec, "ST2").lights if light.ok}
+    assert before == after
+    assert before
+
+
+def test_work_xy_moves_side_face_and_top_together() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import LIGHT, PartLibrary
+
+    spec = _st2_spec()
+    light = next(item for item in spec.lights if item.id == "Cam1-2_L1")
+    light.x_mm = 12.0
+    light.y_mm = -8.0
+    lib = PartLibrary(SVG_ROOT)
+    layout = build_stage(lib, spec, "ST2")
+    placed = next(item for item in layout.lights if item.id == "Cam1-2_L1")
+    other = next(item for item in layout.lights if item.id == "Cam1-3_L1")
+    assert placed.face == (12.0, -8.0)
+    mark = placed.placed.mark(LIGHT)
+    assert abs(mark[0] - 12.0) < 1e-6 and abs(mark[1] - (-8.0)) < 1e-6
+    assert placed.distance == pytest.approx(
+        ((placed.face[0] - placed.focus[0]) ** 2 + (placed.face[1] - placed.focus[1]) ** 2) ** 0.5)
+    blank = _st2_spec()
+    auto = next(item for item in build_stage(lib, blank, "ST2").lights if item.id == "Cam1-3_L1")
+    assert other.face == auto.face
+    row = next(item for item in layout.checks if item.id == "Cam1-2_L1")
+    assert row.light_aim == pytest.approx(1.0, abs=1e-6)
+    assert row.light_face_error == pytest.approx(0.0, abs=1e-6)
+
+
+def test_camera_origin_uses_each_lights_wd_point() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+
+    spec = _st2_spec()
+    spec.stage("ST2").light_xy_origin = "camera"
+    for cam in spec.cameras:
+        if cam.id == "Cam1-2":
+            cam.offset_x_mm = -20.0
+        elif cam.id == "Cam1-3":
+            cam.offset_x_mm = 25.0
+    for light in spec.lights:
+        if light.stage == "ST2" and light.id in ("Cam1-2_L1", "Cam1-3_L1"):
+            light.x_mm = 6.0
+            light.y_mm = -10.0
+    lib = PartLibrary(SVG_ROOT)
+    layout = build_stage(lib, spec, "ST2")
+    cams = {cam.id: cam for cam in layout.cameras}
+    for light_id, cam_id in (("Cam1-2_L1", "Cam1-2"), ("Cam1-3_L1", "Cam1-3")):
+        light = next(item for item in layout.lights if item.id == light_id)
+        focus = cams[cam_id].focus
+        assert light.face[0] == pytest.approx(focus[0] + 6.0)
+        assert light.face[1] == pytest.approx(focus[1] - 10.0)
+    assert cams["Cam1-2"].focus[0] != cams["Cam1-3"].focus[0]
+    assert cams["Cam1-2"].focus[0] == pytest.approx(-20.0)
+    assert cams["Cam1-3"].focus[0] == pytest.approx(25.0)
 
 
 def test_two_lights_on_one_camera_separate_in_depth(tmp_path: Path) -> None:

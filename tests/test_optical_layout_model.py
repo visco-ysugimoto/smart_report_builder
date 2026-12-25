@@ -57,6 +57,18 @@ def test_schema_lists_fields():
     assert "stages" in s["properties"] and "cameras" in s["properties"]
     lights = s["properties"]["lights"]["items"]["properties"]
     assert "x_mm" in lights and "y_mm" in lights
+    assert "light_xy_origin" in s["properties"]["stages"]["items"]["properties"]
+
+
+def test_missing_light_xy_origin_stays_work_center():
+    spec = _spec()
+    assert spec.stages[0].light_xy_origin == "work"
+    spec.stages[0].light_xy_origin = "camera"
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.stages[0].light_xy_origin == "camera"
+    data = _spec().to_dict()
+    data["stages"][0].pop("light_xy_origin", None)
+    assert LayoutSpec.from_dict(data).stages[0].light_xy_origin == "work"
 
 
 def test_light_xy_round_trip_and_blank_stays_automatic():

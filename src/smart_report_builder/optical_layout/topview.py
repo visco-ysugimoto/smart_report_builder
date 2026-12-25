@@ -8,7 +8,8 @@
     照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
     LIGHT 付きなら長方形の中心を発光面 x に合わせ、無ければ図の中心を合わせる。
     同じカメラの照明が複数なら、カメラの上下へ振り分ける。
-    lights[].x_mm / y_mm があるときは、その照明の平面図中心をその値にする。空欄は上記の自動のまま。
+    lights[].x_mm があるときは発光面の左右をその値にする。y_mm があるときは照明図中心の奥行きをその値にする。
+    原点は stages[].light_xy_origin。空欄は上記の自動のまま。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
 
@@ -17,7 +18,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .geometry import Placed, StageLayout, ang, is_tilted_for_top, norm_deg, rot
+from .geometry import Placed, StageLayout, ang, is_tilted_for_top, light_xy_origin_point, norm_deg, rot
 from .library import CABLE, JOIN, LIGHT, TIP, Part, PartLibrary
 
 WORK_COLOR = (200, 200, 200)
@@ -114,10 +115,14 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
         p, _fig = lib.light_top_part(l.spec.model)
         if p is not None:
             kx = abs(l.emit_dir[1])
-            x = l.face[0]
+            face_x = l.face[0]
+            if l.spec.x_mm is not None:
+                ox, _oy = light_xy_origin_point(layout.stage.light_xy_origin, l.spec, layout.cameras)
+                face_x = ox + float(l.spec.x_mm)
+            x = face_x
             if p.has(LIGHT):
                 # 回転は従来どおり 0。三角の向きは使わない。
-                x = l.face[0] + (p.w / 2.0 - p.marks[LIGHT].px) * kx
+                x = face_x + (p.w / 2.0 - p.marks[LIGHT].px) * kx
             pending.append((l, p, x, kx))
         else:
             notes.append(f"{l.id}: 発光面の図(図3/図2)がないため、平面図では照明を省略")
@@ -164,9 +169,8 @@ def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[t
                 side = -1.0 if i % 2 == 0 else 1.0
                 row = i // 2
                 y = side * (half_c + half_l + PLAN_GAP + row * (part.h + PLAN_GAP))
-            if light.spec.x_mm is not None:
-                x = float(light.spec.x_mm)
             if light.spec.y_mm is not None:
+                # 平面図の奥行き 0 は正面図の面。WD 地点も奥行き 0 なので、Y はそのまま使う。
                 y = float(light.spec.y_mm)
             placed.append((light, part, x, y, kx))
     order = {id(rec[0]): i for i, rec in enumerate(pending)}

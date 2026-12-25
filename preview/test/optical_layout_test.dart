@@ -82,6 +82,7 @@ void main() {
     spec.stages.first.params = [-80, 90];
     spec.stages.first.views = ['front', 'top'];
     spec.stages.first.workWidthMm = 40;
+    spec.stages.first.lightXyOrigin = opticalLightXyCamera;
     spec.cameras.first.wdMm = 80;
     spec.cameras.first.tiltDeg = 12;
     spec.lights.first.distanceMm = 10;
@@ -95,6 +96,7 @@ void main() {
     expect(stage.params, isEmpty);
     expect(stage.views, ['front']);
     expect(stage.workWidthMm, isNull);
+    expect(stage.lightXyOrigin, opticalLightXyWork);
     expect(spec.cameras.first.wdMm, isNull);
     expect(spec.cameras.first.tiltDeg, isNull);
     expect(spec.lights.first.distanceMm, isNull);
@@ -126,6 +128,20 @@ void main() {
     final reloaded = again.withEquipment(_sampleSpec());
     expect(reloaded.lights.first.xMm, -8.5);
     expect(reloaded.lights.first.yMm, 21);
+  });
+
+  test('missing light xy origin stays work center and round-trips', () {
+    final missing = OpticalStage.fromJson({'name': 'ST1'});
+    expect(missing.lightXyOrigin, opticalLightXyWork);
+    final spec = _sampleSpec();
+    spec.stages.first.lightXyOrigin = opticalLightXyCamera;
+    final again = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(again.stages.first.lightXyOrigin, opticalLightXyCamera);
+    expect(again.stages.first.toJson()['light_xy_origin'], opticalLightXyCamera);
+    final reloaded = again.withEquipment(_sampleSpec());
+    expect(reloaded.stages.first.lightXyOrigin, opticalLightXyCamera);
   });
 
   test('json keeps nulls so the core can treat them as automatic', () {
@@ -282,6 +298,8 @@ void main() {
     expect(find.text('LWD mm'), findsOneWidget);
     expect(find.text('X mm'), findsOneWidget);
     expect(find.text('Y mm'), findsOneWidget);
+    expect(find.byKey(const Key('layout-light-xy-origin')), findsOneWidget);
+    expect(find.text('照明全体のXY基準'), findsOneWidget);
     expect(find.text('LWD を表示'), findsOneWidget);
     expect(find.text('WD を表示'), findsOneWidget);
     expect(find.byKey(const Key('layout-pattern')), findsOneWidget);

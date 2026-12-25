@@ -919,6 +919,31 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               hint: formatOptionalNumber(spec.workWidthMm),
               onChanged: (_) => _scheduleSave(),
             ),
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String>(
+                key: const Key('layout-light-xy-origin'),
+                initialValue: normalizeLightXyOrigin(stage.lightXyOrigin),
+                isExpanded: true,
+                decoration: InputDecoration(labelText: l10n.layoutLightXyOrigin),
+                items: [
+                  DropdownMenuItem(
+                    value: opticalLightXyWork,
+                    child: Text(l10n.layoutLightXyWork),
+                  ),
+                  DropdownMenuItem(
+                    value: opticalLightXyCamera,
+                    child: Text(l10n.layoutLightXyCamera),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  stage.lightXyOrigin = value;
+                  setState(() {});
+                  _scheduleSave();
+                },
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 16),

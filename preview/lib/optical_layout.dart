@@ -38,6 +38,13 @@ Future<String> resolveOpticalLayoutSpecPath(String reportDirectory) async {
 
 const opticalBaseWork = 'ワーク';
 
+const opticalLightXyWork = 'work';
+const opticalLightXyCamera = 'camera';
+
+String normalizeLightXyOrigin(String? raw) {
+  return raw == opticalLightXyCamera ? opticalLightXyCamera : opticalLightXyWork;
+}
+
 /// 照明種類を front / backlight に揃える（旧 coaxial / other も front）。
 String normalizeLightKind(String? raw) {
   switch ((raw ?? '').trim().toLowerCase()) {
@@ -204,6 +211,7 @@ class OpticalStage {
     this.workWidthMm,
     this.slideName,
     this.areaPt,
+    this.lightXyOrigin = opticalLightXyWork,
   }) : params = params ?? [],
        views = views ?? ['front'];
 
@@ -214,6 +222,7 @@ class OpticalStage {
   double? workWidthMm;
   String? slideName;
   List<double>? areaPt;
+  String lightXyOrigin;
 
   bool get showsFront => views.contains('front');
   bool get showsTop => views.contains('top');
@@ -231,6 +240,7 @@ class OpticalStage {
       workWidthMm: _asDouble(json['work_width_mm']),
       slideName: _asString(json['slide_name']),
       areaPt: area == null ? null : _asDoubleList(area),
+      lightXyOrigin: normalizeLightXyOrigin(_asString(json['light_xy_origin'])),
     );
   }
 
@@ -243,6 +253,7 @@ class OpticalStage {
       'work_width_mm': workWidthMm,
       'slide_name': slideName,
       'area_pt': areaPt,
+      'light_xy_origin': lightXyOrigin,
     };
   }
 
@@ -628,6 +639,7 @@ void resetStageInputs(OpticalSpec spec, String stageName) {
   stage.params = [];
   stage.views = ['front'];
   stage.workWidthMm = null;
+  stage.lightXyOrigin = opticalLightXyWork;
   for (final camera in spec.camerasOf(stageName)) {
     camera.tiltDeg = null;
     camera.wdMm = null;

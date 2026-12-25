@@ -1783,6 +1783,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutLightY => 'Y mm';
 
   @override
+  String get layoutLightXyOrigin => '照明全体のXY基準';
+
+  @override
+  String get layoutLightXyWork => 'ワーク中心';
+
+  @override
+  String get layoutLightXyCamera => 'カメラ（WD地点）';
+
+  @override
   String get layoutKindFront => 'フロント';
 
   @override

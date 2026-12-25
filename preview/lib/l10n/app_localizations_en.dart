@@ -1818,6 +1818,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutLightY => 'Y mm';
 
   @override
+  String get layoutLightXyOrigin => 'XY origin for all lights';
+
+  @override
+  String get layoutLightXyWork => 'Work center';
+
+  @override
+  String get layoutLightXyCamera => 'Camera (WD point)';
+
+  @override
   String get layoutKindFront => 'Front';
 
   @override
