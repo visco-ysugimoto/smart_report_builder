@@ -291,8 +291,10 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         item = tops.get(light.get("id"))
         if item is not None:
             light["top_y_mm"] = _r(item.y)
+            light["top_angle_deg"] = _r(item.rot)
         else:
             light["top_y_mm"] = _r(resolved.face[1] - oy)
+            light["top_angle_deg"] = _r(0.0 if resolved.spec.top_angle_deg is None else float(resolved.spec.top_angle_deg))
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]

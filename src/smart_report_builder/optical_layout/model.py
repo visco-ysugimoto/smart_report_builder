@@ -97,9 +97,10 @@ class Light:
     fig: int = 1
     kind: str = "front"                   # front(フロント) / backlight(バックライト=透過)
     distance_mm: float | None = None      # None = 種類ごとの既定
-    angle_deg: float | None = None        # None = front 0°, backlight 180°
+    angle_deg: float | None = None        # None = front 0°, backlight 180°。側面図の角度
     x_mm: float | None = None             # 発光面の左右。None = LWD と角度から自動。原点はステージの light_xy_origin
     y_mm: float | None = None             # 側面図は発光面の上下(下+)、平面図は照明図中心の奥行き(下+)。None = 自動
+    top_angle_deg: float | None = None    # 平面図の照明の向き。None = 今の上面図の向き(回転 0)。正は時計回り
     table_model: str | None = None        # 表に書かれた型式(記録用)
     name: str = ""                        # 品名(記録用)
     flags: list[str] = field(default_factory=list)
@@ -239,7 +240,7 @@ class LayoutSpec:
                 errors.append(f"{light.id}: {exc}")
             if light.distance_mm is not None and light.distance_mm < 0:
                 errors.append(f"{light.id}: 距離は 0 以上にしてください")
-            for attr, label in (("x_mm", "X"), ("y_mm", "Y")):
+            for attr, label in (("x_mm", "X"), ("y_mm", "Y"), ("top_angle_deg", "上面角度")):
                 value = getattr(light, attr)
                 if value is None:
                     continue
@@ -333,11 +334,14 @@ def json_schema() -> dict[str, Any]:
                     "kind": {"enum": list(LIGHT_KINDS)},
                     "distance_mm": {"type": ["number", "null"], "minimum": 0,
                                     "description": "LWD = 発光面から基準点(カメラのピント面中心 = ワーク)までの mm。null = 種類ごとの既定"},
-                    "angle_deg": num_or_null,
+                    "angle_deg": {"type": ["number", "null"],
+                                  "description": "側面図の照明角度。null = フロント 0°、バックライト 180°"},
                     "x_mm": {"type": ["number", "null"],
                              "description": "発光面の左右位置 mm。右+。原点は stages[].light_xy_origin。null = LWD と角度から自動"},
                     "y_mm": {"type": ["number", "null"],
                              "description": "側面図は発光面の上下 mm（下+）、平面図は照明図中心の奥行き mm（下+）。原点は stages[].light_xy_origin。null = 自動"},
+                    "top_angle_deg": {"type": ["number", "null"],
+                                      "description": "平面図の照明の向き。正は時計回り。null = 今の上面図の向き(回転 0)。側面図の angle_deg とは別"},
                     "table_model": {"type": ["string", "null"]}, "name": {"type": "string"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},

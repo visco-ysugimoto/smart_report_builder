@@ -56,7 +56,7 @@ def test_schema_lists_fields():
     s = json_schema()
     assert "stages" in s["properties"] and "cameras" in s["properties"]
     lights = s["properties"]["lights"]["items"]["properties"]
-    assert "x_mm" in lights and "y_mm" in lights
+    assert "x_mm" in lights and "y_mm" in lights and "top_angle_deg" in lights
     assert "light_xy_origin" in s["properties"]["stages"]["items"]["properties"]
 
 
@@ -81,6 +81,26 @@ def test_light_xy_round_trip_and_blank_stays_automatic():
     assert again.lights[0].y_mm == 8.0
     blank = LayoutSpec.from_dict(_spec().to_dict())
     assert blank.lights[0].x_mm is None and blank.lights[0].y_mm is None
+
+
+def test_light_top_angle_round_trip_and_blank_stays_unset():
+    spec = _spec()
+    assert spec.lights[0].top_angle_deg is None
+    spec.lights[0].angle_deg = 15
+    spec.lights[0].top_angle_deg = -25
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.lights[0].angle_deg == 15
+    assert again.lights[0].top_angle_deg == -25
+    blank = LayoutSpec.from_dict(_spec().to_dict())
+    assert blank.lights[0].top_angle_deg is None
+
+
+def test_light_top_angle_rejects_non_finite():
+    data = _spec().to_dict()
+    data["lights"][0]["top_angle_deg"] = "斜め"
+    with pytest.raises(SpecError) as err:
+        LayoutSpec.from_dict(data)
+    assert "上面角度" in str(err.value)
 
 
 def test_light_xy_rejects_non_finite():

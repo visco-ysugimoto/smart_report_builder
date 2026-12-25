@@ -311,6 +311,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       _setField('lang-${light.id}', formatOptionalNumber(light.angleDeg));
       _setField('lx-${light.id}', formatOptionalNumber(light.xMm));
       _setField('ly-${light.id}', formatOptionalNumber(light.yMm));
+      _setField('ltop-${light.id}', formatOptionalNumber(light.topAngleDeg));
     }
   }
 
@@ -347,6 +348,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       );
       light.xMm = parseOptionalNumber(_fields['lx-${light.id}']?.text ?? '');
       light.yMm = parseOptionalNumber(_fields['ly-${light.id}']?.text ?? '');
+      light.topAngleDeg = parseOptionalNumber(
+        _fields['ltop-${light.id}']?.text ?? '',
+      );
     }
   }
 
@@ -862,7 +866,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       children: [
         Text(stage.name, style: theme.textTheme.titleMedium),
         const SizedBox(height: 14),
-        Text(l10n.layoutSectionPlacement, style: theme.textTheme.labelLarge),
+        _groupLabel(theme, l10n.layoutSectionPlacement),
         const SizedBox(height: 10),
         Wrap(
           spacing: 12,
@@ -919,50 +923,53 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               hint: formatOptionalNumber(spec.workWidthMm),
               onChanged: (_) => _scheduleSave(),
             ),
-            SizedBox(
-              width: 220,
-              child: DropdownButtonFormField<String>(
-                key: const Key('layout-light-xy-origin'),
-                initialValue: normalizeLightXyOrigin(stage.lightXyOrigin),
-                isExpanded: true,
-                decoration: InputDecoration(labelText: l10n.layoutLightXyOrigin),
-                items: [
-                  DropdownMenuItem(
-                    value: opticalLightXyWork,
-                    child: Text(l10n.layoutLightXyWork),
-                  ),
-                  DropdownMenuItem(
-                    value: opticalLightXyCamera,
-                    child: Text(l10n.layoutLightXyCamera),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  final previous = normalizeLightXyOrigin(stage.lightXyOrigin);
-                  final next = normalizeLightXyOrigin(value);
-                  if (previous == next) return;
-                  _applyFields();
-                  for (final light in spec.lightsOf(stage.name)) {
-                    final camera = _preview?.cameras[light.base];
-                    rebaseLightXy(
-                      light: light,
-                      fromOrigin: previous,
-                      toOrigin: next,
-                      focusX: camera?.focusXMm ?? camera?.offsetXMm ?? 0,
-                      focusY: camera?.focusYMm ?? 0,
-                    );
-                  }
-                  stage.lightXyOrigin = next;
-                  _syncStageFields();
-                  setState(() {});
-                  _scheduleSave();
-                },
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 16),
-        Text(l10n.layoutSectionDisplay, style: theme.textTheme.labelLarge),
+        _groupLabel(theme, l10n.layoutSectionLightPlace),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: 240,
+          child: DropdownButtonFormField<String>(
+            key: const Key('layout-light-xy-origin'),
+            initialValue: normalizeLightXyOrigin(stage.lightXyOrigin),
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.layoutLightXyOrigin),
+            items: [
+              DropdownMenuItem(
+                value: opticalLightXyWork,
+                child: Text(l10n.layoutLightXyWork),
+              ),
+              DropdownMenuItem(
+                value: opticalLightXyCamera,
+                child: Text(l10n.layoutLightXyCamera),
+              ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              final previous = normalizeLightXyOrigin(stage.lightXyOrigin);
+              final next = normalizeLightXyOrigin(value);
+              if (previous == next) return;
+              _applyFields();
+              for (final light in spec.lightsOf(stage.name)) {
+                final camera = _preview?.cameras[light.base];
+                rebaseLightXy(
+                  light: light,
+                  fromOrigin: previous,
+                  toOrigin: next,
+                  focusX: camera?.focusXMm ?? camera?.offsetXMm ?? 0,
+                  focusY: camera?.focusYMm ?? 0,
+                );
+              }
+              stage.lightXyOrigin = next;
+              _syncStageFields();
+              setState(() {});
+              _scheduleSave();
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        _groupLabel(theme, l10n.layoutSectionDisplay),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -1004,83 +1011,95 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
-    return _scrollableLayoutTable(
-      const {
-        // Yu Gothic UI などで入力装飾が狭幅列にはみ出さないよう余裕を取る。
-        0: FixedColumnWidth(96),
-        1: FixedColumnWidth(168),
-        2: FixedColumnWidth(132),
-        3: FixedColumnWidth(116),
-        4: FixedColumnWidth(116),
-        5: FixedColumnWidth(116),
-        6: FixedColumnWidth(156),
-        7: FixedColumnWidth(160),
-      },
-      [
-        _headerCells([
-          l10n.layoutId,
-          l10n.layoutCameraModel,
-          l10n.layoutLensModel,
-          l10n.layoutTilt,
-          l10n.layoutWd,
-          l10n.layoutOffsetX,
-          l10n.layoutOrientation,
-          l10n.layoutFlags,
-        ]),
-        for (final camera in cameras)
-          [
-            _cellText(camera.id),
-            _cellText(camera.cameraModel),
-            _cellText(camera.lensModel),
-            _inlineNumber(context,
-              _field('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg)),
-              hint: _hint(_preview?.cameras[camera.id]?.tiltDeg),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('wd-${camera.id}', formatOptionalNumber(camera.wdMm)),
-              hint: _hint(_preview?.cameras[camera.id]?.wdMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('x-${camera.id}', formatOptionalNumber(camera.offsetXMm)),
-              hint: _hint(_preview?.cameras[camera.id]?.offsetXMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            Padding(
-              key: ValueKey(
-                'layout-orientation-host-${camera.id}:${camera.orientation}',
-              ),
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<int>(
-                key: Key('layout-orientation-${camera.id}'),
-                isExpanded: true,
-                initialValue: camera.orientation == 90 ? 90 : 0,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 0,
-                    child: Text(l10n.layoutOrientationNormal),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < cameras.length; index++) ...[
+          if (index > 0) const SizedBox(height: 10),
+          _itemCard(
+            theme,
+            title: cameras[index].id,
+            details: [
+              '${l10n.layoutCameraModel}  ${cameras[index].cameraModel}',
+              '${l10n.layoutLensModel}  ${cameras[index].lensModel}',
+            ],
+            flags: cameras[index].flags,
+            children: [
+              _groupLabel(theme, l10n.layoutGroupPosition),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutTilt,
+                    controller: _field(
+                      'tilt-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].tiltDeg),
+                    ),
+                    hint: _hint(_preview?.cameras[cameras[index].id]?.tiltDeg),
+                    onChanged: (_) => _scheduleSave(),
                   ),
-                  DropdownMenuItem(
-                    value: 90,
-                    child: Text(l10n.layoutOrientationRot90),
+                  _NumberField(
+                    label: l10n.layoutWd,
+                    controller: _field(
+                      'wd-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].wdMm),
+                    ),
+                    hint: _hint(_preview?.cameras[cameras[index].id]?.wdMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutOffsetX,
+                    controller: _field(
+                      'x-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].offsetXMm),
+                    ),
+                    hint: _hint(_preview?.cameras[cameras[index].id]?.offsetXMm),
+                    onChanged: (_) => _scheduleSave(),
                   ),
                 ],
-                onChanged: (value) {
-                  if (value == null || value == camera.orientation) return;
-                  camera.orientation = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
               ),
-            ),
-            _flagText(camera.flags.join('\n')),
-          ],
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutOrientation),
+              const SizedBox(height: 8),
+              SizedBox(
+                key: ValueKey(
+                  'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',
+                ),
+                width: 180,
+                child: DropdownButtonFormField<int>(
+                  key: Key('layout-orientation-${cameras[index].id}'),
+                  isExpanded: true,
+                  initialValue: cameras[index].orientation == 90 ? 90 : 0,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: l10n.layoutOrientation,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 0,
+                      child: Text(l10n.layoutOrientationNormal),
+                    ),
+                    DropdownMenuItem(
+                      value: 90,
+                      child: Text(l10n.layoutOrientationRot90),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null || value == cameras[index].orientation) {
+                      return;
+                    }
+                    cameras[index].orientation = value;
+                    setState(() {});
+                    _scheduleSave();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1100,109 +1119,189 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         bases.contains(light.base) ? light.base : opticalBaseWork;
     String kindValue(OpticalLight light) =>
         light.kind == 'backlight' ? 'backlight' : 'front';
-    return _scrollableLayoutTable(
-      const {
-        0: FixedColumnWidth(116),
-        1: FixedColumnWidth(148),
-        2: FixedColumnWidth(148),
-        3: FixedColumnWidth(140),
-        4: FixedColumnWidth(116),
-        5: FixedColumnWidth(116),
-        6: FixedColumnWidth(116),
-        7: FixedColumnWidth(116),
-        8: FixedColumnWidth(160),
-      },
-      [
-        _headerCells([
-          l10n.layoutId,
-          l10n.layoutLightModel,
-          l10n.layoutBase,
-          l10n.layoutKind,
-          l10n.layoutLwd,
-          l10n.layoutTilt,
-          l10n.layoutLightX,
-          l10n.layoutLightY,
-          l10n.layoutFlags,
-        ]),
-        for (final light in lights)
-          [
-            _cellText(light.id),
-            _cellText(light.model),
-            Padding(
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<String>(
-                key: Key('layout-base-${light.id}:${baseValue(light)}'),
-                isExpanded: true,
-                initialValue: baseValue(light),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  for (final base in bases)
-                    DropdownMenuItem(value: base, child: Text(base)),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  light.base = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<String>(
-                key: Key('layout-kind-${light.id}:${kindValue(light)}'),
-                isExpanded: true,
-                initialValue: kindValue(light),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'front',
-                    child: Text(l10n.layoutKindFront),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < lights.length; index++) ...[
+          if (index > 0) const SizedBox(height: 10),
+          _itemCard(
+            theme,
+            title: lights[index].id,
+            details: ['${l10n.layoutLightModel}  ${lights[index].model}'],
+            flags: lights[index].flags,
+            children: [
+              _groupLabel(theme, l10n.layoutGroupMount),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: 180,
+                    child: DropdownButtonFormField<String>(
+                      key: Key(
+                        'layout-base-${lights[index].id}:${baseValue(lights[index])}',
+                      ),
+                      isExpanded: true,
+                      initialValue: baseValue(lights[index]),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: l10n.layoutBase,
+                      ),
+                      items: [
+                        for (final base in bases)
+                          DropdownMenuItem(value: base, child: Text(base)),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        lights[index].base = value;
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                    ),
                   ),
-                  DropdownMenuItem(
-                    value: 'backlight',
-                    child: Text(l10n.layoutKindBacklight),
+                  SizedBox(
+                    width: 180,
+                    child: DropdownButtonFormField<String>(
+                      key: Key(
+                        'layout-kind-${lights[index].id}:${kindValue(lights[index])}',
+                      ),
+                      isExpanded: true,
+                      initialValue: kindValue(lights[index]),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: l10n.layoutKind,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'front',
+                          child: Text(l10n.layoutKindFront),
+                        ),
+                        DropdownMenuItem(
+                          value: 'backlight',
+                          child: Text(l10n.layoutKindBacklight),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        lights[index].kind = value;
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                    ),
                   ),
                 ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  light.kind = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
               ),
-            ),
-            _inlineNumber(context,
-              _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
-              hint: _hint(_preview?.lights[light.id]?.resolvedLwdMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('lang-${light.id}', formatOptionalNumber(light.angleDeg)),
-              hint: _hint(_preview?.lights[light.id]?.angleDeg),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('lx-${light.id}', formatOptionalNumber(light.xMm)),
-              hint: _hint(_preview?.lights[light.id]?.topXMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('ly-${light.id}', formatOptionalNumber(light.yMm)),
-              hint: _hint(_preview?.lights[light.id]?.topYMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _flagText(light.flags.join('\n')),
-          ],
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutGroupSide),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutLwd,
+                    controller: _field(
+                      'dist-${lights[index].id}',
+                      formatOptionalNumber(lights[index].distanceMm),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.resolvedLwdMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightSideAngle,
+                    controller: _field(
+                      'lang-${lights[index].id}',
+                      formatOptionalNumber(lights[index].angleDeg),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.angleDeg),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutGroupTop),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutLightX,
+                    controller: _field(
+                      'lx-${lights[index].id}',
+                      formatOptionalNumber(lights[index].xMm),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.topXMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightY,
+                    controller: _field(
+                      'ly-${lights[index].id}',
+                      formatOptionalNumber(lights[index].yMm),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.topYMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightTopAngle,
+                    controller: _field(
+                      'ltop-${lights[index].id}',
+                      formatOptionalNumber(lights[index].topAngleDeg),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.topAngleDeg),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _groupLabel(ThemeData theme, String text) {
+    return Text(text, style: theme.textTheme.labelLarge);
+  }
+
+  Widget _itemCard(
+    ThemeData theme, {
+    required String title,
+    required List<String> details,
+    required List<String> flags,
+    required List<Widget> children,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 2),
+            for (final line in details)
+              Text(line, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 10),
+            ...children,
+            if (flags.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                flags.join('\n'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -1508,122 +1607,6 @@ class _NumberField extends StatelessWidget {
       ),
     );
   }
-}
-
-Widget _scrollableLayoutTable(
-  Map<int, TableColumnWidth> columns,
-  List<List<Widget>> rows,
-) {
-  return _HorizScrollTable(columns: columns, rows: rows);
-}
-
-class _HorizScrollTable extends StatefulWidget {
-  const _HorizScrollTable({required this.columns, required this.rows});
-
-  final Map<int, TableColumnWidth> columns;
-  final List<List<Widget>> rows;
-
-  @override
-  State<_HorizScrollTable> createState() => _HorizScrollTableState();
-}
-
-class _HorizScrollTableState extends State<_HorizScrollTable> {
-  final ScrollController _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        var minWidth = 0.0;
-        for (final width in widget.columns.values) {
-          if (width is FixedColumnWidth) {
-            minWidth += width.value;
-          }
-        }
-        final needsScroll = minWidth > constraints.maxWidth;
-        return Scrollbar(
-          controller: _controller,
-          thumbVisibility: needsScroll,
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          child: SingleChildScrollView(
-            key: const Key('layout-table-hscroll'),
-            controller: _controller,
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: constraints.maxWidth > minWidth
-                    ? constraints.maxWidth
-                    : minWidth,
-              ),
-              child: Table(
-                columnWidths: widget.columns,
-                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                children: [
-                  for (final row in widget.rows) TableRow(children: row),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-List<Widget> _headerCells(List<String> labels) {
-  return [
-    for (final label in labels)
-      Padding(
-        padding: const EdgeInsets.only(right: 8, bottom: 8),
-        child: Text(
-          label,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-  ];
-}
-
-Widget _cellText(String text) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 8, top: 10),
-    child: Text(text),
-  );
-}
-
-Widget _flagText(String text) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 4, top: 10, bottom: 8),
-    child: Text(text),
-  );
-}
-
-Widget _inlineNumber(
-  BuildContext context,
-  TextEditingController controller, {
-  required String hint,
-  required ValueChanged<String> onChanged,
-}) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 8, bottom: 4, top: 2),
-    child: TextField(
-      controller: controller,
-      onChanged: onChanged,
-      decoration: InputDecoration(
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        hintText: hint,
-        errorText: invalidOpticalNumber(controller.text)
-            ? _numberError(context)
-            : null,
-      ),
-    ),
-  );
 }
 
 String _numberError(BuildContext context) =>

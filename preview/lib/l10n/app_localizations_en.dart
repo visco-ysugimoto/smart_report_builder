@@ -1818,6 +1818,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutLightY => 'Y mm';
 
   @override
+  String get layoutLightSideAngle => 'Side angle°';
+
+  @override
+  String get layoutLightTopAngle => 'Top θ°';
+
+  @override
   String get layoutLightXyOrigin => 'XY origin for all lights';
 
   @override
@@ -1889,7 +1895,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutSectionPlacement => 'Placement';
 
   @override
+  String get layoutSectionLightPlace => 'Light position';
+
+  @override
   String get layoutSectionDisplay => 'Display';
+
+  @override
+  String get layoutGroupPosition => 'Position';
+
+  @override
+  String get layoutGroupMount => 'Mount';
+
+  @override
+  String get layoutGroupSide => 'Side view';
+
+  @override
+  String get layoutGroupTop => 'Top view';
 
   @override
   String get layoutZoomIn => 'Zoom in';

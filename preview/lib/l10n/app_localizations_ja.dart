@@ -1783,6 +1783,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutLightY => 'Y mm';
 
   @override
+  String get layoutLightSideAngle => '側面角度°';
+
+  @override
+  String get layoutLightTopAngle => '上面θ°';
+
+  @override
   String get layoutLightXyOrigin => '照明全体のXY基準';
 
   @override
@@ -1852,7 +1858,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get layoutSectionPlacement => '配置';
 
   @override
+  String get layoutSectionLightPlace => '照明の位置';
+
+  @override
   String get layoutSectionDisplay => '表示';
+
+  @override
+  String get layoutGroupPosition => '位置';
+
+  @override
+  String get layoutGroupMount => '取り付け';
+
+  @override
+  String get layoutGroupSide => '側面図';
+
+  @override
+  String get layoutGroupTop => '上面図';
 
   @override
   String get layoutZoomIn => '拡大';

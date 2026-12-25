@@ -10,6 +10,9 @@
     同じカメラの照明が複数なら、カメラの上下へ振り分ける。
     lights[].x_mm があるときは発光面の左右をその値にする。y_mm があるときは照明図中心の奥行きをその値にする。
     原点は stages[].light_xy_origin。空欄は上記の自動のまま。
+    lights[].top_angle_deg があるときは平面図の照明図をその角度だけ回す(正は時計回り)。
+    発光面の目印がある図は、回しても発光面の左右が X のままになるよう図の中心をずらす。
+    空欄なら回転 0 のまま。側面図の angle_deg はここでは使わない。
 重なり順は高さ(z = -y、低いものから先に置く)。
 """
 
@@ -119,15 +122,12 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
             if l.spec.x_mm is not None:
                 ox, _oy = light_xy_origin_point(layout.stage.light_xy_origin, l.spec, layout.cameras)
                 face_x = ox + float(l.spec.x_mm)
-            x = face_x
-            if p.has(LIGHT):
-                # 回転は従来どおり 0。三角の向きは使わない。
-                x = face_x + (p.w / 2.0 - p.marks[LIGHT].px) * kx
-            pending.append((l, p, x, kx))
+            theta = 0.0 if l.spec.top_angle_deg is None else float(l.spec.top_angle_deg)
+            pending.append((l, p, face_x, kx, theta))
         else:
             notes.append(f"{l.id}: 発光面の図(図3/図2)がないため、平面図では照明を省略")
-    for l, p, x, y, kx in _place_top_lights(layout, items, pending):
-        items.append(TopItem("picture", f"{l.id}_発光面", x, y, p.w * kx, p.h, 0, -y,
+    for l, p, x, y, kx, theta in _place_top_lights(layout, items, pending):
+        items.append(TopItem("picture", f"{l.id}_発光面", x, y, p.w * kx, p.h, theta, -y,
                              p, owner=l.id))
     # 重なり順: 低いものから(同じ高さは元の順)
     return sorted(items, key=lambda it: it.z)
@@ -144,7 +144,7 @@ def _owner_half_y(items: list[TopItem], owner: str) -> float:
 def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[tuple]) -> list[tuple]:
     """カメラと同じ x に乗る照明を、上面から見える奥行きへずらす。
 
-    戻り値は (light, part, x, y, kx)。カメラが無い照明は y=0 のまま。
+    戻り値は (light, part, x, y, kx, theta)。カメラが無い照明は y=0 のまま。
     """
     if not pending:
         return []
@@ -155,12 +155,15 @@ def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[t
     cam_ids = {c.id for c in layout.cameras if c.ok}
     for base, recs in by_base.items():
         owner = base if base in cam_ids else ""
+        first = recs[0]
+        first_x = _top_light_center_x(first[1], first[2], first[3], first[4])
         if not owner:
-            owner = _camera_under_light(layout, items, recs[0][2], recs[0][1].w * recs[0][3] / 2.0)
+            owner = _camera_under_light(layout, items, first_x, _top_light_half_x(first[1], first[3], first[4]))
         half_c = _owner_half_y(items, owner) if owner else 0.0
         n = len(recs)
-        for i, (light, part, x, kx) in enumerate(recs):
-            half_l = part.h / 2.0
+        for i, (light, part, face_x, kx, theta) in enumerate(recs):
+            half_l = _top_light_half_y(part, kx, theta)
+            span = 2.0 * half_l
             if half_c <= 0.0:
                 y = 0.0
             elif n == 1:
@@ -168,14 +171,38 @@ def _place_top_lights(layout: StageLayout, items: list[TopItem], pending: list[t
             else:
                 side = -1.0 if i % 2 == 0 else 1.0
                 row = i // 2
-                y = side * (half_c + half_l + PLAN_GAP + row * (part.h + PLAN_GAP))
+                y = side * (half_c + half_l + PLAN_GAP + row * (span + PLAN_GAP))
             if light.spec.y_mm is not None:
                 # 平面図の奥行き 0 は正面図の面。WD 地点も奥行き 0 なので、Y はそのまま使う。
                 y = float(light.spec.y_mm)
-            placed.append((light, part, x, y, kx))
+            x = _top_light_center_x(part, face_x, kx, theta)
+            placed.append((light, part, x, y, kx, theta))
     order = {id(rec[0]): i for i, rec in enumerate(pending)}
     placed.sort(key=lambda rec: order[id(rec[0])])
     return placed
+
+
+def _top_light_center_x(part: Part, face_x: float, kx: float, theta: float) -> float:
+    """回したあとも、発光面の左右が face_x に来る図の中心 x。目印がなければ図の中心を face_x にする。"""
+    if not part.has(LIGHT):
+        return face_x
+    mark = part.marks[LIGHT]
+    mx = (mark.px - part.w / 2.0) * kx
+    my = mark.py - part.h / 2.0
+    rx, _ry = rot(mx, my, theta)
+    return face_x - rx
+
+
+def _top_light_half_x(part: Part, kx: float, theta: float) -> float:
+    hw, hh = part.w * kx / 2.0, part.h / 2.0
+    return max(abs(rot(sx * hw, sy * hh, theta)[0]) for sx in (-1.0, 1.0) for sy in (-1.0, 1.0))
+
+
+def _top_light_half_y(part: Part, kx: float, theta: float) -> float:
+    if abs(theta) < 1e-9:
+        return part.h / 2.0
+    hw, hh = part.w * kx / 2.0, part.h / 2.0
+    return max(abs(rot(sx * hw, sy * hh, theta)[1]) for sx in (-1.0, 1.0) for sy in (-1.0, 1.0))
 
 
 def _camera_under_light(layout: StageLayout, items: list[TopItem], x: float, half_w: float) -> str:

@@ -88,6 +88,7 @@ void main() {
     spec.lights.first.distanceMm = 10;
     spec.lights.first.xMm = 6;
     spec.lights.first.yMm = -14;
+    spec.lights.first.topAngleDeg = 35;
 
     resetStageInputs(spec, 'ST1');
 
@@ -102,6 +103,7 @@ void main() {
     expect(spec.lights.first.distanceMm, isNull);
     expect(spec.lights.first.xMm, isNull);
     expect(spec.lights.first.yMm, isNull);
+    expect(spec.lights.first.topAngleDeg, isNull);
     expect(spec.cameras.first.cameraModel, 'VTC-D050M0A-SE');
   });
 
@@ -128,6 +130,28 @@ void main() {
     final reloaded = again.withEquipment(_sampleSpec());
     expect(reloaded.lights.first.xMm, -8.5);
     expect(reloaded.lights.first.yMm, 21);
+  });
+
+  test('top angle round-trips and stays separate from the side angle', () {
+    final spec = _sampleSpec();
+    expect(spec.lights.first.topAngleDeg, isNull);
+    spec.lights.first.angleDeg = 12;
+    spec.lights.first.topAngleDeg = -40;
+    final again = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(again.lights.first.angleDeg, 12);
+    expect(again.lights.first.topAngleDeg, -40);
+    expect(again.lights.first.toJson()['top_angle_deg'], -40);
+
+    final missing = OpticalLight.fromJson({
+      'id': 'L9', 'stage': 'ST1', 'model': 'M',
+    });
+    expect(missing.topAngleDeg, isNull);
+
+    final reloaded = again.withEquipment(_sampleSpec());
+    expect(reloaded.lights.first.angleDeg, 12);
+    expect(reloaded.lights.first.topAngleDeg, -40);
   });
 
   test('switching xy origin rebases entered values and leaves blanks', () {
@@ -272,6 +296,7 @@ void main() {
           'angle_deg': 0,
           'top_x_mm': 4.5,
           'top_y_mm': -18,
+          'top_angle_deg': 0,
         },
       ],
     });
@@ -284,6 +309,7 @@ void main() {
     expect(preview.lights['Cam1-1_L1']?.resolvedLwdMm, 20);
     expect(preview.lights['Cam1-1_L1']?.topXMm, 4.5);
     expect(preview.lights['Cam1-1_L1']?.topYMm, -18);
+    expect(preview.lights['Cam1-1_L1']?.topAngleDeg, 0);
     expect(preview.notes.single, contains('干渉の可能性'));
 
     final filled = decodeFilledSlides(
@@ -331,12 +357,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('ST1'), findsWidgets);
-    expect(find.text('VTC-D050M0A-SE'), findsOneWidget);
-    expect(find.text('MGTL0345VM'), findsOneWidget);
+    expect(find.textContaining('VTC-D050M0A-SE'), findsOneWidget);
+    expect(find.textContaining('MGTL0345VM'), findsOneWidget);
     expect(find.text('表記ゆれ'), findsOneWidget);
     expect(find.text('LWD mm'), findsOneWidget);
     expect(find.text('X mm'), findsOneWidget);
     expect(find.text('Y mm'), findsOneWidget);
+    expect(find.text('上面θ°'), findsOneWidget);
+    expect(find.text('側面角度°'), findsOneWidget);
+    expect(find.text('側面図'), findsOneWidget);
+    expect(find.text('上面図'), findsOneWidget);
     expect(find.byKey(const Key('layout-light-xy-origin')), findsOneWidget);
     expect(find.text('照明全体のXY基準'), findsOneWidget);
     expect(find.text('LWD を表示'), findsOneWidget);
@@ -349,7 +379,7 @@ void main() {
     expect(find.byKey(const Key('layout-write')), findsOneWidget);
   });
 
-  testWidgets('camera table scrolls horizontally in a narrow pane', (
+  testWidgets('narrow pane keeps camera and light fields without overflow', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(900, 720);
@@ -374,25 +404,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final hScroll = find.byKey(const Key('layout-table-hscroll'));
-    expect(hScroll, findsWidgets);
-
-    final orientation = find.byKey(const Key('layout-orientation-Cam1-1'));
-    expect(orientation, findsOneWidget);
-    // 列幅内に収まり、RenderFlex overflow を出さない。
+    expect(find.byKey(const Key('layout-orientation-Cam1-1')), findsOneWidget);
+    expect(find.text('上面θ°'), findsOneWidget);
+    expect(find.text('位置'), findsWidgets);
     expect(tester.takeException(), isNull);
-
-    final cameraScroll = find.descendant(
-      of: hScroll.at(0),
-      matching: find.byType(Scrollable),
-    );
-    final state = tester.state<ScrollableState>(cameraScroll.first);
-    expect(state.position.maxScrollExtent, greaterThanOrEqualTo(0));
-    if (state.position.maxScrollExtent > 0) {
-      state.position.jumpTo(state.position.maxScrollExtent);
-      await tester.pumpAndSettle();
-      expect(state.position.pixels, greaterThan(0));
-    }
   });
 }
 

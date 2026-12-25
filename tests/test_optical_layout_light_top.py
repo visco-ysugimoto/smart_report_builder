@@ -375,6 +375,64 @@ def test_camera_origin_uses_each_lights_wd_point() -> None:
     assert cams["Cam1-3"].focus[0] == pytest.approx(25.0)
 
 
+def _mark_xy(item) -> tuple[float, float]:
+    from smart_report_builder.optical_layout.geometry import rot
+
+    part = item.part
+    assert part is not None and part.has(LIGHT)
+    kx = item.w / part.w
+    mx = (part.marks[LIGHT].px - part.w / 2.0) * kx
+    my = part.marks[LIGHT].py - part.h / 2.0
+    rx, ry = rot(mx, my, item.rot)
+    return item.x + rx, item.y + ry
+
+
+def test_blank_top_angle_keeps_the_current_top_orientation(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "TOPANG0", 1, light=True)
+    _write(led, "TOPANG0", 3, light=True, mark_cx=70.0)
+    layout = _layout("TOPANG0", face_x=25.0)
+    assert layout.lights[0].spec.top_angle_deg is None
+    item = _top_light(lib, layout)
+    assert item.rot == 0.0
+    assert abs(_mark_xy(item)[0] - 25.0) < 1e-6
+
+
+def test_top_angle_rotates_the_plan_light_and_keeps_the_face_x(tmp_path: Path) -> None:
+    lib, led = _lib(tmp_path)
+    _write(led, "TOPANG", 1, light=True)
+    _write(led, "TOPANG", 3, light=True, mark_cx=70.0)
+    layout = _layout("TOPANG", face_x=25.0)
+    layout.lights[0].spec.angle_deg = 18.0
+    layout.lights[0].spec.top_angle_deg = 90.0
+    layout.lights[0].spec.x_mm = 12.0
+    layout.lights[0].spec.y_mm = -16.0
+    item = _top_light(lib, layout)
+    assert item.rot == pytest.approx(90.0)
+    mark_x, _mark_y = _mark_xy(item)
+    assert mark_x == pytest.approx(12.0)
+    assert item.y == pytest.approx(-16.0)
+    assert layout.lights[0].spec.angle_deg == 18.0
+
+
+def test_top_angle_does_not_change_the_side_view_angle() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+    from smart_report_builder.optical_layout.topview import top_items
+
+    spec = _st2_spec()
+    light = next(item for item in spec.lights if item.id == "Cam1-2_L1")
+    light.angle_deg = 0.0
+    light.top_angle_deg = 45.0
+    lib = PartLibrary(SVG_ROOT)
+    layout = build_stage(lib, spec, "ST2")
+    placed = next(item for item in layout.lights if item.id == "Cam1-2_L1")
+    assert placed.angle == pytest.approx(0.0)
+    item = next(it for it in top_items(lib, layout, []) if it.owner == "Cam1-2_L1")
+    assert item.rot == pytest.approx(45.0)
+
+
 def test_two_lights_on_one_camera_separate_in_depth(tmp_path: Path) -> None:
     """同じカメラの照明は上面図でカメラ中心に重ねず、奥行き方向へ分ける。"""
     from optical_layout_helpers import SVG_ROOT, golden_files, load_golden
