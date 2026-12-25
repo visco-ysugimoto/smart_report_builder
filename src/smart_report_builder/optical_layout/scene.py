@@ -1278,13 +1278,17 @@ def _place_aligned_top(sc: Scene, ctx: _Ctx, ox: float, top_bottom: float, multi
 
 def _facing_band_scale(ctx: _Ctx, band: Region, span_w: float, top_mm: float, front_mm: float,
                       overhead: float) -> tuple[float, float]:
-    """対向の帯に、同じ縮尺の側面図+平面図と、必要なら背面図を収める見込み。"""
+    """対向の帯に、同じ縮尺の側面図+平面図を収める見込み。
+
+    背面図の幅は縮尺に使わない。側面図+平面図の大きさは、背面図を足しても同じにする。
+    """
     s = ctx.fixed or 1.0
-    rear_w = 0.0
+    # 平面図があるときは背面図の幅で縮尺を落とさない。平面図が無い正面+背面は、これまでどおり背面図の幅を残す
+    reserve_rear = ctx.do_rear and not ctx.do_top
     if not ctx.fixed:
-        for _ in range(6):
+        for _ in range(6 if reserve_rear else 1):
             rear_s = _matched_view_scale(ctx, s, "rear") or s
-            rear_w = (ctx.rw * rear_s + 18.0) if ctx.do_rear else 0.0
+            rear_w = (ctx.rw * rear_s + 18.0) if reserve_rear else 0.0
             pair_w = max(band.w - (rear_w + COLUMN_GAP if rear_w else 0.0), 60.0)
             s_w = pair_w / max(span_w, 1.0)
             s_h = max(band.h - overhead, 20.0) / max(top_mm + front_mm, 1.0)
@@ -1293,6 +1297,7 @@ def _facing_band_scale(ctx: _Ctx, band: Region, span_w: float, top_mm: float, fr
                 s = nxt
                 break
             s = nxt
+    rear_w = 0.0
     if ctx.do_rear:
         rear_s = _matched_view_scale(ctx, s, "rear") or s
         rear_w = ctx.rw * rear_s + 18.0
@@ -1302,6 +1307,52 @@ def _facing_band_scale(ctx: _Ctx, band: Region, span_w: float, top_mm: float, fr
 def _facing_right_limit(ctx: _Ctx) -> float:
     L, _T, W, _H = ctx.area
     return min(ctx.slide_w - 4.0, L + W + 28.0)
+
+
+def _facing_pair_boxes(sc: Scene, ctx: _Ctx) -> list[tuple[float, float, float, float]]:
+    boxes = []
+    for it in sc.items:
+        if getattr(it, "kind", "") == "settings":
+            continue
+        name = getattr(it, "name", "") or ""
+        if name.startswith(ctx.P + "背面_") or name.endswith("caption_rear"):
+            continue
+        box = _item_box(it)
+        if box:
+            boxes.append(box)
+    return boxes
+
+
+def _rear_row_width(ctx: _Ctx, s: float) -> float:
+    """背面図を横一列に置いたときの幅。ラベル幅は縮尺で縮まない。"""
+    rears = ctx.rears
+    if not rears:
+        return 0.0
+    gap = max(s * REAR_GAP, 8.0)
+    total = gap * (len(rears) - 1)
+    for t in rears:
+        x_lo, x_hi, _ = t.extent()
+        total += max(s * (x_hi - x_lo), text_width(_rear_label(t), REAR_LABEL_SIZE) + 4.0)
+    return total
+
+
+def _facing_rear_need(ctx: _Ctx, scale: float) -> float:
+    """側面図の縮尺に合わせた背面図が、横一列で要る幅。"""
+    rear_s = _matched_view_scale(ctx, scale, "rear") or scale
+    return max(_rear_row_width(ctx, rear_s), text_width("背面図(後ろから)", 9) + 8.0, 56.0)
+
+
+def _facing_rear_slot(sc: Scene, ctx: _Ctx, band: Region, bottom: float, clear: float) -> Region:
+    """側面図と平面図の左に残った幅へ、背面図の枠を置く。"""
+    boxes = _facing_pair_boxes(sc, ctx)
+    pair_left = min((b[0] for b in boxes), default=band.x + 80.0)
+    slot_w = max(pair_left - 4.0 - band.x, 36.0)
+    rear_y = band.y
+    for ox0, oy0, ox1, oy1 in ctx.obstacles:
+        if ox0 < band.x + slot_w and ox1 > band.x and oy1 > band.y and oy0 < bottom:
+            rear_y = max(rear_y, oy1 + clear)
+    rear_y = min(rear_y, max(bottom - 56.0, band.y))
+    return Region(band.x, rear_y, slot_w, max(bottom - rear_y, 48.0))
 
 
 def _facing_item_boxes(sc: Scene, *, drawings_only: bool = False) -> list[tuple[float, float, float, float]]:
@@ -1377,10 +1428,32 @@ def _facing_drop_into_gap(sc: Scene, ctx: _Ctx) -> None:
     boxes = _facing_item_boxes(sc)
     if not boxes:
         return
-    gap = bottom - max(b[3] for b in boxes) - 4.0
+    # 背面図の下端ではなく、側面図と平面図の下端で空きを見る。背面図を足しても図の位置を背面図なしに合わせる
+    pair_boxes = []
+    if ctx.do_top and ctx.do_rear:
+        for it in sc.items:
+            if getattr(it, "kind", "") == "settings":
+                continue
+            name = getattr(it, "name", "") or ""
+            if name.startswith(ctx.P + "背面_") or name.endswith("caption_rear"):
+                continue
+            box = _item_box(it)
+            if box:
+                pair_boxes.append(box)
+    gap_boxes = pair_boxes or boxes
+    gap = bottom - max(b[3] for b in gap_boxes) - 4.0
     settings = next((it for it in sc.items if getattr(it, "name", "") == ctx.P + "settings"), None)
     if gap > 8.0:
-        moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+        moving = [
+            it for it in sc.items
+            if getattr(it, "kind", "") != "settings"
+            and not (
+                ctx.do_top and ctx.do_rear and (
+                    (getattr(it, "name", "") or "").startswith(ctx.P + "背面_")
+                    or (getattr(it, "name", "") or "").endswith("caption_rear")
+                )
+            )
+        ]
         _nudge_items(moving, 0.0, gap)
         if sc.front_origin:
             sc.front_origin = (sc.front_origin[0], sc.front_origin[1] + gap)
@@ -1425,6 +1498,21 @@ def _facing_drop_into_gap(sc: Scene, ctx: _Ctx) -> None:
 
 def _columns_wide_stack(ctx: _Ctx) -> Scene:
     """対向(左右): 側面図と平面図を同じ縮尺・同じ左右位置で縦に並べる。背面図は横へ置く。"""
+    # 背面図を足しても、側面図+平面図の縮尺は背面図なしと同じにする
+    if ctx.do_rear and ctx.do_top and ctx.do_front and not ctx.fixed:
+        ctx.do_rear = False
+        try:
+            base = _columns_wide_stack(ctx)
+        finally:
+            ctx.do_rear = True
+        saved = ctx.fixed
+        ctx.fixed = base.scale
+        try:
+            sc = _columns_wide_stack_once(ctx)
+            _facing_pull_in_right(sc, ctx)
+            return sc
+        finally:
+            ctx.fixed = saved
     if ctx.fixed:
         sc = _columns_wide_stack_once(ctx)
         _facing_pull_in_right(sc, ctx)
@@ -1435,6 +1523,9 @@ def _columns_wide_stack(ctx: _Ctx) -> Scene:
     try:
         for _ in range(7):
             if _facing_stack_clear(sc, ctx):
+                return sc
+            # 背面図との重なりだけでは、側面図と平面図の縮尺を落とさない
+            if ctx.do_rear and _facing_pair_clear(sc, ctx):
                 return sc
             nxt = _floor(sc.scale * 0.94)
             if nxt >= sc.scale - 1e-6 or nxt < 0.04:
@@ -1487,6 +1578,31 @@ def _facing_stack_clear(sc: Scene, ctx: _Ctx) -> bool:
     return True
 
 
+def _facing_pair_clear(sc: Scene, ctx: _Ctx) -> bool:
+    """側面図と平面図だけを見る。背面図のはみ出しでは縮尺を落とさない。"""
+    L, T, W, H = ctx.area
+    text_bottom, text_right = _text_block_bottom(ctx)
+    for it in sc.items:
+        if getattr(it, "kind", "") == "settings":
+            continue
+        name = getattr(it, "name", "") or ""
+        if name.startswith(ctx.P + "背面_") or name.endswith("caption_rear"):
+            continue
+        box = _item_box(it)
+        if not box:
+            continue
+        limit = min(ctx.slide_w - 4.0, L + W + 28.0)
+        if box[2] > limit or box[0] < L - 8.0:
+            return False
+        if name.startswith(ctx.P + "平面_") or name.endswith("caption_top"):
+            for o in ctx.obstacles:
+                if _boxes_hit(box, o, 1.5) > 0:
+                    return False
+            if box[1] < text_bottom - 1.0 and box[0] < text_right + 2.0:
+                return False
+    return True
+
+
 def _columns_wide_stack_once(ctx: _Ctx) -> Scene:
     """対向(左右)を、今の縮尺上限で 1 回置く。"""
     L, T, W, H = ctx.area
@@ -1511,15 +1627,14 @@ def _columns_wide_stack_once(ctx: _Ctx) -> Scene:
     if ctx.do_front and multi:
         overhead += cap
 
-    # 背面図は左。平面図と側面図はその右で、同じ縮尺・同じ左右位置に縦並びにする
+    # 平面図があるときは、側面図と平面図を背面図なしと同じ帯・同じ縮尺で置く。背面図はあとで左の空きへ置く
     band = Region(L + 2.0, T, max(W - 4.0, 120.0), max(bottom - T, 60.0))
     s, rear_w = _facing_band_scale(ctx, band, span_w, top_mm, front_mm, overhead)
     right_limit = min(ctx.slide_w - 4.0, L + W + 28.0)
-    if ctx.do_rear:
-        rear_w = max(rear_w, text_width("背面図(後ろから)", 9) + 8.0, 72.0)
     pair_x = band.x
     rear_slot = None
-    if ctx.do_rear:
+    if ctx.do_rear and not ctx.do_top:
+        rear_w = max(rear_w, text_width("背面図(後ろから)", 9) + 8.0, 72.0)
         rear_y = band.y
         for ox0, oy0, ox1, oy1 in obst:
             if ox0 < band.x + rear_w and ox1 > band.x and oy1 > band.y and oy0 < bottom:
@@ -1628,6 +1743,42 @@ def _columns_wide_stack_once(ctx: _Ctx) -> Scene:
                 sc.top_origin = (sc.top_origin[0], sc.top_origin[1] + shift_y)
 
     if rear_slot is not None:
+        rear_right = rear_slot.x1 + 2.0
+        for it in sc.items:
+            if not isinstance(it, Text) or it.kind != "label":
+                continue
+            if (it.name or "").startswith(P + "背面_"):
+                continue
+            if it.x < rear_right and it.x + it.w > rear_slot.x:
+                it.x = rear_right
+        _place_one_side_view(sc, ctx, rear_slot, "rear", multi)
+        sc.regions["rear"] = (rear_slot.x, rear_slot.y, rear_slot.w, rear_slot.h)
+    elif ctx.do_rear:
+        min_rear = _facing_rear_need(ctx, sc.scale)
+        pair_boxes = _facing_pair_boxes(sc, ctx)
+        pair_left = min((b[0] for b in pair_boxes), default=band.x + min_rear)
+        # 左の空きが足りないときは、縮尺を落とさず側面図と平面図を右へ寄せる
+        need = band.x + min_rear + 4.0 - pair_left
+        if need > 0.5 and pair_boxes:
+            pair_right = max(b[2] for b in pair_boxes)
+            room = max(0.0, _facing_right_limit(ctx) - pair_right)
+            shift = min(need, room)
+            if shift > 0.5:
+                moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+                _nudge_items(moving, shift, 0.0)
+                ox += shift
+                sc.front_origin = (ox, oy)
+                if sc.top_origin:
+                    sc.top_origin = (sc.top_origin[0] + shift, sc.top_origin[1])
+        rear_slot = _facing_rear_slot(sc, ctx, band, bottom, clear)
+        if ctx.settings:
+            label_bottom = max([o[3] for o in labels], default=text_bottom)
+            settings_top = max(text_bottom, label_bottom) + 4.0
+            # 設定一覧の高さを残してから背面図を置く
+            rear_floor = settings_top + 76.0
+            if rear_slot.y < rear_floor:
+                cut = rear_floor - rear_slot.y
+                rear_slot = Region(rear_slot.x, rear_floor, rear_slot.w, max(rear_slot.h - cut, 40.0))
         rear_right = rear_slot.x1 + 2.0
         # 背面図にかかったラベルは、背面図の右へ寄せる
         for it in sc.items:
@@ -1794,11 +1945,19 @@ def _place_one_side_view(sc: Scene, ctx: _Ctx, region: Region, which: str, multi
         _fit_scale_fill(region.w, draw_h, ctx.rw, ctx.rh, ctx.fixed),
         _reference_scale(sc, ctx, "rear"),
     )
+    stack = ctx.do_top and _rear_row_width(ctx, s_rear) > region.w + 0.5
+    if stack and ctx.rears:
+        n = len(ctx.rears)
+        each_h = max((region.h - cap - 4.0 * (n - 1)) / n - TOP_LABEL_H, 16.0)
+        s_rear = min(s_rear, _floor(each_h / max(ctx.rh, 1.0)))
+        widest = max(text_width(_rear_label(t), REAR_LABEL_SIZE) + 4.0 for t in ctx.rears)
+        if widest > region.w:
+            s_rear = min(s_rear, _floor(max(region.w - 4.0, 12.0) / max(ctx.rw, 1.0)))
     if multi:
         sc.items.append(Text(P + "caption_rear", "背面図(後ろから)", region.x, y, min(120.0, region.w), CAPTION_H, 9, _caption(),
                              kind="caption"))
         y += CAPTION_H
-    bottom = _place_rear(sc, ctx, s_rear, region.x, region.x1, y)
+    bottom = _place_rear(sc, ctx, s_rear, region.x, region.x1, y, stack=stack)
     _match_rear_cameras(sc, ctx, region)
     return bottom
 
@@ -1810,6 +1969,11 @@ def _match_rear_cameras(sc: Scene, ctx: _Ctx, region: Region) -> None:
     pics = [it for it in sc.items if isinstance(it, Pic) and (it.name or "").startswith(ctx.P + "背面_") and "カメラ" in (it.name or "")]
     if not pics:
         return
+    saved = [(it, it.cx, it.cy, it.w, it.h) for it in pics]
+    label_saved = [
+        (it, it.x) for it in sc.items
+        if isinstance(it, Text) and (it.name or "").startswith(ctx.P + "背面_") and (it.name or "").endswith("_ラベル")
+    ]
     for cam in ctx.layout.cameras:
         if not cam.ok:
             continue
@@ -1830,6 +1994,9 @@ def _match_rear_cameras(sc: Scene, ctx: _Ctx, region: Region) -> None:
     # 大きくしたカメラ同士が重なるときは、右へずらして枠内に収める
     ordered = sorted(pics, key=lambda it: it.cx)
     for prev, cur_pic in zip(ordered, ordered[1:]):
+        # 縦に積んだ背面図は、左右へ押し広げない
+        if abs(prev.cy - cur_pic.cy) > min(prev.h, cur_pic.h) * 0.45:
+            continue
         gap = (cur_pic.cx - cur_pic.w / 2) - (prev.cx + prev.w / 2)
         if gap < 6.0:
             cur_pic.cx += 6.0 - gap
@@ -1842,6 +2009,21 @@ def _match_rear_cameras(sc: Scene, ctx: _Ctx, region: Region) -> None:
         for it in sc.items:
             if isinstance(it, Text) and (it.name or "").startswith(ctx.P + "背面_") and (it.name or "").endswith("_ラベル"):
                 it.x -= shift
+    # 枠からはみ出す大きさにはしない。側面図と平面図の縮尺は落とさない
+    rear_boxes = [
+        box for it in sc.items
+        if ((getattr(it, "name", "") or "").startswith(ctx.P + "背面_")
+            or (getattr(it, "name", "") or "").endswith("caption_rear"))
+        for box in [_item_box(it)] if box
+    ]
+    if rear_boxes and (
+        min(b[0] for b in rear_boxes) < region.x - 8.0
+        or max(b[2] for b in rear_boxes) > region.x1 + 2.0
+    ):
+        for it, cx, cy, w, h in saved:
+            it.cx, it.cy, it.w, it.h = cx, cy, w, h
+        for it, x in label_saved:
+            it.x = x
 
 
 def _front_is_wide(ctx: _Ctx) -> bool:
@@ -3192,9 +3374,9 @@ def _rear_label(t) -> str:
     return t.owner
 
 
-def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float) -> float:
-    """背面図を x0〜x1 の中央、y から下に横一列で置く(縮尺は正面図と同じ)。
-    図の間隔はラベルが重ならない幅にする。戻り値 = 置いたもの(ラベルを含む)の下端。"""
+def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float, *, stack: bool = False) -> float:
+    """背面図を x0〜x1 の中央、y から下に置く。
+    横一列が枠に入らないときは縦に積む。戻り値 = 置いたもの(ラベルを含む)の下端。"""
     rears = ctx.rears
     rh = ctx.rbox[2]
     if not rears:
@@ -3204,12 +3386,29 @@ def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float) 
     for t in rears:
         x_lo, x_hi, _ = t.extent()
         slots.append(max(s * (x_hi - x_lo), text_width(_rear_label(t), REAR_LABEL_SIZE) + 4))
+    P = ctx.P
+    if stack:
+        bottom = y
+        sc.rear_origin = (x0, y + s * rh / 2)
+        for t, w in zip(rears, slots):
+            x_lo, x_hi, _ = t.extent()
+            cx = (x0 + x1) / 2
+            cy = y + s * rh / 2
+            px = cx - s * ((x_lo + x_hi) / 2 - t.x)
+            sc.items.append(cropped_pic(P + "背面_" + t.name, t.part, px, cy + s * t.y, s * t.w, s * t.h, t.rot, t.flip))
+            text = _rear_label(t)
+            tw = text_width(text, REAR_LABEL_SIZE) + 4
+            label_y = y + s * rh + 2
+            sc.items.append(Text(f"{P}背面_{t.owner}_ラベル", text, cx - tw / 2, label_y, tw, TOP_LABEL_H - 2,
+                                 REAR_LABEL_SIZE, _axis(), 2))
+            bottom = label_y + TOP_LABEL_H - 2
+            y = bottom + 4.0
+        return bottom
     total = sum(slots) + gap * (len(slots) - 1)
     left = max(x0, (x0 + x1) / 2 - total / 2)
     cy = y + s * rh / 2
     sc.rear_origin = (left, cy)
     label_y = y + s * rh + 2
-    P = ctx.P
     for t, w in zip(rears, slots):
         x_lo, x_hi, _ = t.extent()
         cx = left + w / 2

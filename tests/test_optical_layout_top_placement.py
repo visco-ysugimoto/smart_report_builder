@@ -239,6 +239,41 @@ def test_facing_top_stacks_under_or_beside_text_and_stays_readable(tmp_path: Pat
     assert all(not _hit(sbox, o) for o in obst)
 
 
+def _front_camera_shorts(sc) -> list[float]:
+    return sorted(
+        min(it.w, it.h)
+        for it in sc.items
+        if getattr(it, "name", "").startswith("OL_Cam") and getattr(it, "name", "").endswith("_カメラ") and hasattr(it, "w")
+    )
+
+
+def test_facing_rear_keeps_side_and_top_size(tmp_path: Path) -> None:
+    """対向(左右)で背面図を足しても、側面図と平面図の大きさは側面図+平面図のまま。"""
+    report = _report(tmp_path / "facing-rear-scale.pptx")
+    both = stage_scene(_facing_spec(["front", "top"]), "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    three = stage_scene(_facing_spec(["front", "top", "rear"]), "ST2", report, svg_root=SVG_ROOT, info_text=_LONG_INFO)
+    assert both.scale > 0
+    assert abs(three.scale - both.scale) <= 0.01
+    both_cams = _front_camera_shorts(both)
+    three_cams = _front_camera_shorts(three)
+    assert both_cams and len(both_cams) == len(three_cams)
+    for before, after in zip(both_cams, three_cams):
+        assert abs(after - before) <= 1.0
+    both_tops = _top_boxes(both)
+    three_tops = _top_boxes(three)
+    both_w = max(b[2] for b in both_tops) - min(b[0] for b in both_tops)
+    both_h = max(b[3] for b in both_tops) - min(b[1] for b in both_tops)
+    three_w = max(b[2] for b in three_tops) - min(b[0] for b in three_tops)
+    three_h = max(b[3] for b in three_tops) - min(b[1] for b in three_tops)
+    assert abs(three_w - both_w) <= 2.0
+    assert abs(three_h - both_h) <= 2.0
+    rears = _view_boxes(three, "OL_背面_")
+    assert rears
+    assert max(b[2] for b in rears) <= min(b[0] for b in three_tops) + 16.0
+    for box in three_tops:
+        assert all(not _hit(box, rear) for rear in rears)
+
+
 def test_facing_rear_sits_beside_top_not_under_it(tmp_path: Path) -> None:
     """対向(左右)で背面図を足しても、平面図と背面図は縦積みにしない。"""
     report = _report(tmp_path / "facing-rear.pptx")
