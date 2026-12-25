@@ -21,6 +21,7 @@ class CameraLayoutScreen extends StatefulWidget {
     required this.pythonExecutable,
     this.run,
     this.initialSpec,
+    this.settings,
     this.embedded = false,
     this.canContinue = false,
     this.continuing = false,
@@ -39,6 +40,9 @@ class CameraLayoutScreen extends StatefulWidget {
 
   /// テスト用。あるときはファイルを読まず、この仕様で開く。
   final OpticalSpec? initialSpec;
+
+  /// テスト用。省略時は [AppSettings.instance]。
+  final AppSettings? settings;
 
   /// タブの中に置くとき、独自の AppBar は出さない。
   final bool embedded;
@@ -86,9 +90,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     return path;
   }
 
+  AppSettings get _appSettings => widget.settings ?? AppSettings.instance;
+
   @override
   void initState() {
     super.initState();
+    _appSettings.addListener(_onAppSettingsChanged);
     final initial = widget.initialSpec;
     if (initial != null) {
       _spec = initial;
@@ -101,10 +108,28 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
 
   @override
   void dispose() {
+    _appSettings.removeListener(_onAppSettingsChanged);
     _debounce?.cancel();
     _previewTransform.dispose();
     _disposeFields();
     super.dispose();
+  }
+
+  /// 設定画面で色を保存したとき、開いている仕様へ書き、プレビューを作り直す。
+  void _onAppSettingsChanged() {
+    final spec = _spec;
+    if (!mounted || spec == null || _appearanceMatches(spec)) return;
+    _applyAppearance(spec);
+    if (_loading || _writing || _invalidFields) return;
+    unawaited(_saveAndPreview());
+  }
+
+  bool _appearanceMatches(OpticalSpec spec) {
+    final next = _appSettings.defaults.layoutAppearance();
+    if (spec.appearance.length != next.length) return false;
+    return next.entries.every(
+      (entry) => spec.appearance[entry.key] == entry.value,
+    );
   }
 
   void _resetPreviewZoom() {
@@ -123,13 +148,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Future<OpticalCommandResult> _run(List<String> args) {
     final runner = widget.run;
     if (runner != null) return runner(args);
-    return reportSession.run(widget.pythonExecutable, args).then(
-      (result) => OpticalCommandResult(
-        result.exitCode,
-        '${result.stdout}',
-        '${result.stderr}',
-      ),
-    );
+    return reportSession
+        .run(widget.pythonExecutable, args)
+        .then(
+          (result) => OpticalCommandResult(
+            result.exitCode,
+            '${result.stdout}',
+            '${result.stderr}',
+          ),
+        );
   }
 
   Future<void> _load() async {
@@ -143,7 +170,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       final specPath = await _ensureSpecPath();
       final file = File(specPath);
       OpticalSpec spec;
-      if (await file.exists() && (await file.readAsString()).trim().isNotEmpty) {
+      if (await file.exists() &&
+          (await file.readAsString()).trim().isNotEmpty) {
         spec = OpticalSpec.fromJson(
           decodeCommandJson(await file.readAsString()),
         );
@@ -211,10 +239,18 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       temporary = await Directory.systemTemp.createTemp('srb-equipment-');
       final file = File('${temporary.path}${Platform.pathSeparator}spec.json');
       final result = await _run([
-        'layout-spec', '--xlsm', widget.xlsmPath, '--svg-root', widget.svgRoot, '--out', file.path,
+        'layout-spec',
+        '--xlsm',
+        widget.xlsmPath,
+        '--svg-root',
+        widget.svgRoot,
+        '--out',
+        file.path,
       ]);
       if (result.exitCode != 0) throw OpticalLayoutException(result.stderr);
-      final equipment = OpticalSpec.fromJson(decodeCommandJson(await file.readAsString()));
+      final equipment = OpticalSpec.fromJson(
+        decodeCommandJson(await file.readAsString()),
+      );
       if (!mounted) return;
       final before = current.equipmentLabels;
       final after = equipment.equipmentLabels;
@@ -226,17 +262,26 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(l10n.layoutReload),
-          content: SingleChildScrollView(child: Text(changes.isEmpty
-              ? l10n.equipmentUnchanged
-              : changes.join('\n'))),
+          content: SingleChildScrollView(
+            child: Text(
+              changes.isEmpty ? l10n.equipmentUnchanged : changes.join('\n'),
+            ),
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.layoutReload)),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.layoutReload),
+            ),
           ],
         ),
       );
       if (apply != true || !mounted) return;
       final merged = current.withEquipment(equipment);
+      _applyAppearance(merged);
       await _persistSpec(merged);
       if (!mounted) return;
       final nextStage = merged.stageNamed(_stageName ?? '') == null
@@ -271,10 +316,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   TextEditingController _field(String key, String initial) {
-    return _fields.putIfAbsent(
-      key,
-      () => TextEditingController(text: initial),
-    );
+    return _fields.putIfAbsent(key, () => TextEditingController(text: initial));
   }
 
   void _setField(String key, String text) {
@@ -326,18 +368,19 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       stage.params = encodeSpacing(_fields['spacing']?.text ?? '');
     } else {
       final cameras = spec.camerasOf(name);
-      stage.params = encodeStageAngles(
-        [
-          for (var index = 0; index < cameras.length; index++)
-            _fields['angle-$index']?.text ?? '',
-        ],
-        defaultAngles(stage.pattern, cameras.length),
-      );
+      stage.params = encodeStageAngles([
+        for (var index = 0; index < cameras.length; index++)
+          _fields['angle-$index']?.text ?? '',
+      ], defaultAngles(stage.pattern, cameras.length));
     }
     for (final camera in spec.camerasOf(name)) {
-      camera.tiltDeg = parseOptionalNumber(_fields['tilt-${camera.id}']?.text ?? '');
+      camera.tiltDeg = parseOptionalNumber(
+        _fields['tilt-${camera.id}']?.text ?? '',
+      );
       camera.wdMm = parseOptionalNumber(_fields['wd-${camera.id}']?.text ?? '');
-      camera.offsetXMm = parseOptionalNumber(_fields['x-${camera.id}']?.text ?? '');
+      camera.offsetXMm = parseOptionalNumber(
+        _fields['x-${camera.id}']?.text ?? '',
+      );
     }
     for (final light in spec.lightsOf(name)) {
       light.distanceMm = parseOptionalNumber(
@@ -354,7 +397,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     }
   }
 
-  bool get _invalidFields => _fields.values.any((field) => invalidOpticalNumber(field.text));
+  bool get _invalidFields =>
+      _fields.values.any((field) => invalidOpticalNumber(field.text));
 
   void _scheduleSave() {
     _debounce?.cancel();
@@ -368,7 +412,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   void _applyAppearance(OpticalSpec spec) {
-    spec.applyAppearance(AppSettings.instance.defaults.layoutAppearance());
+    spec.applyAppearance(_appSettings.defaults.layoutAppearance());
   }
 
   Future<void> _persistSpec(OpticalSpec spec) {
@@ -378,7 +422,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       final file = File(path);
       final temporary = await file.parent.createTemp('.optical-');
       try {
-        final staged = File('${temporary.path}${Platform.pathSeparator}spec.json');
+        final staged = File(
+          '${temporary.path}${Platform.pathSeparator}spec.json',
+        );
         await staged.writeAsString(snapshot, flush: true);
         await staged.rename(file.path);
       } finally {
@@ -506,7 +552,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   void _setPattern(String pattern) {
     final spec = _spec;
     final stage = _currentStage;
-    if (spec == null || stage == null || stage.pattern == pattern || _invalidFields) return;
+    if (spec == null ||
+        stage == null ||
+        stage.pattern == pattern ||
+        _invalidFields)
+      return;
     _applyFields();
     stage.pattern = pattern;
     stage.params = [];
@@ -613,55 +663,52 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final l10n = AppLocalizations.of(context);
     final spec = _spec;
     final body = _loading
-          ? Center(child: Text(l10n.layoutLoading))
-          : spec == null || spec.stages.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    NoticeBanner(
-                      kind: _error != null ? NoticeKind.error : NoticeKind.info,
-                      message: _error ?? l10n.layoutNoStages,
+        ? Center(child: Text(l10n.layoutLoading))
+        : spec == null || spec.stages.isEmpty
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NoticeBanner(
+                    kind: _error != null ? NoticeKind.error : NoticeKind.info,
+                    message: _error ?? l10n.layoutNoStages,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => unawaited(_load()),
+                      child: Text(l10n.layoutReload),
                     ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () => unawaited(_load()),
-                        child: Text(l10n.layoutReload),
-                      ),
-                    ],
+                  ],
+                ],
+              ),
+            ),
+          )
+        : Column(
+            children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: NoticeBanner(kind: NoticeKind.error, message: _error!),
+                ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _StageList(
+                      stages: spec.stages,
+                      selected: _stageName,
+                      onSelect: (name) => unawaited(_selectStage(name)),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: _editor(context, spec)),
                   ],
                 ),
               ),
-            )
-          : Column(
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: NoticeBanner(
-                      kind: NoticeKind.error,
-                      message: _error!,
-                    ),
-                  ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _StageList(
-                        stages: spec.stages,
-                        selected: _stageName,
-                        onSelect: (name) => unawaited(_selectStage(name)),
-                      ),
-                      const VerticalDivider(width: 1),
-                      Expanded(child: _editor(context, spec)),
-                    ],
-                  ),
-                ),
-              ],
-            );
+            ],
+          );
     if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(AppLocalizations.of(context).layoutTitle)),
@@ -678,7 +725,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final lights = spec.lightsOf(stage.name);
     // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
     final canEdit = !_writing && !_loading;
-    final canWrite = canEdit && !_invalidFields && !_previewing && _preview != null;
+    final canWrite =
+        canEdit && !_invalidFields && !_previewing && _preview != null;
     final layoutWriteReason = () {
       if (_writing || _loading) return null;
       if (_previewing) return l10n.layoutWriteNeedsPreview;
@@ -686,8 +734,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       if (_preview == null) return l10n.layoutWriteNoPreview;
       return null;
     }();
-    final nextEnabled =
-        canEdit && !widget.continuing && widget.canContinue;
+    final nextEnabled = canEdit && !widget.continuing && widget.canContinue;
     final layoutNextReason = () {
       if (_writing || _loading || widget.continuing) return null;
       if (!canEdit) return null;
@@ -701,9 +748,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _sectionCard(
-              child: _stageSettings(l10n, spec, stage, cameras),
-            ),
+            _sectionCard(child: _stageSettings(l10n, spec, stage, cameras)),
             const SizedBox(height: 12),
             _sectionCard(
               title: l10n.layoutCameras,
@@ -761,7 +806,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 IconButton(
                   tooltip: l10n.layoutReload,
                   icon: const Icon(Icons.refresh),
-                  onPressed: canEdit && !_invalidFields ? _reloadEquipment : null,
+                  onPressed: canEdit && !_invalidFields
+                      ? _reloadEquipment
+                      : null,
                 ),
                 const Spacer(),
                 if (_previewing || _writing || widget.continuing)
@@ -919,7 +966,10 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 ),
             _NumberField(
               label: l10n.layoutWorkWidth,
-              controller: _field('work', formatOptionalNumber(stage.workWidthMm)),
+              controller: _field(
+                'work',
+                formatOptionalNumber(stage.workWidthMm),
+              ),
               hint: formatOptionalNumber(spec.workWidthMm),
               onChanged: (_) => _scheduleSave(),
             ),
@@ -1056,7 +1106,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       'x-${cameras[index].id}',
                       formatOptionalNumber(cameras[index].offsetXMm),
                     ),
-                    hint: _hint(_preview?.cameras[cameras[index].id]?.offsetXMm),
+                    hint: _hint(
+                      _preview?.cameras[cameras[index].id]?.offsetXMm,
+                    ),
                     onChanged: (_) => _scheduleSave(),
                   ),
                 ],
@@ -1072,7 +1124,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 child: DropdownButtonFormField<int>(
                   key: Key('layout-orientation-${cameras[index].id}'),
                   isExpanded: true,
-                  initialValue: normalizeCameraOrientation(cameras[index].orientation),
+                  initialValue: normalizeCameraOrientation(
+                    cameras[index].orientation,
+                  ),
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: l10n.layoutOrientation,
@@ -1210,7 +1264,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       'dist-${lights[index].id}',
                       formatOptionalNumber(lights[index].distanceMm),
                     ),
-                    hint: _hint(_preview?.lights[lights[index].id]?.resolvedLwdMm),
+                    hint: _hint(
+                      _preview?.lights[lights[index].id]?.resolvedLwdMm,
+                    ),
                     onChanged: (_) => _scheduleSave(),
                   ),
                   _NumberField(
@@ -1255,7 +1311,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       'ltop-${lights[index].id}',
                       formatOptionalNumber(lights[index].topAngleDeg),
                     ),
-                    hint: _hint(_preview?.lights[lights[index].id]?.topAngleDeg),
+                    hint: _hint(
+                      _preview?.lights[lights[index].id]?.topAngleDeg,
+                    ),
                     onChanged: (_) => _scheduleSave(),
                   ),
                 ],
@@ -1328,104 +1386,101 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       compact: notesBelow,
     );
     final previewCard = Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          l10n.layoutPreview,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          key: const Key('layout-zoom-out'),
-                          tooltip: l10n.layoutZoomOut,
-                          onPressed: image == null
-                              ? null
-                              : () => _zoomPreview(1 / _previewZoomStep),
-                          icon: const Icon(Icons.remove),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        IconButton(
-                          key: const Key('layout-zoom-fit'),
-                          tooltip: l10n.layoutZoomFit,
-                          onPressed: image == null ? null : _resetPreviewZoom,
-                          icon: const Icon(Icons.fit_screen),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        IconButton(
-                          key: const Key('layout-zoom-in'),
-                          tooltip: l10n.layoutZoomIn,
-                          onPressed: image == null
-                              ? null
-                              : () => _zoomPreview(_previewZoomStep),
-                          icon: const Icon(Icons.add),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (image != null)
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              return InteractiveViewer(
-                                key: ValueKey('layout-preview-viewer-$_stageName'),
-                                transformationController: _previewTransform,
-                                minScale: _previewMinScale,
-                                maxScale: _previewMaxScale,
-                                boundaryMargin: const EdgeInsets.all(48),
-                                child: SizedBox(
-                                  width: constraints.maxWidth,
-                                  height: constraints.maxHeight,
-                                  child: Image.memory(
-                                    image,
-                                    key: ValueKey(png),
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (_, _, _) =>
-                                        Center(child: Text(l10n.layoutNoPreview)),
-                                  ),
-                                ),
-                              );
-                            },
-                          )
-                        else
-                          Center(child: Text(l10n.layoutNoPreview)),
-                        if (_previewing)
-                          ColoredBox(
-                            color: theme.colorScheme.surface.withValues(alpha: 0.55),
-                            child: Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    l10n.layoutPreviewing,
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Row(
+              children: [
+                Text(l10n.layoutPreview, style: theme.textTheme.titleSmall),
+                const Spacer(),
+                IconButton(
+                  key: const Key('layout-zoom-out'),
+                  tooltip: l10n.layoutZoomOut,
+                  onPressed: image == null
+                      ? null
+                      : () => _zoomPreview(1 / _previewZoomStep),
+                  icon: const Icon(Icons.remove),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: const Key('layout-zoom-fit'),
+                  tooltip: l10n.layoutZoomFit,
+                  onPressed: image == null ? null : _resetPreviewZoom,
+                  icon: const Icon(Icons.fit_screen),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: const Key('layout-zoom-in'),
+                  tooltip: l10n.layoutZoomIn,
+                  onPressed: image == null
+                      ? null
+                      : () => _zoomPreview(_previewZoomStep),
+                  icon: const Icon(Icons.add),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (image != null)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      return InteractiveViewer(
+                        key: ValueKey('layout-preview-viewer-$_stageName'),
+                        transformationController: _previewTransform,
+                        minScale: _previewMinScale,
+                        maxScale: _previewMaxScale,
+                        boundaryMargin: const EdgeInsets.all(48),
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          child: Image.memory(
+                            image,
+                            key: ValueKey(png),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) =>
+                                Center(child: Text(l10n.layoutNoPreview)),
                           ),
-                      ],
+                        ),
+                      );
+                    },
+                  )
+                else
+                  Center(child: Text(l10n.layoutNoPreview)),
+                if (_previewing)
+                  ColoredBox(
+                    color: theme.colorScheme.surface.withValues(alpha: 0.55),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            l10n.layoutPreviewing,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            );
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
     if (notesBelow) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -1458,10 +1513,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     List<String> rest, {
     required bool compact,
   }) {
-    final title =
-        interference.isEmpty
-            ? l10n.layoutNotes
-            : '${l10n.layoutNotes} (${interference.length})';
+    final title = interference.isEmpty
+        ? l10n.layoutNotes
+        : '${l10n.layoutNotes} (${interference.length})';
     final body = <Widget>[
       for (final note in interference)
         Padding(
@@ -1480,10 +1534,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       for (final slide in _filled)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            _filledLine(slide),
-            style: theme.textTheme.bodySmall,
-          ),
+          child: Text(_filledLine(slide), style: theme.textTheme.bodySmall),
         ),
     ];
     if (compact) {
@@ -1520,7 +1571,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   String _filledLine(FilledLayoutSlide slide) {
-    final scale = slide.scale == null ? '' : '  ${formatOptionalNumber(slide.scale)}';
+    final scale = slide.scale == null
+        ? ''
+        : '  ${formatOptionalNumber(slide.scale)}';
     final created = slide.created ? ' +' : '';
     return '${slide.stage}: ${slide.slide} #${slide.index}$scale$created';
   }

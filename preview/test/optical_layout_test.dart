@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/screens/camera_layout_screen.dart';
@@ -11,8 +12,12 @@ void main() {
   test('moves a root optical_layout.json into .smart-report', () async {
     final root = await Directory.systemTemp.createTemp('optical-spec-');
     addTearDown(() => root.delete(recursive: true));
-    final legacy = File('${root.path}${Platform.pathSeparator}$opticalLayoutFileName');
-    await legacy.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[]}');
+    final legacy = File(
+      '${root.path}${Platform.pathSeparator}$opticalLayoutFileName',
+    );
+    await legacy.writeAsString(
+      '{"schema_version":1,"stages":[],"cameras":[],"lights":[]}',
+    );
 
     final path = await resolveOpticalLayoutSpecPath(root.path);
     expect(path, opticalLayoutSpecPath(root.path));
@@ -29,9 +34,13 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final preferred = File(opticalLayoutSpecPath(root.path));
     await preferred.parent.create(recursive: true);
-    await preferred.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":true}');
+    await preferred.writeAsString(
+      '{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":true}',
+    );
     final legacy = File(legacyOpticalLayoutSpecPath(root.path));
-    await legacy.writeAsString('{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":false}');
+    await legacy.writeAsString(
+      '{"schema_version":1,"stages":[],"cameras":[],"lights":[],"kept":false}',
+    );
 
     final path = await resolveOpticalLayoutSpecPath(root.path);
     expect(path, preferred.path);
@@ -49,13 +58,48 @@ void main() {
 
   test('equipment reload preserves distances on the matching camera only', () {
     OpticalCamera camera(String id, {double? distance}) => OpticalCamera(
-      id: id, stage: 'stage', cameraModel: 'Model', lensModel: 'Lens', wdMm: distance,
+      id: id,
+      stage: 'stage',
+      cameraModel: 'Model',
+      lensModel: 'Lens',
+      wdMm: distance,
     );
     final saved = OpticalSpec(cameras: [camera('C1', distance: 150)]);
     final incoming = OpticalSpec(cameras: [camera('C1'), camera('C2')]);
     final merged = saved.withEquipment(incoming);
     expect(merged.cameras.map((item) => item.wdMm), [150, null]);
-    expect(merged.equipmentLabels.difference(saved.equipmentLabels), hasLength(1));
+    expect(
+      merged.equipmentLabels.difference(saved.equipmentLabels),
+      hasLength(1),
+    );
+  });
+
+  test('appearance colors stay on the spec and survive equipment reload', () {
+    final spec = _sampleSpec();
+    spec.cameras.first.wdMm = 120;
+    spec.applyAppearance({
+      'dim_color': '#000000',
+      'axis_color': '#FF0000',
+      'light_label_color': '#2F6BFF',
+    });
+    expect(spec.toJson()['appearance'], {
+      'dim_color': '#000000',
+      'axis_color': '#FF0000',
+      'light_label_color': '#2F6BFF',
+    });
+    expect(spec.cameras.first.wdMm, 120);
+
+    final merged = spec.withEquipment(_sampleSpec());
+    expect(merged.appearance['dim_color'], '#000000');
+    expect(merged.cameras.first.wdMm, 120);
+    merged.applyAppearance({
+      'dim_color': '#112233',
+      'axis_color': '#445566',
+      'light_label_color': '#778899',
+    });
+    expect(merged.appearance['dim_color'], '#112233');
+    expect(merged.cameras.first.wdMm, 120);
+    expect(merged.cameras.first.cameraModel, 'VTC-D050M0A-SE');
   });
 
   test('blank fields stay null and full-width digits become numbers', () {
@@ -70,10 +114,10 @@ void main() {
   test('opposed left-right defaults are -90 then +90', () {
     expect(defaultAngles('対向(左右)', 2), [-90, 90]);
     expect(encodeStageAngles(['', ''], defaultAngles('対向(左右)', 2)), isEmpty);
-    expect(
-      encodeStageAngles(['-80', ''], defaultAngles('対向(左右)', 2)),
-      [-80, 90],
-    );
+    expect(encodeStageAngles(['-80', ''], defaultAngles('対向(左右)', 2)), [
+      -80,
+      90,
+    ]);
   });
 
   test('reset clears the stage inputs back to automatic', () {
@@ -122,7 +166,9 @@ void main() {
     expect(again.lights.first.toJson()['y_mm'], 21);
 
     final missing = OpticalLight.fromJson({
-      'id': 'L9', 'stage': 'ST1', 'model': 'M',
+      'id': 'L9',
+      'stage': 'ST1',
+      'model': 'M',
     });
     expect(missing.xMm, isNull);
     expect(missing.yMm, isNull);
@@ -145,7 +191,9 @@ void main() {
     expect(again.lights.first.toJson()['top_angle_deg'], -40);
 
     final missing = OpticalLight.fromJson({
-      'id': 'L9', 'stage': 'ST1', 'model': 'M',
+      'id': 'L9',
+      'stage': 'ST1',
+      'model': 'M',
     });
     expect(missing.topAngleDeg, isNull);
 
@@ -200,7 +248,10 @@ void main() {
       jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
     );
     expect(again.stages.first.lightXyOrigin, opticalLightXyCamera);
-    expect(again.stages.first.toJson()['light_xy_origin'], opticalLightXyCamera);
+    expect(
+      again.stages.first.toJson()['light_xy_origin'],
+      opticalLightXyCamera,
+    );
     final reloaded = again.withEquipment(_sampleSpec());
     expect(reloaded.stages.first.lightXyOrigin, opticalLightXyCamera);
   });
@@ -248,7 +299,11 @@ void main() {
     expect(reloaded.cameras.first.orientation, 0);
 
     final odd = OpticalCamera.fromJson({
-      'id': 'C9', 'stage': 'ST1', 'camera_model': 'M', 'lens_model': 'L', 'orientation': 45,
+      'id': 'C9',
+      'stage': 'ST1',
+      'camera_model': 'M',
+      'lens_model': 'L',
+      'orientation': 45,
     });
     expect(odd.orientation, 0);
   });
@@ -423,6 +478,171 @@ void main() {
     expect(find.text('位置'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('saved layout colors reach preview, write, and reload', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final created = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('layout-colors-'),
+    );
+    final root = created!;
+    addTearDown(() => root.delete(recursive: true));
+    final settings = AppSettings(
+      file: File('${root.path}${Platform.pathSeparator}settings.json'),
+    );
+    await tester.runAsync(() {
+      return settings.save(
+        const ReportDefaults(
+          dimColor: '#C000C0',
+          axisColor: '#0070C0',
+          lightLabelColor: '#008000',
+        ),
+      );
+    });
+
+    final spec = _sampleSpec()
+      ..cameras.first.wdMm = 88
+      ..applyAppearance({
+        'dim_color': '#C000C0',
+        'axis_color': '#0070C0',
+        'light_label_color': '#008000',
+      });
+    final previewSpecs = <Map<String, dynamic>>[];
+    final filledSpecs = <Map<String, dynamic>>[];
+    Future<OpticalCommandResult> run(List<String> args) async {
+      if (args.first == 'layout-preview') {
+        final specPath = args[args.indexOf('--spec') + 1];
+        final decoded = jsonDecode(await File(specPath).readAsString());
+        previewSpecs.add(Map<String, dynamic>.from(decoded as Map));
+        return const OpticalCommandResult(
+          0,
+          '{"cameras":[],"lights":[],"notes":[]}',
+          '',
+        );
+      }
+      if (args.first == 'layout-spec') {
+        final out = args[args.indexOf('--out') + 1];
+        await File(out).writeAsString(_sampleSpec().toJsonText());
+        return const OpticalCommandResult(0, '', '');
+      }
+      if (args.first == 'fill-layout') {
+        final specPath = args[args.indexOf('--spec') + 1];
+        filledSpecs.add(
+          Map<String, dynamic>.from(
+            jsonDecode(await File(specPath).readAsString()) as Map,
+          ),
+        );
+        return const OpticalCommandResult(0, '{"filled":[]}', '');
+      }
+      return OpticalCommandResult(1, '', 'unexpected ${args.first}');
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CameraLayoutScreen(
+          reportDirectory: root.path,
+          reportPath: '${root.path}${Platform.pathSeparator}report.pptx',
+          xlsmPath: '${root.path}${Platform.pathSeparator}list.xlsm',
+          svgRoot: '${root.path}${Platform.pathSeparator}svg',
+          pythonExecutable: 'python',
+          run: run,
+          initialSpec: spec,
+          settings: settings,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() {
+      return settings.save(
+        const ReportDefaults(
+          dimColor: '#000000',
+          axisColor: '#FF0000',
+          lightLabelColor: '#2F6BFF',
+        ),
+      );
+    });
+    await _pumpUntil(tester, () => previewSpecs.isNotEmpty, root: root);
+
+    expect(previewSpecs.last['appearance'], {
+      'dim_color': '#000000',
+      'axis_color': '#FF0000',
+      'light_label_color': '#2F6BFF',
+    });
+    expect(previewSpecs.last['cameras'][0]['wd_mm'], 88);
+
+    final previewCount = previewSpecs.length;
+    await tester.tap(find.byTooltip('再読み込み'));
+    await _pumpUntil(
+      tester,
+      () => find.widgetWithText(FilledButton, '再読み込み').evaluate().isNotEmpty,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '再読み込み'));
+    await _pumpUntil(tester, () => previewSpecs.length > previewCount);
+
+    final reloaded = await tester.runAsync(() async {
+      return jsonDecode(
+            await File(opticalLayoutSpecPath(root.path)).readAsString(),
+          )
+          as Map<String, dynamic>;
+    });
+    expect(reloaded!['appearance']['dim_color'], '#000000');
+    expect(reloaded['appearance']['axis_color'], '#FF0000');
+    expect(reloaded['cameras'][0]['wd_mm'], 88);
+    expect(previewSpecs.last['appearance']['dim_color'], '#000000');
+
+    await _pumpUntil(tester, () {
+      final button = tester.widget<FilledButton>(
+        find.byKey(const Key('layout-write')),
+      );
+      return button.onPressed != null;
+    });
+    await tester.tap(find.byKey(const Key('layout-write')));
+    await _pumpUntil(tester, () => filledSpecs.isNotEmpty);
+    expect(filledSpecs, isNotEmpty);
+    expect(filledSpecs.last['appearance'], {
+      'dim_color': '#000000',
+      'axis_color': '#FF0000',
+      'light_label_color': '#2F6BFF',
+    });
+    expect(filledSpecs.last['cameras'][0]['wd_mm'], 88);
+  });
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  Directory? root,
+}) async {
+  for (var i = 0; i < 80; i++) {
+    if (done()) {
+      await tester.pump();
+      return;
+    }
+    await tester.runAsync(() {
+      return Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+  }
+  final specFile = root == null ? null : File(opticalLayoutSpecPath(root.path));
+  final saved = specFile != null && specFile.existsSync()
+      ? specFile.readAsStringSync()
+      : '(仕様ファイルなし)';
+  final texts = tester
+      .widgetList<Text>(find.byType(Text))
+      .map((widget) => widget.data)
+      .whereType<String>()
+      .take(12)
+      .join(' | ');
+  fail('画面の更新が終わりませんでした\n$saved\n$texts');
 }
 
 OpticalSpec _sampleSpec() {
