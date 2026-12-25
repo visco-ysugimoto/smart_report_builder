@@ -1072,7 +1072,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 child: DropdownButtonFormField<int>(
                   key: Key('layout-orientation-${cameras[index].id}'),
                   isExpanded: true,
-                  initialValue: cameras[index].orientation == 90 ? 90 : 0,
+                  initialValue: normalizeCameraOrientation(cameras[index].orientation),
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: l10n.layoutOrientation,
@@ -1085,6 +1085,10 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     DropdownMenuItem(
                       value: 90,
                       child: Text(l10n.layoutOrientationRot90),
+                    ),
+                    DropdownMenuItem(
+                      value: 180,
+                      child: Text(l10n.layoutOrientationRot180),
                     ),
                   ],
                   onChanged: (value) {

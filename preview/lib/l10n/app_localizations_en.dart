@@ -1797,6 +1797,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutOrientationRot90 => '90°';
 
   @override
+  String get layoutOrientationRot180 => '180°';
+
+  @override
   String get layoutFlags => 'Notes';
 
   @override

@@ -50,20 +50,37 @@ class Placed:
     cx: float = 0.0
     cy: float = 0.0
     rot: float = 0.0
+    flip: bool = False       # 図の左右を反転してから rot する。180° の取り付けで使う
 
     @classmethod
     def new(cls, part: Part, role: str, label: str) -> "Placed":
         return cls(part, role, label, part.w / 2, part.h / 2, 0.0)
 
     def to_view(self, px: float, py: float) -> tuple[float, float]:
-        rx, ry = rot(px - self.part.w / 2, py - self.part.h / 2, self.rot)
+        lx, ly = px - self.part.w / 2, py - self.part.h / 2
+        if self.flip:
+            lx = -lx
+        rx, ry = rot(lx, ly, self.rot)
         return self.cx + rx, self.cy + ry
 
     def mark(self, mi: int) -> tuple[float, float, float, float]:
         m = self.part.marks[mi]
         x, y = self.to_view(m.px, m.py)
-        dx, dy = rot(m.dx, m.dy, self.rot)
+        dx, dy = (-m.dx, m.dy) if self.flip else (m.dx, m.dy)
+        dx, dy = rot(dx, dy, self.rot)
         return x, y, dx, dy
+
+    def mirror_across(self, ox: float, oy: float, ax: float, ay: float) -> None:
+        """光軸(原点 ox,oy、向き ax,ay)で図を反転する。目印の位置も反転後に合う。"""
+        vx, vy = self.cx - ox, self.cy - oy
+        dot = vx * ax + vy * ay
+        self.cx = ox + 2 * dot * ax - vx
+        self.cy = oy + 2 * dot * ay - vy
+        ux, uy = rot(1.0, 0.0, self.rot)
+        udot = ux * ax + uy * ay
+        mx, my = 2 * udot * ax - ux, 2 * udot * ay - uy
+        self.rot = norm_deg(ang(-mx, -my) - ang(1.0, 0.0))
+        self.flip = not self.flip
 
     def align(self, mi: int, tx: float, ty: float, tdx: float, tdy: float) -> None:
         """目印 mi の位置を (tx, ty) に、向きを (tdx, tdy) に合わせる。"""
@@ -321,6 +338,11 @@ def build_camera(lib: PartLibrary, cam: Camera, tilt: float, offx: float, placed
     for k in (kc, kl, kb):
         if k is not None:
             k.transform(dr, ox, oy)
+    if cam.orientation == 180:
+        # 180° は光軸まわりの反転。図と目印を光軸で折り返し、ピント位置は動かさない。
+        for k in (kc, kl, kb):
+            if k is not None:
+                k.mirror_across(offx, 0.0, dx, dy)
     if res.has_tip:
         x, y, adx, ady = kl.mark(TIP)
         res.tip, res.axis = (x, y), (adx, ady)

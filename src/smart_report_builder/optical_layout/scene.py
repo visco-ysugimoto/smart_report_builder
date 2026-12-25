@@ -90,16 +90,21 @@ class Pic:
     h: float
     rot: float = 0.0
     crop: tuple[float, float, float, float] | None = None
+    flip: bool = False
 
 
-def cropped_pic(name: str, part: Part, cx: float, cy: float, w: float, h: float, rot: float) -> Pic:
+def cropped_pic(name: str, part: Part, cx: float, cy: float, w: float, h: float, rot: float,
+                flip: bool = False) -> Pic:
     """図の余白(寸法を消した跡など)を切り抜いた Pic。見た目の位置は変わらない。"""
     x0, y0, x1, y1 = part.content_box()
     kx, ky = w / part.w, h / part.h
     lx, ly = ((x0 + x1) / 2 - part.w / 2) * kx, ((y0 + y1) / 2 - part.h / 2) * ky
+    if flip:
+        lx = -lx
     t = math.radians(rot)
     dx, dy = lx * math.cos(t) - ly * math.sin(t), lx * math.sin(t) + ly * math.cos(t)
-    return Pic(name, part, cx + dx, cy + dy, max(0.5, (x1 - x0) * kx), max(0.5, (y1 - y0) * ky), rot, (x0, y0, x1, y1))
+    return Pic(name, part, cx + dx, cy + dy, max(0.5, (x1 - x0) * kx), max(0.5, (y1 - y0) * ky), rot,
+               (x0, y0, x1, y1), flip)
 
 
 @dataclass
@@ -2147,7 +2152,7 @@ def _front(scene: Scene, layout: StageLayout, dims, s, ox, oy, placer: TagPlacer
         for k in layout.placed:
             if k.role == role:
                 it.append(cropped_pic(f"{P}{k.label}_{k.role}", k.part, ox + s * k.cx, oy + s * k.cy,
-                                      s * k.part.w, s * k.part.h, k.rot))
+                                      s * k.part.w, s * k.part.h, k.rot, k.flip))
     dim_items: list = []
     texts: list = []                       # (長さ, 名前, 文字, 線の両端)
     for cid, d in dims.items():
@@ -3158,7 +3163,7 @@ def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, 
         cx, cy = ox + s * t.x, oy + s * t.y
         hmax = max(hmax, t.extent()[2])
         if t.kind == "picture":
-            it.append(cropped_pic(P + "平面_" + t.name, t.part, cx, cy, s * t.w, s * t.h, t.rot))
+            it.append(cropped_pic(P + "平面_" + t.name, t.part, cx, cy, s * t.w, s * t.h, t.rot, t.flip))
         else:
             it.append(Box(P + "平面_" + t.name, cx - w / 2, cy - h / 2, w, h, t.color, ellipse=t.kind == "ellipse",
                           transparency=0.35 if t.name == "ワーク" else 0.0))
@@ -3180,7 +3185,11 @@ REAR_LABEL_SIZE = 10.0
 
 
 def _rear_label(t) -> str:
-    return f"{t.owner} (90°)" if t.rot else t.owner
+    if abs(t.rot - 90) < 0.01:
+        return f"{t.owner} (90°)"
+    if abs(t.rot - 180) < 0.01 or abs(t.rot + 180) < 0.01:
+        return f"{t.owner} (180°)"
+    return t.owner
 
 
 def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float) -> float:
@@ -3206,7 +3215,7 @@ def _place_rear(sc: Scene, ctx: _Ctx, s: float, x0: float, x1: float, y: float) 
         cx = left + w / 2
         # extent は図の見える範囲。その中心を枠の中心に合わせる
         px = cx - s * ((x_lo + x_hi) / 2 - t.x)
-        sc.items.append(cropped_pic(P + "背面_" + t.name, t.part, px, cy + s * t.y, s * t.w, s * t.h, t.rot))
+        sc.items.append(cropped_pic(P + "背面_" + t.name, t.part, px, cy + s * t.y, s * t.w, s * t.h, t.rot, t.flip))
         text = _rear_label(t)
         tw = text_width(text, REAR_LABEL_SIZE) + 4
         sc.items.append(Text(f"{P}背面_{t.owner}_ラベル", text, cx - tw / 2, label_y, tw, TOP_LABEL_H - 2,

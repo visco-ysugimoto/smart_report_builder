@@ -609,6 +609,7 @@
   "layoutOrientation": "向き",
   "layoutOrientationNormal": "通常",
   "layoutOrientationRot90": "90°",
+  "layoutOrientationRot180": "180°",
   "layoutFlags": "注意",
   "layoutLightModel": "型式",
   "layoutBase": "基準",

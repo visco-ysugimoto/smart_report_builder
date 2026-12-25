@@ -3332,6 +3332,12 @@ abstract class AppLocalizations {
   /// **'90°'**
   String get layoutOrientationRot90;
 
+  /// No description provided for @layoutOrientationRot180.
+  ///
+  /// In ja, this message translates to:
+  /// **'180°'**
+  String get layoutOrientationRot180;
+
   /// No description provided for @layoutFlags.
   ///
   /// In ja, this message translates to:

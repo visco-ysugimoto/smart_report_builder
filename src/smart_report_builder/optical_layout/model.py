@@ -21,7 +21,7 @@ SCHEMA_VERSION = 1
 
 PATTERNS = ("並列", "対向(上下)", "対向(左右)", "直角", "V字")
 VIEWS = ("front", "top", "rear")
-ORIENTATIONS = (0, 90)
+ORIENTATIONS = (0, 90, 180)
 LIGHT_KINDS = ("front", "backlight")
 LIGHT_XY_ORIGINS = ("work", "camera")
 _LIGHT_KIND_ALIASES = {
@@ -84,7 +84,7 @@ class Camera:
     wd_catalog_mm: float | None = None    # Master(レンズ) の WD(図面に WD がないときだけ使う)
     tilt_deg: float | None = None         # None = ステージの配置パターンが決める
     offset_x_mm: float | None = None      # ピント面中心の左右位置。None = パターンが決める
-    orientation: int = 0                  # 取り付け向き(光軸まわり)。0 = 通常(ケーブル図 1)、90 = 90° 回転(ケーブル図 2)
+    orientation: int = 0                  # 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転、180 = 反転
     flags: list[str] = field(default_factory=list)
 
 
@@ -225,7 +225,7 @@ class LayoutSpec:
             except (TypeError, ValueError):
                 cam.orientation = -1
             if cam.orientation not in ORIENTATIONS:
-                errors.append(f"{cam.id}: 取り付け向きは 0 か 90 にしてください")
+                errors.append(f"{cam.id}: 取り付け向きは 0、90、180 のいずれかにしてください")
         light_ids = [l.id for l in self.lights]
         if len(set(light_ids)) != len(light_ids):
             errors.append("照明 id が重複しています")
@@ -323,7 +323,7 @@ def json_schema() -> dict[str, Any]:
                     "wd_mm": num_or_null, "wd_catalog_mm": num_or_null,
                     "tilt_deg": num_or_null, "offset_x_mm": num_or_null,
                     "orientation": {"enum": list(ORIENTATIONS), "default": 0,
-                                    "description": "取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転(ケーブル図 2、背面図を 90° 回す)"},
+                                    "description": "取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転(ケーブル図 2、背面図を 90° 回す)、180 = 反転(上下向きは左右反転、左右向きは上下反転。背面図は 180° 回す)"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                 }}},
             "lights": {"type": "array", "items": {

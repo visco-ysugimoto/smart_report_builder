@@ -45,6 +45,12 @@ String normalizeLightXyOrigin(String? raw) {
   return raw == opticalLightXyCamera ? opticalLightXyCamera : opticalLightXyWork;
 }
 
+/// カメラの取り付け向き。0、90、180 以外は通常。
+int normalizeCameraOrientation(int? raw) {
+  if (raw == 90 || raw == 180) return raw!;
+  return 0;
+}
+
 /// 照明種類を front / backlight に揃える（旧 coaxial / other も front）。
 String normalizeLightKind(String? raw) {
   switch ((raw ?? '').trim().toLowerCase()) {
@@ -305,7 +311,7 @@ class OpticalCamera {
   double? tiltDeg;
   double? offsetXMm;
 
-  /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転。
+  /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転、180 = 反転。
   int orientation;
   List<String> flags;
 
@@ -324,7 +330,7 @@ class OpticalCamera {
       wdCatalogMm: _asDouble(json['wd_catalog_mm']),
       tiltDeg: _asDouble(json['tilt_deg']),
       offsetXMm: _asDouble(json['offset_x_mm']),
-      orientation: _asInt(json['orientation']) == 90 ? 90 : 0,
+      orientation: normalizeCameraOrientation(_asInt(json['orientation'])),
       flags: _asStringList(json['flags']),
     );
   }

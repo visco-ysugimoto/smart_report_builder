@@ -391,6 +391,10 @@ def _add_pic(shapes, slide, svgs: _SvgParts, p: Pic):
     svg_blip = etree.SubElement(ext, "{%s}svgBlip" % ASVG_NS, nsmap={"asvg": ASVG_NS})
     svg_blip.set("{%s}embed" % R_NS, rid)
     pic.rotation = p.rot
+    if p.flip:
+        xfrm = pic._element.spPr.find(qn("a:xfrm"))
+        if xfrm is not None:
+            xfrm.set("flipH", "1")
     pic.name = p.name
     return pic
 

@@ -580,6 +580,7 @@
   "layoutOrientation": "Mount",
   "layoutOrientationNormal": "Normal",
   "layoutOrientationRot90": "90°",
+  "layoutOrientationRot180": "180°",
   "layoutFlags": "Notes",
   "layoutLightModel": "Model",
   "layoutBase": "Base",

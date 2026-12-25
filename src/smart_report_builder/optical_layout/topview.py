@@ -4,7 +4,7 @@
   カメラとワークは奥行き 0。照明は同じカメラ軸に重なるので、上面から見えるよう奥行きへずらす。
   傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
-    取り付け向き 90° のカメラは背面図を 90° 回す。
+    取り付け向き 90° のカメラは背面図を 90° 回す。180° は背面図を 180° 回す。
     照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
     LIGHT 付きなら長方形の中心を発光面 x に合わせ、無ければ図の中心を合わせる。
     同じカメラの照明が複数なら、カメラの上下へ振り分ける。
@@ -41,6 +41,7 @@ class TopItem:
     part: Part | None = None
     color: tuple[int, int, int] = (0, 0, 0)
     owner: str = ""           # カメラ id または照明 id
+    flip: bool = False        # 図の左右反転。180° の傾いたカメラで使う
 
     def extent(self) -> tuple[float, float, float]:
         """(x0, x1, |y| の最大)。図は余白を除いた範囲で。"""
@@ -48,6 +49,8 @@ class TopItem:
             kx, ky = self.w / self.part.w, self.h / self.part.h
             c0, c1, c2, c3 = self.part.content_box()
             loc = [((u - self.part.w / 2) * kx, (v - self.part.h / 2) * ky) for u in (c0, c2) for v in (c1, c3)]
+            if self.flip:
+                loc = [(-lx, ly) for lx, ly in loc]
         else:
             loc = [(sx * self.w / 2, sy * self.h / 2) for sx in (-1, 1) for sy in (-1, 1)]
         xs, ym = [], 0.0
@@ -61,12 +64,14 @@ class TopItem:
 def _foreshort(k: Placed, mi: int, sg: int, axx: float, name: str, owner: str) -> TopItem:
     m = k.part.marks[mi]
     w, h = k.part.w, k.part.h
-    lx, ly = m.dx * sg, m.dy * sg
+    # 反転した図は、目印の左右と向きも図の左右反転に合わせる
+    px, dx = (w - m.px, -m.dx) if k.flip else (m.px, m.dx)
+    lx, ly = dx * sg, m.dy * sg
     sx = 1.0 if axx >= 0 else -1.0
     s = abs(axx)
     qx, qy, _, _ = k.mark(mi)
     along_x = abs(lx) >= abs(ly)
-    ox, oy = w / 2 - m.px, h / 2 - m.py
+    ox, oy = w / 2 - px, h / 2 - m.py
     if along_x:
         ox *= s
     else:
@@ -74,7 +79,7 @@ def _foreshort(k: Placed, mi: int, sg: int, axx: float, name: str, owner: str) -
     r = norm_deg(ang(sx, 0) - ang(lx, ly))
     ex, ey = rot(ox, oy, r)
     return TopItem("picture", name, qx + ex, ey, w * s if along_x else w, h if along_x else h * s, r, -qy, k.part,
-                   owner=owner)
+                   owner=owner, flip=k.flip)
 
 
 def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = None) -> list[TopItem]:
@@ -105,6 +110,9 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
                 if c.spec.orientation == 90:
                     # 回すと図の高さが左右(x)になるので、縮めるのは高さの方
                     items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w, rear.h * cs, 90,
+                                         -c.rear[1], rear, owner=c.id))
+                elif c.spec.orientation == 180:
+                    items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w * cs, rear.h, 180,
                                          -c.rear[1], rear, owner=c.id))
                 else:
                     items.append(TopItem("picture", f"{c.id}_カメラ背面", c.rear[0], 0, rear.w * cs, rear.h, 0,

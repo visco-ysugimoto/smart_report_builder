@@ -231,11 +231,19 @@ void main() {
       jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
     );
     expect(again.cameras.first.orientation, 90);
+    spec.cameras.first.orientation = 180;
+    final flipped = OpticalSpec.fromJson(
+      jsonDecode(spec.toJsonText()) as Map<String, dynamic>,
+    );
+    expect(flipped.cameras.first.orientation, 180);
+    expect(flipped.cameras.first.toJson()['orientation'], 180);
     expect(again.stages.first.showsRear, isTrue);
     expect(again.stages.first.views, ['front', 'rear']);
 
     final reloaded = again.withEquipment(_sampleSpec());
     expect(reloaded.cameras.first.orientation, 90);
+    final kept = flipped.withEquipment(_sampleSpec());
+    expect(kept.cameras.first.orientation, 180);
     resetStageInputs(reloaded, 'ST1');
     expect(reloaded.cameras.first.orientation, 0);
 
@@ -376,6 +384,12 @@ void main() {
     expect(find.byKey(const Key('layout-show-wd')), findsOneWidget);
     expect(find.byKey(const Key('layout-view-rear')), findsOneWidget);
     expect(find.byKey(const Key('layout-orientation-Cam1-1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('layout-orientation-Cam1-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('180°'), findsWidgets);
+    await tester.tap(find.text('180°').last);
+    await tester.pumpAndSettle();
+    expect(find.text('180°'), findsOneWidget);
     expect(find.byKey(const Key('layout-write')), findsOneWidget);
   });
 
