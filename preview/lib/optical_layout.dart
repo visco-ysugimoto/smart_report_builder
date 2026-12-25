@@ -421,12 +421,37 @@ class ResolvedCamera {
     this.wdMm,
     this.wdSource = '',
     this.offsetXMm,
+    this.focusXMm,
+    this.focusYMm,
   });
 
   final double? tiltDeg;
   final double? wdMm;
   final String wdSource;
   final double? offsetXMm;
+  final double? focusXMm;
+  final double? focusYMm;
+}
+
+/// 基準を替えても照明の実位置は変えず、入力済みの X/Y だけ新しい原点へ換算する。
+void rebaseLightXy({
+  required OpticalLight light,
+  required String fromOrigin,
+  required String toOrigin,
+  required double focusX,
+  required double focusY,
+}) {
+  if (fromOrigin == toOrigin) return;
+  double originX(String origin) =>
+      origin == opticalLightXyCamera && light.base != opticalBaseWork ? focusX : 0;
+  double originY(String origin) =>
+      origin == opticalLightXyCamera && light.base != opticalBaseWork ? focusY : 0;
+  if (light.xMm != null) {
+    light.xMm = light.xMm! + originX(fromOrigin) - originX(toOrigin);
+  }
+  if (light.yMm != null) {
+    light.yMm = light.yMm! + originY(fromOrigin) - originY(toOrigin);
+  }
 }
 
 class ResolvedLight {
@@ -477,6 +502,8 @@ class StagePreview {
         wdMm: _asDouble(item['wd_mm']),
         wdSource: _asString(item['wd_source']) ?? '',
         offsetXMm: _asDouble(item['offset_x_mm']),
+        focusXMm: _focusComponent(item['focus'], 0) ?? _asDouble(item['offset_x_mm']),
+        focusYMm: _focusComponent(item['focus'], 1) ?? 0,
       );
     }
     final lights = <String, ResolvedLight>{};
@@ -685,6 +712,11 @@ int? _asInt(Object? value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value.trim());
   return null;
+}
+
+double? _focusComponent(Object? value, int index) {
+  if (value is! List || index >= value.length) return null;
+  return _asDouble(value[index]);
 }
 
 double? _asDouble(Object? value) {

@@ -938,7 +938,22 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 ],
                 onChanged: (value) {
                   if (value == null) return;
-                  stage.lightXyOrigin = value;
+                  final previous = normalizeLightXyOrigin(stage.lightXyOrigin);
+                  final next = normalizeLightXyOrigin(value);
+                  if (previous == next) return;
+                  _applyFields();
+                  for (final light in spec.lightsOf(stage.name)) {
+                    final camera = _preview?.cameras[light.base];
+                    rebaseLightXy(
+                      light: light,
+                      fromOrigin: previous,
+                      toOrigin: next,
+                      focusX: camera?.focusXMm ?? camera?.offsetXMm ?? 0,
+                      focusY: camera?.focusYMm ?? 0,
+                    );
+                  }
+                  stage.lightXyOrigin = next;
+                  _syncStageFields();
                   setState(() {});
                   _scheduleSave();
                 },

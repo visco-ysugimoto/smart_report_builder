@@ -130,6 +130,43 @@ void main() {
     expect(reloaded.lights.first.yMm, 21);
   });
 
+  test('switching xy origin rebases entered values and leaves blanks', () {
+    final light = OpticalLight(
+      id: 'Cam1-4_L1',
+      stage: 'ST2',
+      model: 'LDL2-50x30BL2',
+      base: 'Cam1-4',
+      xMm: 10,
+      yMm: -20,
+    );
+    rebaseLightXy(
+      light: light,
+      fromOrigin: opticalLightXyCamera,
+      toOrigin: opticalLightXyWork,
+      focusX: 53.5371,
+      focusY: 0,
+    );
+    expect(light.xMm, closeTo(63.5371, 1e-6));
+    expect(light.yMm, -20);
+    expect(light.angleDeg, isNull);
+
+    final blank = OpticalLight(
+      id: 'Cam1-4_L2',
+      stage: 'ST2',
+      model: 'LDL2-50x30RD2',
+      base: 'Cam1-4',
+    );
+    rebaseLightXy(
+      light: blank,
+      fromOrigin: opticalLightXyWork,
+      toOrigin: opticalLightXyCamera,
+      focusX: 53.5371,
+      focusY: 0,
+    );
+    expect(blank.xMm, isNull);
+    expect(blank.yMm, isNull);
+  });
+
   test('missing light xy origin stays work center and round-trips', () {
     final missing = OpticalStage.fromJson({'name': 'ST1'});
     expect(missing.lightXyOrigin, opticalLightXyWork);
@@ -223,6 +260,7 @@ void main() {
           'wd_mm': 152.6,
           'wd_source': 'レンズ図',
           'offset_x_mm': 0,
+          'focus': [0, 0],
         },
       ],
       'lights': [
@@ -238,6 +276,7 @@ void main() {
       ],
     });
     expect(preview.cameras['Cam1-1']?.wdMm, 152.6);
+    expect(preview.cameras['Cam1-1']?.focusXMm, 0);
     expect(preview.cameras['Cam1-1']?.wdSource, 'レンズ図');
     expect(preview.lights['Cam1-1_L1']?.distanceMm, 20);
     expect(preview.lights['Cam1-1_L1']?.lwdMm, 20);

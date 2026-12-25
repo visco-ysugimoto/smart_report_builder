@@ -301,14 +301,49 @@ def test_work_xy_moves_side_face_and_top_together() -> None:
     assert placed.face == (12.0, -8.0)
     mark = placed.placed.mark(LIGHT)
     assert abs(mark[0] - 12.0) < 1e-6 and abs(mark[1] - (-8.0)) < 1e-6
-    assert placed.distance == pytest.approx(
-        ((placed.face[0] - placed.focus[0]) ** 2 + (placed.face[1] - placed.focus[1]) ** 2) ** 0.5)
     blank = _st2_spec()
-    auto = next(item for item in build_stage(lib, blank, "ST2").lights if item.id == "Cam1-3_L1")
-    assert other.face == auto.face
+    auto_layout = build_stage(lib, blank, "ST2")
+    auto = next(item for item in auto_layout.lights if item.id == "Cam1-2_L1")
+    assert placed.angle == pytest.approx(auto.angle)
+    assert placed.distance == pytest.approx(auto.distance)
+    other_auto = next(item for item in auto_layout.lights if item.id == "Cam1-3_L1")
+    assert other.face == other_auto.face
     row = next(item for item in layout.checks if item.id == "Cam1-2_L1")
-    assert row.light_aim == pytest.approx(1.0, abs=1e-6)
     assert row.light_face_error == pytest.approx(0.0, abs=1e-6)
+
+
+def test_xy_keeps_entered_angle_and_lwd() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+
+    spec = _st2_spec()
+    spec.stage("ST2").light_xy_origin = "camera"
+    light = next(item for item in spec.lights if item.id == "Cam1-2_L1")
+    light.angle_deg = 0.0
+    light.distance_mm = 38.3
+    light.x_mm = 10.0
+    light.y_mm = 10.0
+    lib = PartLibrary(SVG_ROOT)
+    placed = next(item for item in build_stage(lib, spec, "ST2").lights if item.id == "Cam1-2_L1")
+    assert placed.angle == pytest.approx(0.0)
+    assert placed.distance == pytest.approx(38.3)
+    assert placed.face[0] == pytest.approx(placed.focus[0] + 10.0)
+    assert placed.face[1] == pytest.approx(placed.focus[1] + 10.0)
+
+
+def test_preview_xy_hints_follow_the_stage_origin() -> None:
+    from optical_layout_helpers import SVG_ROOT
+    from smart_report_builder.optical_layout.api import layout_preview
+
+    spec = _st2_spec()
+    lib_lights = {item["id"]: item for item in layout_preview(spec, "ST2", svg_root=SVG_ROOT)["lights"]}
+    work_x = lib_lights["Cam1-2_L1"]["top_x_mm"]
+    spec.stage("ST2").light_xy_origin = "camera"
+    camera_lights = {item["id"]: item for item in layout_preview(spec, "ST2", svg_root=SVG_ROOT)["lights"]}
+    camera = next(item for item in layout_preview(spec, "ST2", svg_root=SVG_ROOT)["cameras"] if item["id"] == "Cam1-2")
+    assert camera_lights["Cam1-2_L1"]["top_x_mm"] == pytest.approx(work_x - camera["focus"][0])
+    assert camera_lights["Cam1-2_L1"]["angle_deg"] == pytest.approx(lib_lights["Cam1-2_L1"]["angle_deg"])
 
 
 def test_camera_origin_uses_each_lights_wd_point() -> None:

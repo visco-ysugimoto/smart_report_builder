@@ -13,7 +13,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .geometry import StageLayout, build_stage
+from .geometry import StageLayout, build_stage, light_xy_origin_point
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
 from .topview import top_items
@@ -280,11 +280,19 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
     )
     data = layout_to_dict({stage: lay})["stages"][0]
     tops = {item.owner: item for item in top_items(lib, lay, []) if item.name.endswith("_発光面")}
+    origin = lay.stage.light_xy_origin if lay.stage.light_xy_origin in ("work", "camera") else "work"
+    placed = {light.id: light for light in lay.lights}
     for light in data.get("lights", []):
+        resolved = placed.get(light.get("id"))
+        if resolved is None or not resolved.ok:
+            continue
+        ox, oy = light_xy_origin_point(origin, resolved.spec, lay.cameras)
+        light["top_x_mm"] = _r(resolved.face[0] - ox)
         item = tops.get(light.get("id"))
         if item is not None:
-            light["top_x_mm"] = _r(item.x)
             light["top_y_mm"] = _r(item.y)
+        else:
+            light["top_y_mm"] = _r(resolved.face[1] - oy)
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]

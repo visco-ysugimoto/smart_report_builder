@@ -421,18 +421,10 @@ def build_light(lib: PartLibrary, light: Light, cams: list[CameraResult], placed
         if light.y_mm is not None:
             face_y = oy + float(light.y_mm)
         res.face = (face_x, face_y)
-        dx, dy = fx - face_x, fy - face_y
-        dist = math.hypot(dx, dy)
-        if dist > 1e-9:
-            k.align(LIGHT, face_x, face_y, dx, dy)
-            res.angle = norm_signed(ang(face_x - fx, face_y - fy) - ang(upx, upy))
-            res.distance = dist
-        else:
-            k.align(LIGHT, face_x, face_y, -vx, -vy)
-            res.distance = 0.0
+        # 位置だけ動かす。角度と LWD は入力値（または既定）のまま。
+        k.align(LIGHT, face_x, face_y, -vx, -vy)
         _, _, ddx, ddy = k.mark(LIGHT)
         res.emit_dir = (ddx, ddy)
-        res.distance_source = "XY"
     res.placed = k
     placed.append(k)
     res.ok = True
