@@ -142,6 +142,8 @@ def test_preview_png_and_geometry(tmp_path):
     assert png.is_file() and png.stat().st_size > 5000
     assert data["scale_pt_per_mm"] > 0 and len(data["cameras"]) == 2
     assert [c["tilt_deg"] for c in data["cameras"]] == [0.0, 30.0]
+    tops = [light for light in data["lights"] if "top_x_mm" in light]
+    assert tops
     json.dumps(data, ensure_ascii=False)
     from PIL import Image
     im = Image.open(png).convert("L")
@@ -221,7 +223,10 @@ def test_arrangement_stack_or_columns():
     spec.stage("ST2").area_pt = [20, 120, 680, 260]
     sc = stage_scene(spec, "ST2", svg_root=SVG_ROOT)
     assert sc.arrangement == "columns" and sc.front_origin[0] > sc.top_origin[0]
-    assert sc.regions["front"][0] > sc.regions["left"][0] + sc.regions["left"][2]     # 列が重ならない
+    tops = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_")]
+    fronts = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
+    assert tops and fronts
+    assert max(_drawn_box(type("S", (), {"items": [t]})())[2] for t in tops) <= min(it.cx - it.w / 2 for it in fronts) + 1.0
     spec.stage("ST2").views = ["front"]
     sc = stage_scene(spec, "ST2", svg_root=SVG_ROOT)
     assert sc.top_origin is None and not any(getattr(i, "name", "").startswith("OL_平面_") for i in sc.items)
@@ -302,9 +307,16 @@ def test_landscape_columns(tmp_path, pattern, views):
     pad = 24.0
     assert x0 >= L - pad and x1 <= L + W + pad and y0 >= T - pad and y1 <= T + H + pad
     fr = sc.regions["front"]
-    assert fr[0] + fr[2] == pytest.approx(L + W) and fr[0] > L + 50
+    facing_front = pattern == "対向(左右)" and views == ["front"]
+    assert fr[0] + fr[2] == pytest.approx(L + W)
+    if facing_front:
+        # 対向(左右)の正面図だけは、視野テキストの下で全幅を使う
+        assert fr[0] == pytest.approx(L)
+    else:
+        assert fr[0] > L + 50
     fx = [it for it in sc.items if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")]
-    tall_right = "top" not in views and pattern in ("並列", "V字", "対向(上下)")
+    # 縦長配置は平面図オンでも右ペイン最大化(正面図と平面図は独立縮尺)
+    tall_right = pattern in ("並列", "V字", "対向(上下)")
     if tall_right:
         # 縦長は視野テキスト右隣を題名直下から使い、本体は上詰め
         assert fr[1] <= T + 12
@@ -322,9 +334,23 @@ def test_landscape_columns(tmp_path, pattern, views):
     if "top" in views:
         assert sc.top_origin[0] < sc.front_origin[0]
         tops = [it for it in sc.items if getattr(it, "name", "").startswith("OL_平面_")]
-        assert tops and all(_drawn_box(type("S", (), {"items": [t]})())[2] <= fr[0] for t in tops)
+        assert tops
+        # 平面図は正面図の図・寸法より左。右ペインの空きには入ってよい
+        front_draw_left = min(
+            (it.cx - it.w / 2 for it in sc.items
+             if getattr(it, "name", "").startswith("OL_Cam") and hasattr(it, "cx")),
+            default=fr[0],
+        )
+        assert all(_drawn_box(type("S", (), {"items": [t]})())[2] <= front_draw_left + 1.0 for t in tops)
     st = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
-    assert st and st[0].x + st[0].w <= fr[0] and st[0].y + st[0].h <= T + H + 0.5
+    assert st and st[0].y + st[0].h <= T + H + 0.5
+    if facing_front:
+        sbox = (st[0].x, st[0].y, st[0].x + st[0].w, st[0].y + st[0].h)
+        drawn = [_drawn_box(type("S", (), {"items": [it]})()) for it in sc.items if getattr(it, "kind", "") != "settings"]
+        assert all(box is None or not _overlap(sbox, box) for box in drawn)
+        assert all(not _overlap(sbox, o) for o in obst)
+    else:
+        assert st[0].x + st[0].w <= fr[0]
     # 狭い帯だけ使うより小さくならない(高さで決まる図は大きくなる)
     from smart_report_builder.optical_layout.api import library
     from smart_report_builder.optical_layout.geometry import build_stage

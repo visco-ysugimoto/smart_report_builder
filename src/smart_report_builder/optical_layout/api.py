@@ -13,9 +13,10 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .geometry import StageLayout, build_stage
+from .geometry import StageLayout, build_stage, light_xy_origin_point
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
+from .topview import top_items
 from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, find_slide, layout_slides,
                           set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
                           write_scene)
@@ -44,7 +45,15 @@ def library(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) 
     root = str(resolve_svg_root(spec, svg_root).resolve())
     if root not in _LIBS:
         _LIBS[root] = PartLibrary(root)
+    else:
+        # 別プロセスのリスト同期で svg_cache が更新されても、同じセッションで拾う
+        _LIBS[root]._refresh_if_stale()
     return _LIBS[root]
+
+
+def clear_libraries() -> None:
+    """プロセス内の PartLibrary キャッシュを捨てる。"""
+    _LIBS.clear()
 
 
 def build_layout(spec: LayoutSpec, svg_root: str | Path | None = None) -> dict[str, StageLayout]:
@@ -270,6 +279,22 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         spec, stage, template_pptx, svg_root, info_text=info_text, layout=lay,
     )
     data = layout_to_dict({stage: lay})["stages"][0]
+    tops = {item.owner: item for item in top_items(lib, lay, []) if item.name.endswith("_発光面")}
+    origin = lay.stage.light_xy_origin if lay.stage.light_xy_origin in ("work", "camera") else "work"
+    placed = {light.id: light for light in lay.lights}
+    for light in data.get("lights", []):
+        resolved = placed.get(light.get("id"))
+        if resolved is None or not resolved.ok:
+            continue
+        ox, oy = light_xy_origin_point(origin, resolved.spec, lay.cameras)
+        light["top_x_mm"] = _r(resolved.face[0] - ox)
+        item = tops.get(light.get("id"))
+        if item is not None:
+            light["top_y_mm"] = _r(item.y)
+            light["top_angle_deg"] = _r(item.rot)
+        else:
+            light["top_y_mm"] = _r(resolved.face[1] - oy)
+            light["top_angle_deg"] = _r(0.0 if resolved.spec.top_angle_deg is None else float(resolved.spec.top_angle_deg))
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]
@@ -319,4 +344,5 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
 
 
 __all__ = ["read_layout_spec", "build_layout", "layout_to_dict", "fill_layout_slides", "layout_preview",
+           "clear_libraries",
            "stage_scene", "resolve_svg_root"]

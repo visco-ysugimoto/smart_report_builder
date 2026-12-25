@@ -38,6 +38,19 @@ Future<String> resolveOpticalLayoutSpecPath(String reportDirectory) async {
 
 const opticalBaseWork = 'ワーク';
 
+const opticalLightXyWork = 'work';
+const opticalLightXyCamera = 'camera';
+
+String normalizeLightXyOrigin(String? raw) {
+  return raw == opticalLightXyCamera ? opticalLightXyCamera : opticalLightXyWork;
+}
+
+/// カメラの取り付け向き。0、90、180 以外は通常。
+int normalizeCameraOrientation(int? raw) {
+  if (raw == 90 || raw == 180) return raw!;
+  return 0;
+}
+
 /// 照明種類を front / backlight に揃える（旧 coaxial / other も front）。
 String normalizeLightKind(String? raw) {
   switch ((raw ?? '').trim().toLowerCase()) {
@@ -159,6 +172,9 @@ class OpticalSpec {
       if (previous == null) continue;
       light.distanceMm = previous.distanceMm;
       light.angleDeg = previous.angleDeg;
+      light.xMm = previous.xMm;
+      light.yMm = previous.yMm;
+      light.topAngleDeg = previous.topAngleDeg;
       light.kind = previous.kind;
       if (previous.base == opticalBaseWork ||
           equipment.camerasOf(light.stage).any((camera) => camera.id == previous.base)) {
@@ -202,6 +218,7 @@ class OpticalStage {
     this.workWidthMm,
     this.slideName,
     this.areaPt,
+    this.lightXyOrigin = opticalLightXyWork,
   }) : params = params ?? [],
        views = views ?? ['front'];
 
@@ -212,6 +229,7 @@ class OpticalStage {
   double? workWidthMm;
   String? slideName;
   List<double>? areaPt;
+  String lightXyOrigin;
 
   bool get showsFront => views.contains('front');
   bool get showsTop => views.contains('top');
@@ -229,6 +247,7 @@ class OpticalStage {
       workWidthMm: _asDouble(json['work_width_mm']),
       slideName: _asString(json['slide_name']),
       areaPt: area == null ? null : _asDoubleList(area),
+      lightXyOrigin: normalizeLightXyOrigin(_asString(json['light_xy_origin'])),
     );
   }
 
@@ -241,6 +260,7 @@ class OpticalStage {
       'work_width_mm': workWidthMm,
       'slide_name': slideName,
       'area_pt': areaPt,
+      'light_xy_origin': lightXyOrigin,
     };
   }
 
@@ -291,7 +311,7 @@ class OpticalCamera {
   double? tiltDeg;
   double? offsetXMm;
 
-  /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転。
+  /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転、180 = 反転。
   int orientation;
   List<String> flags;
 
@@ -310,7 +330,7 @@ class OpticalCamera {
       wdCatalogMm: _asDouble(json['wd_catalog_mm']),
       tiltDeg: _asDouble(json['tilt_deg']),
       offsetXMm: _asDouble(json['offset_x_mm']),
-      orientation: _asInt(json['orientation']) == 90 ? 90 : 0,
+      orientation: normalizeCameraOrientation(_asInt(json['orientation'])),
       flags: _asStringList(json['flags']),
     );
   }
@@ -344,6 +364,9 @@ class OpticalLight {
     this.kind = 'front',
     this.distanceMm,
     this.angleDeg,
+    this.xMm,
+    this.yMm,
+    this.topAngleDeg,
     this.tableModel,
     this.name = '',
     List<String>? flags,
@@ -357,6 +380,9 @@ class OpticalLight {
   String kind;
   double? distanceMm;
   double? angleDeg;
+  double? xMm;
+  double? yMm;
+  double? topAngleDeg;
   String? tableModel;
   String name;
   List<String> flags;
@@ -371,6 +397,9 @@ class OpticalLight {
       kind: normalizeLightKind(_asString(json['kind'])),
       distanceMm: _asDouble(json['distance_mm']),
       angleDeg: _asDouble(json['angle_deg']),
+      xMm: _asDouble(json['x_mm']),
+      yMm: _asDouble(json['y_mm']),
+      topAngleDeg: _asDouble(json['top_angle_deg']),
       tableModel: _asString(json['table_model']),
       name: _asString(json['name']) ?? '',
       flags: _asStringList(json['flags']),
@@ -387,6 +416,9 @@ class OpticalLight {
       'kind': kind,
       'distance_mm': distanceMm,
       'angle_deg': angleDeg,
+      'x_mm': xMm,
+      'y_mm': yMm,
+      'top_angle_deg': topAngleDeg,
       'table_model': tableModel,
       'name': name,
       'flags': flags,
@@ -400,12 +432,37 @@ class ResolvedCamera {
     this.wdMm,
     this.wdSource = '',
     this.offsetXMm,
+    this.focusXMm,
+    this.focusYMm,
   });
 
   final double? tiltDeg;
   final double? wdMm;
   final String wdSource;
   final double? offsetXMm;
+  final double? focusXMm;
+  final double? focusYMm;
+}
+
+/// 基準を替えても照明の実位置は変えず、入力済みの X/Y だけ新しい原点へ換算する。
+void rebaseLightXy({
+  required OpticalLight light,
+  required String fromOrigin,
+  required String toOrigin,
+  required double focusX,
+  required double focusY,
+}) {
+  if (fromOrigin == toOrigin) return;
+  double originX(String origin) =>
+      origin == opticalLightXyCamera && light.base != opticalBaseWork ? focusX : 0;
+  double originY(String origin) =>
+      origin == opticalLightXyCamera && light.base != opticalBaseWork ? focusY : 0;
+  if (light.xMm != null) {
+    light.xMm = light.xMm! + originX(fromOrigin) - originX(toOrigin);
+  }
+  if (light.yMm != null) {
+    light.yMm = light.yMm! + originY(fromOrigin) - originY(toOrigin);
+  }
 }
 
 class ResolvedLight {
@@ -414,6 +471,9 @@ class ResolvedLight {
     this.lwdMm,
     this.lwdSource = '',
     this.angleDeg,
+    this.topXMm,
+    this.topYMm,
+    this.topAngleDeg,
   });
 
   final double? distanceMm;
@@ -421,6 +481,10 @@ class ResolvedLight {
   final double? lwdMm;
   final String lwdSource;
   final double? angleDeg;
+  /// 平面図の照明中心。空欄セルの薄い表示用。
+  final double? topXMm;
+  final double? topYMm;
+  final double? topAngleDeg;
 
   /// 空欄ヒントに出す値。lwd_mm があれば優先し、なければ distance_mm。
   double? get resolvedLwdMm => lwdMm ?? distanceMm;
@@ -451,6 +515,8 @@ class StagePreview {
         wdMm: _asDouble(item['wd_mm']),
         wdSource: _asString(item['wd_source']) ?? '',
         offsetXMm: _asDouble(item['offset_x_mm']),
+        focusXMm: _focusComponent(item['focus'], 0) ?? _asDouble(item['offset_x_mm']),
+        focusYMm: _focusComponent(item['focus'], 1) ?? 0,
       );
     }
     final lights = <String, ResolvedLight>{};
@@ -462,6 +528,9 @@ class StagePreview {
         lwdMm: _asDouble(item['lwd_mm']),
         lwdSource: _asString(item['lwd_source']) ?? '',
         angleDeg: _asDouble(item['angle_deg']),
+        topXMm: _asDouble(item['top_x_mm']),
+        topYMm: _asDouble(item['top_y_mm']),
+        topAngleDeg: _asDouble(item['top_angle_deg']),
       );
     }
     return StagePreview(
@@ -611,6 +680,7 @@ void resetStageInputs(OpticalSpec spec, String stageName) {
   stage.params = [];
   stage.views = ['front'];
   stage.workWidthMm = null;
+  stage.lightXyOrigin = opticalLightXyWork;
   for (final camera in spec.camerasOf(stageName)) {
     camera.tiltDeg = null;
     camera.wdMm = null;
@@ -620,6 +690,9 @@ void resetStageInputs(OpticalSpec spec, String stageName) {
   for (final light in spec.lightsOf(stageName)) {
     light.distanceMm = null;
     light.angleDeg = null;
+    light.xMm = null;
+    light.yMm = null;
+    light.topAngleDeg = null;
   }
 }
 
@@ -654,6 +727,11 @@ int? _asInt(Object? value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value.trim());
   return null;
+}
+
+double? _focusComponent(Object? value, int index) {
+  if (value is! List || index >= value.length) return null;
+  return _asDouble(value[index]);
 }
 
 double? _asDouble(Object? value) {

@@ -3332,6 +3332,12 @@ abstract class AppLocalizations {
   /// **'90°'**
   String get layoutOrientationRot90;
 
+  /// No description provided for @layoutOrientationRot180.
+  ///
+  /// In ja, this message translates to:
+  /// **'180°'**
+  String get layoutOrientationRot180;
+
   /// No description provided for @layoutFlags.
   ///
   /// In ja, this message translates to:
@@ -3361,6 +3367,48 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'LWD mm'**
   String get layoutLwd;
+
+  /// No description provided for @layoutLightX.
+  ///
+  /// In ja, this message translates to:
+  /// **'X mm'**
+  String get layoutLightX;
+
+  /// No description provided for @layoutLightY.
+  ///
+  /// In ja, this message translates to:
+  /// **'Y mm'**
+  String get layoutLightY;
+
+  /// No description provided for @layoutLightSideAngle.
+  ///
+  /// In ja, this message translates to:
+  /// **'側面角度°'**
+  String get layoutLightSideAngle;
+
+  /// No description provided for @layoutLightTopAngle.
+  ///
+  /// In ja, this message translates to:
+  /// **'上面θ°'**
+  String get layoutLightTopAngle;
+
+  /// No description provided for @layoutLightXyOrigin.
+  ///
+  /// In ja, this message translates to:
+  /// **'照明全体のXY基準'**
+  String get layoutLightXyOrigin;
+
+  /// No description provided for @layoutLightXyWork.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーク中心'**
+  String get layoutLightXyWork;
+
+  /// No description provided for @layoutLightXyCamera.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラ（WD地点）'**
+  String get layoutLightXyCamera;
 
   /// No description provided for @layoutKindFront.
   ///
@@ -3482,11 +3530,41 @@ abstract class AppLocalizations {
   /// **'配置'**
   String get layoutSectionPlacement;
 
+  /// No description provided for @layoutSectionLightPlace.
+  ///
+  /// In ja, this message translates to:
+  /// **'照明の位置'**
+  String get layoutSectionLightPlace;
+
   /// No description provided for @layoutSectionDisplay.
   ///
   /// In ja, this message translates to:
   /// **'表示'**
   String get layoutSectionDisplay;
+
+  /// No description provided for @layoutGroupPosition.
+  ///
+  /// In ja, this message translates to:
+  /// **'位置'**
+  String get layoutGroupPosition;
+
+  /// No description provided for @layoutGroupMount.
+  ///
+  /// In ja, this message translates to:
+  /// **'取り付け'**
+  String get layoutGroupMount;
+
+  /// No description provided for @layoutGroupSide.
+  ///
+  /// In ja, this message translates to:
+  /// **'側面図'**
+  String get layoutGroupSide;
+
+  /// No description provided for @layoutGroupTop.
+  ///
+  /// In ja, this message translates to:
+  /// **'上面図'**
+  String get layoutGroupTop;
 
   /// No description provided for @layoutZoomIn.
   ///

@@ -3,7 +3,8 @@
 図の置き場所(svg_cache)の形:  <root>/<分類>/<型式>_<図番>.svg
   分類 = cam_svg(カメラ) / cable_svg(ケーブル) / led_svg(照明) / lens_svg(レンズ)
   旧名(*_svg13 / svg13_raymac / svg13 / svg13_extra)も読む(互換)。
-  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)
+  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)。
+  照明の新しい並び: 1 = 側面、2 = 正面、3 = 上面。平面図の照明は light_top_part() で選ぶ。
 図の中の目印(グループ id):
   JOIN_MARK(マゼンタ, 結合) / TIP_MARK(シアン, レンズ先端) / LIGHT_MARK(緑, 発光面) / CABLE_MARK(オレンジ, ケーブル)
   目印 = 長方形(位置) + 三角(向き)。位置 = 長方形の中心、向き = 長方形の中心 → 三角の中心。
@@ -400,14 +401,45 @@ class Resolved:
 
 
 class PartLibrary:
-    """svg_cache を読む。図は一度だけ読んでとっておく。"""
+    """svg_cache を読む。図は一度だけ読んでとっておく。
+
+    リスト同期は別プロセスで svg_cache を差し替えるため、sync_result.json の
+    更新時刻が変わったらキャッシュを捨てる。見つからなかった型式はキャッシュせず、
+    同期後の再試行で拾えるようにする。
+    """
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
         if not self.root.is_dir():
             raise FileNotFoundError(f"部品図のフォルダが見つかりません: {self.root}")
-        self._parts: dict[tuple[str, int], Part | None] = {}
+        self._parts: dict[tuple[str, int], Part] = {}
         self._index: dict[str, list[str]] | None = None
+        self._stamp: float | None = None
+
+    def _cache_stamp(self) -> float:
+        stamp = self.root / "sync_result.json"
+        try:
+            if stamp.is_file():
+                return stamp.stat().st_mtime
+        except OSError:
+            pass
+        return 0.0
+
+    def _refresh_if_stale(self) -> None:
+        stamp = self._cache_stamp()
+        if self._stamp is None:
+            self._stamp = stamp
+            return
+        if stamp != self._stamp:
+            self._parts.clear()
+            self._index = None
+            self._stamp = stamp
+
+    def invalidate(self) -> None:
+        """手動で部品図キャッシュを捨てる(テスト・明示リロード用)。"""
+        self._parts.clear()
+        self._index = None
+        self._stamp = None
 
     def find_svg(self, model: str, fig: int) -> Path | None:
         for sub in SUBFOLDERS:
@@ -417,11 +449,17 @@ class PartLibrary:
         return None
 
     def part(self, model: str, fig: int = 1) -> Part | None:
+        self._refresh_if_stale()
         key = (model, int(fig))
-        if key not in self._parts:
-            p = self.find_svg(model, int(fig)) if model else None
-            self._parts[key] = parse_part(p, f"{model}|{fig}") if p else None
-        return self._parts[key]
+        hit = self._parts.get(key)
+        if hit is not None:
+            return hit
+        path = self.find_svg(model, int(fig)) if model else None
+        if path is None:
+            return None
+        parsed = parse_part(path, f"{model}|{fig}")
+        self._parts[key] = parsed
+        return parsed
 
     def rear_part(self, model: str) -> Part | None:
         """カメラの背面図 = JOIN の目印がない、番号の最も大きい図(8→2)。"""
@@ -431,6 +469,28 @@ class PartLibrary:
                 return p
         return None
 
+    def light_top_part(self, model: str) -> tuple[Part | None, int]:
+        """平面図に使う照明の図。(図, 図番)。省略時は (None, 0)。
+
+        4〜8 図のセット品は従来どおり図 2(LIGHT 付きなら省略)。
+        1〜3 図は、図 3 が上面図(LIGHT 付き)なら図 3、
+        古い並びで図 2 に LIGHT が無ければ図 2。上面図が無ければ省略。
+        """
+        self._refresh_if_stale()
+        extra = any(self.find_svg(model, fig) is not None for fig in range(4, 9))
+        p2 = self.part(model, 2)
+        if extra:
+            if p2 is not None and not p2.has(LIGHT):
+                return p2, 2
+            return None, 0
+        p3 = self.part(model, 3)
+        fig2_open_for_top = p2 is None or p2.has(LIGHT)
+        if p3 is not None and p3.has(LIGHT) and fig2_open_for_top:
+            return p3, 3
+        if p2 is not None and not p2.has(LIGHT):
+            return p2, 2
+        return None, 0
+
     def side_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
         """正面図に使うカメラの図番。90° 回転のとき、図 2 も JOIN 付きの側面図ならそれを使う。"""
         if orientation == 90 and fig == 1:
@@ -439,8 +499,20 @@ class PartLibrary:
                 return 2
         return fig
 
+    def top_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
+        """傾いたカメラの平面図に使う図番。側面図とは反対の面を見せる。
+        図 1 と図 2 がどちらも JOIN 付きなら、側面図が図 1 のときは図 2、図 2 のときは図 1。
+        反対の図が無ければ側面図と同じ図番。"""
+        side = self.side_fig(model, fig, orientation)
+        other = 1 if side == 2 else 2
+        p = self.part(model, other)
+        if other != side and p is not None and p.has(JOIN):
+            return other
+        return side
+
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
+        self._refresh_if_stale()
         if self._index is None:
             cams = set(self._names("cam_svg")) | set(self._names("cam_svg13"))
             cables = set(self._names("cable_svg")) | set(self._names("cable_svg13"))

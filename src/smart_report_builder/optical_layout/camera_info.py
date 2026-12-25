@@ -177,7 +177,8 @@ def _write_plain_lines(shape, lines: list[str], font_pt: float) -> None:
     if properties is None:
         properties = etree.Element(qn("a:bodyPr"))
         body.insert(0, properties)
-    properties.set("wrap", "square")
+    # プレビューは 1 行のまま描く。枠より長い型名も折り返さず、配置側でその幅を避ける
+    properties.set("wrap", "none")
     for key in ("lIns", "tIns", "rIns", "bIns"):
         properties.set(key, "0")
     # autofit があると文字サイズが狂うので外す

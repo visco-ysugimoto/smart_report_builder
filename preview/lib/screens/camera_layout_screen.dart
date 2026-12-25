@@ -21,6 +21,7 @@ class CameraLayoutScreen extends StatefulWidget {
     required this.pythonExecutable,
     this.run,
     this.initialSpec,
+    this.settings,
     this.embedded = false,
     this.canContinue = false,
     this.continuing = false,
@@ -39,6 +40,9 @@ class CameraLayoutScreen extends StatefulWidget {
 
   /// テスト用。あるときはファイルを読まず、この仕様で開く。
   final OpticalSpec? initialSpec;
+
+  /// テスト用。省略時は [AppSettings.instance]。
+  final AppSettings? settings;
 
   /// タブの中に置くとき、独自の AppBar は出さない。
   final bool embedded;
@@ -86,9 +90,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     return path;
   }
 
+  AppSettings get _appSettings => widget.settings ?? AppSettings.instance;
+
   @override
   void initState() {
     super.initState();
+    _appSettings.addListener(_onAppSettingsChanged);
     final initial = widget.initialSpec;
     if (initial != null) {
       _spec = initial;
@@ -101,10 +108,28 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
 
   @override
   void dispose() {
+    _appSettings.removeListener(_onAppSettingsChanged);
     _debounce?.cancel();
     _previewTransform.dispose();
     _disposeFields();
     super.dispose();
+  }
+
+  /// 設定画面で色を保存したとき、開いている仕様へ書き、プレビューを作り直す。
+  void _onAppSettingsChanged() {
+    final spec = _spec;
+    if (!mounted || spec == null || _appearanceMatches(spec)) return;
+    _applyAppearance(spec);
+    if (_loading || _writing || _invalidFields) return;
+    unawaited(_saveAndPreview());
+  }
+
+  bool _appearanceMatches(OpticalSpec spec) {
+    final next = _appSettings.defaults.layoutAppearance();
+    if (spec.appearance.length != next.length) return false;
+    return next.entries.every(
+      (entry) => spec.appearance[entry.key] == entry.value,
+    );
   }
 
   void _resetPreviewZoom() {
@@ -123,13 +148,15 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   Future<OpticalCommandResult> _run(List<String> args) {
     final runner = widget.run;
     if (runner != null) return runner(args);
-    return reportSession.run(widget.pythonExecutable, args).then(
-      (result) => OpticalCommandResult(
-        result.exitCode,
-        '${result.stdout}',
-        '${result.stderr}',
-      ),
-    );
+    return reportSession
+        .run(widget.pythonExecutable, args)
+        .then(
+          (result) => OpticalCommandResult(
+            result.exitCode,
+            '${result.stdout}',
+            '${result.stderr}',
+          ),
+        );
   }
 
   Future<void> _load() async {
@@ -143,7 +170,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       final specPath = await _ensureSpecPath();
       final file = File(specPath);
       OpticalSpec spec;
-      if (await file.exists() && (await file.readAsString()).trim().isNotEmpty) {
+      if (await file.exists() &&
+          (await file.readAsString()).trim().isNotEmpty) {
         spec = OpticalSpec.fromJson(
           decodeCommandJson(await file.readAsString()),
         );
@@ -211,10 +239,18 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       temporary = await Directory.systemTemp.createTemp('srb-equipment-');
       final file = File('${temporary.path}${Platform.pathSeparator}spec.json');
       final result = await _run([
-        'layout-spec', '--xlsm', widget.xlsmPath, '--svg-root', widget.svgRoot, '--out', file.path,
+        'layout-spec',
+        '--xlsm',
+        widget.xlsmPath,
+        '--svg-root',
+        widget.svgRoot,
+        '--out',
+        file.path,
       ]);
       if (result.exitCode != 0) throw OpticalLayoutException(result.stderr);
-      final equipment = OpticalSpec.fromJson(decodeCommandJson(await file.readAsString()));
+      final equipment = OpticalSpec.fromJson(
+        decodeCommandJson(await file.readAsString()),
+      );
       if (!mounted) return;
       final before = current.equipmentLabels;
       final after = equipment.equipmentLabels;
@@ -226,17 +262,26 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(l10n.layoutReload),
-          content: SingleChildScrollView(child: Text(changes.isEmpty
-              ? l10n.equipmentUnchanged
-              : changes.join('\n'))),
+          content: SingleChildScrollView(
+            child: Text(
+              changes.isEmpty ? l10n.equipmentUnchanged : changes.join('\n'),
+            ),
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.layoutReload)),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.layoutReload),
+            ),
           ],
         ),
       );
       if (apply != true || !mounted) return;
       final merged = current.withEquipment(equipment);
+      _applyAppearance(merged);
       await _persistSpec(merged);
       if (!mounted) return;
       final nextStage = merged.stageNamed(_stageName ?? '') == null
@@ -271,10 +316,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   TextEditingController _field(String key, String initial) {
-    return _fields.putIfAbsent(
-      key,
-      () => TextEditingController(text: initial),
-    );
+    return _fields.putIfAbsent(key, () => TextEditingController(text: initial));
   }
 
   void _setField(String key, String text) {
@@ -309,6 +351,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     for (final light in spec.lightsOf(name)) {
       _setField('dist-${light.id}', formatOptionalNumber(light.distanceMm));
       _setField('lang-${light.id}', formatOptionalNumber(light.angleDeg));
+      _setField('lx-${light.id}', formatOptionalNumber(light.xMm));
+      _setField('ly-${light.id}', formatOptionalNumber(light.yMm));
+      _setField('ltop-${light.id}', formatOptionalNumber(light.topAngleDeg));
     }
   }
 
@@ -323,18 +368,19 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       stage.params = encodeSpacing(_fields['spacing']?.text ?? '');
     } else {
       final cameras = spec.camerasOf(name);
-      stage.params = encodeStageAngles(
-        [
-          for (var index = 0; index < cameras.length; index++)
-            _fields['angle-$index']?.text ?? '',
-        ],
-        defaultAngles(stage.pattern, cameras.length),
-      );
+      stage.params = encodeStageAngles([
+        for (var index = 0; index < cameras.length; index++)
+          _fields['angle-$index']?.text ?? '',
+      ], defaultAngles(stage.pattern, cameras.length));
     }
     for (final camera in spec.camerasOf(name)) {
-      camera.tiltDeg = parseOptionalNumber(_fields['tilt-${camera.id}']?.text ?? '');
+      camera.tiltDeg = parseOptionalNumber(
+        _fields['tilt-${camera.id}']?.text ?? '',
+      );
       camera.wdMm = parseOptionalNumber(_fields['wd-${camera.id}']?.text ?? '');
-      camera.offsetXMm = parseOptionalNumber(_fields['x-${camera.id}']?.text ?? '');
+      camera.offsetXMm = parseOptionalNumber(
+        _fields['x-${camera.id}']?.text ?? '',
+      );
     }
     for (final light in spec.lightsOf(name)) {
       light.distanceMm = parseOptionalNumber(
@@ -343,10 +389,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       light.angleDeg = parseOptionalNumber(
         _fields['lang-${light.id}']?.text ?? '',
       );
+      light.xMm = parseOptionalNumber(_fields['lx-${light.id}']?.text ?? '');
+      light.yMm = parseOptionalNumber(_fields['ly-${light.id}']?.text ?? '');
+      light.topAngleDeg = parseOptionalNumber(
+        _fields['ltop-${light.id}']?.text ?? '',
+      );
     }
   }
 
-  bool get _invalidFields => _fields.values.any((field) => invalidOpticalNumber(field.text));
+  bool get _invalidFields =>
+      _fields.values.any((field) => invalidOpticalNumber(field.text));
 
   void _scheduleSave() {
     _debounce?.cancel();
@@ -360,7 +412,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   void _applyAppearance(OpticalSpec spec) {
-    spec.applyAppearance(AppSettings.instance.defaults.layoutAppearance());
+    spec.applyAppearance(_appSettings.defaults.layoutAppearance());
   }
 
   Future<void> _persistSpec(OpticalSpec spec) {
@@ -370,7 +422,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       final file = File(path);
       final temporary = await file.parent.createTemp('.optical-');
       try {
-        final staged = File('${temporary.path}${Platform.pathSeparator}spec.json');
+        final staged = File(
+          '${temporary.path}${Platform.pathSeparator}spec.json',
+        );
         await staged.writeAsString(snapshot, flush: true);
         await staged.rename(file.path);
       } finally {
@@ -498,7 +552,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   void _setPattern(String pattern) {
     final spec = _spec;
     final stage = _currentStage;
-    if (spec == null || stage == null || stage.pattern == pattern || _invalidFields) return;
+    if (spec == null ||
+        stage == null ||
+        stage.pattern == pattern ||
+        _invalidFields)
+      return;
     _applyFields();
     stage.pattern = pattern;
     stage.params = [];
@@ -605,55 +663,52 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final l10n = AppLocalizations.of(context);
     final spec = _spec;
     final body = _loading
-          ? Center(child: Text(l10n.layoutLoading))
-          : spec == null || spec.stages.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    NoticeBanner(
-                      kind: _error != null ? NoticeKind.error : NoticeKind.info,
-                      message: _error ?? l10n.layoutNoStages,
+        ? Center(child: Text(l10n.layoutLoading))
+        : spec == null || spec.stages.isEmpty
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NoticeBanner(
+                    kind: _error != null ? NoticeKind.error : NoticeKind.info,
+                    message: _error ?? l10n.layoutNoStages,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => unawaited(_load()),
+                      child: Text(l10n.layoutReload),
                     ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () => unawaited(_load()),
-                        child: Text(l10n.layoutReload),
-                      ),
-                    ],
+                  ],
+                ],
+              ),
+            ),
+          )
+        : Column(
+            children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: NoticeBanner(kind: NoticeKind.error, message: _error!),
+                ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _StageList(
+                      stages: spec.stages,
+                      selected: _stageName,
+                      onSelect: (name) => unawaited(_selectStage(name)),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: _editor(context, spec)),
                   ],
                 ),
               ),
-            )
-          : Column(
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: NoticeBanner(
-                      kind: NoticeKind.error,
-                      message: _error!,
-                    ),
-                  ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _StageList(
-                        stages: spec.stages,
-                        selected: _stageName,
-                        onSelect: (name) => unawaited(_selectStage(name)),
-                      ),
-                      const VerticalDivider(width: 1),
-                      Expanded(child: _editor(context, spec)),
-                    ],
-                  ),
-                ),
-              ],
-            );
+            ],
+          );
     if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(AppLocalizations.of(context).layoutTitle)),
@@ -670,7 +725,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     final lights = spec.lightsOf(stage.name);
     // プレビュー前の書き込みは、見た目を確認できないまま確定するため無効にする
     final canEdit = !_writing && !_loading;
-    final canWrite = canEdit && !_invalidFields && !_previewing && _preview != null;
+    final canWrite =
+        canEdit && !_invalidFields && !_previewing && _preview != null;
     final layoutWriteReason = () {
       if (_writing || _loading) return null;
       if (_previewing) return l10n.layoutWriteNeedsPreview;
@@ -678,8 +734,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       if (_preview == null) return l10n.layoutWriteNoPreview;
       return null;
     }();
-    final nextEnabled =
-        canEdit && !widget.continuing && widget.canContinue;
+    final nextEnabled = canEdit && !widget.continuing && widget.canContinue;
     final layoutNextReason = () {
       if (_writing || _loading || widget.continuing) return null;
       if (!canEdit) return null;
@@ -693,9 +748,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _sectionCard(
-              child: _stageSettings(l10n, spec, stage, cameras),
-            ),
+            _sectionCard(child: _stageSettings(l10n, spec, stage, cameras)),
             const SizedBox(height: 12),
             _sectionCard(
               title: l10n.layoutCameras,
@@ -753,7 +806,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 IconButton(
                   tooltip: l10n.layoutReload,
                   icon: const Icon(Icons.refresh),
-                  onPressed: canEdit && !_invalidFields ? _reloadEquipment : null,
+                  onPressed: canEdit && !_invalidFields
+                      ? _reloadEquipment
+                      : null,
                 ),
                 const Spacer(),
                 if (_previewing || _writing || widget.continuing)
@@ -858,7 +913,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       children: [
         Text(stage.name, style: theme.textTheme.titleMedium),
         const SizedBox(height: 14),
-        Text(l10n.layoutSectionPlacement, style: theme.textTheme.labelLarge),
+        _groupLabel(theme, l10n.layoutSectionPlacement),
         const SizedBox(height: 10),
         Wrap(
           spacing: 12,
@@ -911,14 +966,60 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 ),
             _NumberField(
               label: l10n.layoutWorkWidth,
-              controller: _field('work', formatOptionalNumber(stage.workWidthMm)),
+              controller: _field(
+                'work',
+                formatOptionalNumber(stage.workWidthMm),
+              ),
               hint: formatOptionalNumber(spec.workWidthMm),
               onChanged: (_) => _scheduleSave(),
             ),
           ],
         ),
         const SizedBox(height: 16),
-        Text(l10n.layoutSectionDisplay, style: theme.textTheme.labelLarge),
+        _groupLabel(theme, l10n.layoutSectionLightPlace),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: 240,
+          child: DropdownButtonFormField<String>(
+            key: const Key('layout-light-xy-origin'),
+            initialValue: normalizeLightXyOrigin(stage.lightXyOrigin),
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.layoutLightXyOrigin),
+            items: [
+              DropdownMenuItem(
+                value: opticalLightXyWork,
+                child: Text(l10n.layoutLightXyWork),
+              ),
+              DropdownMenuItem(
+                value: opticalLightXyCamera,
+                child: Text(l10n.layoutLightXyCamera),
+              ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              final previous = normalizeLightXyOrigin(stage.lightXyOrigin);
+              final next = normalizeLightXyOrigin(value);
+              if (previous == next) return;
+              _applyFields();
+              for (final light in spec.lightsOf(stage.name)) {
+                final camera = _preview?.cameras[light.base];
+                rebaseLightXy(
+                  light: light,
+                  fromOrigin: previous,
+                  toOrigin: next,
+                  focusX: camera?.focusXMm ?? camera?.offsetXMm ?? 0,
+                  focusY: camera?.focusYMm ?? 0,
+                );
+              }
+              stage.lightXyOrigin = next;
+              _syncStageFields();
+              setState(() {});
+              _scheduleSave();
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        _groupLabel(theme, l10n.layoutSectionDisplay),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -960,83 +1061,103 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   Widget _cameraTable(AppLocalizations l10n, List<OpticalCamera> cameras) {
-    return _scrollableLayoutTable(
-      const {
-        // Yu Gothic UI などで入力装飾が狭幅列にはみ出さないよう余裕を取る。
-        0: FixedColumnWidth(96),
-        1: FixedColumnWidth(168),
-        2: FixedColumnWidth(132),
-        3: FixedColumnWidth(116),
-        4: FixedColumnWidth(116),
-        5: FixedColumnWidth(116),
-        6: FixedColumnWidth(156),
-        7: FixedColumnWidth(160),
-      },
-      [
-        _headerCells([
-          l10n.layoutId,
-          l10n.layoutCameraModel,
-          l10n.layoutLensModel,
-          l10n.layoutTilt,
-          l10n.layoutWd,
-          l10n.layoutOffsetX,
-          l10n.layoutOrientation,
-          l10n.layoutFlags,
-        ]),
-        for (final camera in cameras)
-          [
-            _cellText(camera.id),
-            _cellText(camera.cameraModel),
-            _cellText(camera.lensModel),
-            _inlineNumber(context,
-              _field('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg)),
-              hint: _hint(_preview?.cameras[camera.id]?.tiltDeg),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('wd-${camera.id}', formatOptionalNumber(camera.wdMm)),
-              hint: _hint(_preview?.cameras[camera.id]?.wdMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('x-${camera.id}', formatOptionalNumber(camera.offsetXMm)),
-              hint: _hint(_preview?.cameras[camera.id]?.offsetXMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            Padding(
-              key: ValueKey(
-                'layout-orientation-host-${camera.id}:${camera.orientation}',
-              ),
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<int>(
-                key: Key('layout-orientation-${camera.id}'),
-                isExpanded: true,
-                initialValue: camera.orientation == 90 ? 90 : 0,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 0,
-                    child: Text(l10n.layoutOrientationNormal),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < cameras.length; index++) ...[
+          if (index > 0) const SizedBox(height: 10),
+          _itemCard(
+            theme,
+            title: cameras[index].id,
+            details: [
+              '${l10n.layoutCameraModel}  ${cameras[index].cameraModel}',
+              '${l10n.layoutLensModel}  ${cameras[index].lensModel}',
+            ],
+            flags: cameras[index].flags,
+            children: [
+              _groupLabel(theme, l10n.layoutGroupPosition),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutTilt,
+                    controller: _field(
+                      'tilt-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].tiltDeg),
+                    ),
+                    hint: _hint(_preview?.cameras[cameras[index].id]?.tiltDeg),
+                    onChanged: (_) => _scheduleSave(),
                   ),
-                  DropdownMenuItem(
-                    value: 90,
-                    child: Text(l10n.layoutOrientationRot90),
+                  _NumberField(
+                    label: l10n.layoutWd,
+                    controller: _field(
+                      'wd-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].wdMm),
+                    ),
+                    hint: _hint(_preview?.cameras[cameras[index].id]?.wdMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutOffsetX,
+                    controller: _field(
+                      'x-${cameras[index].id}',
+                      formatOptionalNumber(cameras[index].offsetXMm),
+                    ),
+                    hint: _hint(
+                      _preview?.cameras[cameras[index].id]?.offsetXMm,
+                    ),
+                    onChanged: (_) => _scheduleSave(),
                   ),
                 ],
-                onChanged: (value) {
-                  if (value == null || value == camera.orientation) return;
-                  camera.orientation = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
               ),
-            ),
-            _flagText(camera.flags.join('\n')),
-          ],
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutOrientation),
+              const SizedBox(height: 8),
+              SizedBox(
+                key: ValueKey(
+                  'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',
+                ),
+                width: 180,
+                child: DropdownButtonFormField<int>(
+                  key: Key('layout-orientation-${cameras[index].id}'),
+                  isExpanded: true,
+                  initialValue: normalizeCameraOrientation(
+                    cameras[index].orientation,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: l10n.layoutOrientation,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 0,
+                      child: Text(l10n.layoutOrientationNormal),
+                    ),
+                    DropdownMenuItem(
+                      value: 90,
+                      child: Text(l10n.layoutOrientationRot90),
+                    ),
+                    DropdownMenuItem(
+                      value: 180,
+                      child: Text(l10n.layoutOrientationRot180),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null || value == cameras[index].orientation) {
+                      return;
+                    }
+                    cameras[index].orientation = value;
+                    setState(() {});
+                    _scheduleSave();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1056,95 +1177,193 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
         bases.contains(light.base) ? light.base : opticalBaseWork;
     String kindValue(OpticalLight light) =>
         light.kind == 'backlight' ? 'backlight' : 'front';
-    return _scrollableLayoutTable(
-      const {
-        0: FixedColumnWidth(116),
-        1: FixedColumnWidth(148),
-        2: FixedColumnWidth(148),
-        3: FixedColumnWidth(140),
-        4: FixedColumnWidth(116),
-        5: FixedColumnWidth(116),
-        6: FixedColumnWidth(160),
-      },
-      [
-        _headerCells([
-          l10n.layoutId,
-          l10n.layoutLightModel,
-          l10n.layoutBase,
-          l10n.layoutKind,
-          l10n.layoutLwd,
-          l10n.layoutTilt,
-          l10n.layoutFlags,
-        ]),
-        for (final light in lights)
-          [
-            _cellText(light.id),
-            _cellText(light.model),
-            Padding(
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<String>(
-                key: Key('layout-base-${light.id}:${baseValue(light)}'),
-                isExpanded: true,
-                initialValue: baseValue(light),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  for (final base in bases)
-                    DropdownMenuItem(value: base, child: Text(base)),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  light.base = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: DropdownButtonFormField<String>(
-                key: Key('layout-kind-${light.id}:${kindValue(light)}'),
-                isExpanded: true,
-                initialValue: kindValue(light),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'front',
-                    child: Text(l10n.layoutKindFront),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < lights.length; index++) ...[
+          if (index > 0) const SizedBox(height: 10),
+          _itemCard(
+            theme,
+            title: lights[index].id,
+            details: ['${l10n.layoutLightModel}  ${lights[index].model}'],
+            flags: lights[index].flags,
+            children: [
+              _groupLabel(theme, l10n.layoutGroupMount),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: 180,
+                    child: DropdownButtonFormField<String>(
+                      key: Key(
+                        'layout-base-${lights[index].id}:${baseValue(lights[index])}',
+                      ),
+                      isExpanded: true,
+                      initialValue: baseValue(lights[index]),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: l10n.layoutBase,
+                      ),
+                      items: [
+                        for (final base in bases)
+                          DropdownMenuItem(value: base, child: Text(base)),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        lights[index].base = value;
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                    ),
                   ),
-                  DropdownMenuItem(
-                    value: 'backlight',
-                    child: Text(l10n.layoutKindBacklight),
+                  SizedBox(
+                    width: 180,
+                    child: DropdownButtonFormField<String>(
+                      key: Key(
+                        'layout-kind-${lights[index].id}:${kindValue(lights[index])}',
+                      ),
+                      isExpanded: true,
+                      initialValue: kindValue(lights[index]),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: l10n.layoutKind,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'front',
+                          child: Text(l10n.layoutKindFront),
+                        ),
+                        DropdownMenuItem(
+                          value: 'backlight',
+                          child: Text(l10n.layoutKindBacklight),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        lights[index].kind = value;
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                    ),
                   ),
                 ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  light.kind = value;
-                  setState(() {});
-                  _scheduleSave();
-                },
               ),
-            ),
-            _inlineNumber(context,
-              _field('dist-${light.id}', formatOptionalNumber(light.distanceMm)),
-              hint: _hint(_preview?.lights[light.id]?.resolvedLwdMm),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _inlineNumber(context,
-              _field('lang-${light.id}', formatOptionalNumber(light.angleDeg)),
-              hint: _hint(_preview?.lights[light.id]?.angleDeg),
-              onChanged: (_) => _scheduleSave(),
-            ),
-            _flagText(light.flags.join('\n')),
-          ],
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutGroupSide),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutLwd,
+                    controller: _field(
+                      'dist-${lights[index].id}',
+                      formatOptionalNumber(lights[index].distanceMm),
+                    ),
+                    hint: _hint(
+                      _preview?.lights[lights[index].id]?.resolvedLwdMm,
+                    ),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightSideAngle,
+                    controller: _field(
+                      'lang-${lights[index].id}',
+                      formatOptionalNumber(lights[index].angleDeg),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.angleDeg),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _groupLabel(theme, l10n.layoutGroupTop),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _NumberField(
+                    label: l10n.layoutLightX,
+                    controller: _field(
+                      'lx-${lights[index].id}',
+                      formatOptionalNumber(lights[index].xMm),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.topXMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightY,
+                    controller: _field(
+                      'ly-${lights[index].id}',
+                      formatOptionalNumber(lights[index].yMm),
+                    ),
+                    hint: _hint(_preview?.lights[lights[index].id]?.topYMm),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                  _NumberField(
+                    label: l10n.layoutLightTopAngle,
+                    controller: _field(
+                      'ltop-${lights[index].id}',
+                      formatOptionalNumber(lights[index].topAngleDeg),
+                    ),
+                    hint: _hint(
+                      _preview?.lights[lights[index].id]?.topAngleDeg,
+                    ),
+                    onChanged: (_) => _scheduleSave(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _groupLabel(ThemeData theme, String text) {
+    return Text(text, style: theme.textTheme.labelLarge);
+  }
+
+  Widget _itemCard(
+    ThemeData theme, {
+    required String title,
+    required List<String> details,
+    required List<String> flags,
+    required List<Widget> children,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 2),
+            for (final line in details)
+              Text(line, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 10),
+            ...children,
+            if (flags.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                flags.join('\n'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -1167,104 +1386,101 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       compact: notesBelow,
     );
     final previewCard = Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          l10n.layoutPreview,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          key: const Key('layout-zoom-out'),
-                          tooltip: l10n.layoutZoomOut,
-                          onPressed: image == null
-                              ? null
-                              : () => _zoomPreview(1 / _previewZoomStep),
-                          icon: const Icon(Icons.remove),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        IconButton(
-                          key: const Key('layout-zoom-fit'),
-                          tooltip: l10n.layoutZoomFit,
-                          onPressed: image == null ? null : _resetPreviewZoom,
-                          icon: const Icon(Icons.fit_screen),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        IconButton(
-                          key: const Key('layout-zoom-in'),
-                          tooltip: l10n.layoutZoomIn,
-                          onPressed: image == null
-                              ? null
-                              : () => _zoomPreview(_previewZoomStep),
-                          icon: const Icon(Icons.add),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (image != null)
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              return InteractiveViewer(
-                                key: ValueKey('layout-preview-viewer-$_stageName'),
-                                transformationController: _previewTransform,
-                                minScale: _previewMinScale,
-                                maxScale: _previewMaxScale,
-                                boundaryMargin: const EdgeInsets.all(48),
-                                child: SizedBox(
-                                  width: constraints.maxWidth,
-                                  height: constraints.maxHeight,
-                                  child: Image.memory(
-                                    image,
-                                    key: ValueKey(png),
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (_, _, _) =>
-                                        Center(child: Text(l10n.layoutNoPreview)),
-                                  ),
-                                ),
-                              );
-                            },
-                          )
-                        else
-                          Center(child: Text(l10n.layoutNoPreview)),
-                        if (_previewing)
-                          ColoredBox(
-                            color: theme.colorScheme.surface.withValues(alpha: 0.55),
-                            child: Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    l10n.layoutPreviewing,
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Row(
+              children: [
+                Text(l10n.layoutPreview, style: theme.textTheme.titleSmall),
+                const Spacer(),
+                IconButton(
+                  key: const Key('layout-zoom-out'),
+                  tooltip: l10n.layoutZoomOut,
+                  onPressed: image == null
+                      ? null
+                      : () => _zoomPreview(1 / _previewZoomStep),
+                  icon: const Icon(Icons.remove),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: const Key('layout-zoom-fit'),
+                  tooltip: l10n.layoutZoomFit,
+                  onPressed: image == null ? null : _resetPreviewZoom,
+                  icon: const Icon(Icons.fit_screen),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: const Key('layout-zoom-in'),
+                  tooltip: l10n.layoutZoomIn,
+                  onPressed: image == null
+                      ? null
+                      : () => _zoomPreview(_previewZoomStep),
+                  icon: const Icon(Icons.add),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (image != null)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      return InteractiveViewer(
+                        key: ValueKey('layout-preview-viewer-$_stageName'),
+                        transformationController: _previewTransform,
+                        minScale: _previewMinScale,
+                        maxScale: _previewMaxScale,
+                        boundaryMargin: const EdgeInsets.all(48),
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          child: Image.memory(
+                            image,
+                            key: ValueKey(png),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) =>
+                                Center(child: Text(l10n.layoutNoPreview)),
                           ),
-                      ],
+                        ),
+                      );
+                    },
+                  )
+                else
+                  Center(child: Text(l10n.layoutNoPreview)),
+                if (_previewing)
+                  ColoredBox(
+                    color: theme.colorScheme.surface.withValues(alpha: 0.55),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            l10n.layoutPreviewing,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            );
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
     if (notesBelow) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -1297,10 +1513,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     List<String> rest, {
     required bool compact,
   }) {
-    final title =
-        interference.isEmpty
-            ? l10n.layoutNotes
-            : '${l10n.layoutNotes} (${interference.length})';
+    final title = interference.isEmpty
+        ? l10n.layoutNotes
+        : '${l10n.layoutNotes} (${interference.length})';
     final body = <Widget>[
       for (final note in interference)
         Padding(
@@ -1319,10 +1534,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       for (final slide in _filled)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            _filledLine(slide),
-            style: theme.textTheme.bodySmall,
-          ),
+          child: Text(_filledLine(slide), style: theme.textTheme.bodySmall),
         ),
     ];
     if (compact) {
@@ -1359,7 +1571,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   }
 
   String _filledLine(FilledLayoutSlide slide) {
-    final scale = slide.scale == null ? '' : '  ${formatOptionalNumber(slide.scale)}';
+    final scale = slide.scale == null
+        ? ''
+        : '  ${formatOptionalNumber(slide.scale)}';
     final created = slide.created ? ' +' : '';
     return '${slide.stage}: ${slide.slide} #${slide.index}$scale$created';
   }
@@ -1450,122 +1664,6 @@ class _NumberField extends StatelessWidget {
       ),
     );
   }
-}
-
-Widget _scrollableLayoutTable(
-  Map<int, TableColumnWidth> columns,
-  List<List<Widget>> rows,
-) {
-  return _HorizScrollTable(columns: columns, rows: rows);
-}
-
-class _HorizScrollTable extends StatefulWidget {
-  const _HorizScrollTable({required this.columns, required this.rows});
-
-  final Map<int, TableColumnWidth> columns;
-  final List<List<Widget>> rows;
-
-  @override
-  State<_HorizScrollTable> createState() => _HorizScrollTableState();
-}
-
-class _HorizScrollTableState extends State<_HorizScrollTable> {
-  final ScrollController _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        var minWidth = 0.0;
-        for (final width in widget.columns.values) {
-          if (width is FixedColumnWidth) {
-            minWidth += width.value;
-          }
-        }
-        final needsScroll = minWidth > constraints.maxWidth;
-        return Scrollbar(
-          controller: _controller,
-          thumbVisibility: needsScroll,
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          child: SingleChildScrollView(
-            key: const Key('layout-table-hscroll'),
-            controller: _controller,
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: constraints.maxWidth > minWidth
-                    ? constraints.maxWidth
-                    : minWidth,
-              ),
-              child: Table(
-                columnWidths: widget.columns,
-                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                children: [
-                  for (final row in widget.rows) TableRow(children: row),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-List<Widget> _headerCells(List<String> labels) {
-  return [
-    for (final label in labels)
-      Padding(
-        padding: const EdgeInsets.only(right: 8, bottom: 8),
-        child: Text(
-          label,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-  ];
-}
-
-Widget _cellText(String text) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 8, top: 10),
-    child: Text(text),
-  );
-}
-
-Widget _flagText(String text) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 4, top: 10, bottom: 8),
-    child: Text(text),
-  );
-}
-
-Widget _inlineNumber(
-  BuildContext context,
-  TextEditingController controller, {
-  required String hint,
-  required ValueChanged<String> onChanged,
-}) {
-  return Padding(
-    padding: const EdgeInsets.only(right: 8, bottom: 4, top: 2),
-    child: TextField(
-      controller: controller,
-      onChanged: onChanged,
-      decoration: InputDecoration(
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        hintText: hint,
-        errorText: invalidOpticalNumber(controller.text)
-            ? _numberError(context)
-            : null,
-      ),
-    ),
-  );
 }
 
 String _numberError(BuildContext context) =>
