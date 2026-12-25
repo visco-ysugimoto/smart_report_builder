@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
 from optical_layout_helpers import SVG_ROOT, golden_files, load_golden
-from smart_report_builder.optical_layout.api import build_stage, library, stage_scene
+from smart_report_builder.optical_layout.api import build_stage, clear_libraries, library, stage_scene
 from smart_report_builder.optical_layout.geometry import rot
 from smart_report_builder.optical_layout.library import CABLE, JOIN, TIP
 from smart_report_builder.optical_layout.topview import top_items
@@ -249,3 +251,64 @@ def test_pptx_sets_flip_for_orientation_180(tmp_path):
     assert camera_flips(90) and not any(camera_flips(90))
     flipped = camera_flips(180)
     assert flipped and all(flipped)
+
+
+_FIG2 = """<svg width="80" height="40" xmlns="http://www.w3.org/2000/svg">
+<rect x="4" y="4" width="70" height="30" fill="#000"/>
+<g id="JOIN_MARK"><path d="M15.42 16 L19.42 16 L19.42 28 L15.42 28 Z" fill="#FF00FF"/><path d="M15.42 18 L0.42 22 L15.42 26 Z" fill="#FF00FF"/></g>
+<g id="CABLE_MARK"><path d="M70 16 L74 16 L74 28 L70 28 Z" fill="#FF8000"/><path d="M74 18 L88 22 L74 26 Z" fill="#FF8000"/></g>
+</svg>
+"""
+
+
+def test_tilted_top_view_uses_the_other_camera_face(tmp_path):
+    root = tmp_path / "svg_cache"
+    shutil.copytree(SVG_ROOT, root)
+    (root / "cam_svg" / "VTC-R120M00-SE_2.svg").write_text(_FIG2, encoding="utf-8")
+    clear_libraries()
+    try:
+        spec = _spec(("front", "top"), orientation=0)
+        for cam in spec.cameras:
+            if cam.stage == "ST2":
+                cam.tilt_deg = 90.0
+                cam.offset_x_mm = 0.0
+        lib = library(spec, root)
+        assert lib.side_fig("VTC-R120M00-SE", 1, 0) == 1
+        assert lib.top_fig("VTC-R120M00-SE", 1, 0) == 2
+        assert lib.side_fig("VTC-R120M00-SE", 1, 90) == 2
+        assert lib.top_fig("VTC-R120M00-SE", 1, 90) == 1
+        lay = build_stage(lib, spec, "ST2")
+        tops = {t.name: t for t in top_items(lib, lay, []) if t.kind == "picture"}
+        for cam in lay.cameras:
+            assert cam.ok and cam.tilt == 90.0
+            assert cam.camera.part.key.endswith("|1")
+            assert tops[f"{cam.id}_カメラ(上から)"].part.key.endswith("|2")
+        spec90 = _spec(("front", "top"), orientation=90)
+        for cam in spec90.cameras:
+            if cam.stage == "ST2":
+                cam.tilt_deg = 90.0
+                cam.offset_x_mm = 0.0
+        lay90 = build_stage(lib, spec90, "ST2")
+        tops90 = {t.name: t for t in top_items(lib, lay90, []) if t.kind == "picture"}
+        for cam in lay90.cameras:
+            assert cam.camera.part.key.endswith("|2")
+            assert tops90[f"{cam.id}_カメラ(上から)"].part.key.endswith("|1")
+        front = [it for it in stage_scene(spec90, "ST2", svg_root=root).items
+                 if isinstance(it, Pic) and it.name.endswith("_カメラ")]
+        assert front and all(it.part.key.endswith("|2") for it in front)
+    finally:
+        clear_libraries()
+
+
+def test_tilted_top_view_keeps_side_figure_without_the_other_face():
+    spec = _spec(("front", "top"), orientation=0)
+    for cam in spec.cameras:
+        if cam.stage == "ST2":
+            cam.tilt_deg = 90.0
+            cam.offset_x_mm = 0.0
+    lib = library(spec, SVG_ROOT)
+    lay = build_stage(lib, spec, "ST2")
+    tops = {t.name: t for t in top_items(lib, lay, []) if t.kind == "picture"}
+    for cam in lay.cameras:
+        assert cam.camera.part.key.endswith("|1")
+        assert tops[f"{cam.id}_カメラ(上から)"].part is cam.camera.part

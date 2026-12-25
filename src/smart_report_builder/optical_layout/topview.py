@@ -2,7 +2,9 @@
 
 座標: x = 正面図と同じ(右 +)、y = 奥行き(0 = 正面図の面、下 +)。
   カメラとワークは奥行き 0。照明は同じカメラ軸に重なるので、上面から見えるよう奥行きへずらす。
-  傾き 10° 以上のカメラ: 正面図の図を光軸方向だけ |sin(角度)| 倍に縮めて置く。
+  傾き 10° 以上のカメラ: 側面図とは反対の面の図を、光軸方向だけ |sin(角度)| 倍に縮めて置く。
+    図 1 と図 2 がどちらも側面図なら、側面図が図 1 のとき平面図は図 2、側面図が図 2 のとき平面図は図 1。
+    反対の図が無ければ側面図と同じ図を使う。180° は平面図の図も光軸で反転する。
   傾き 10° 未満: レンズ先端と同じ径の円 + カメラの背面図(JOIN の目印がない、番号の最も大きい図 8→2)。
     取り付け向き 90° のカメラは背面図を 90° 回す。180° は背面図を 180° 回す。
     照明: light_top_part() で選んだ図(新型は図 3 上面、旧型は図 2)の横幅を |発光の向きの y 成分| 倍。
@@ -21,7 +23,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .geometry import Placed, StageLayout, ang, is_tilted_for_top, light_xy_origin_point, norm_deg, rot
+from .geometry import CameraResult, Placed, StageLayout, ang, is_tilted_for_top, light_xy_origin_point, norm_deg, rot
 from .library import CABLE, JOIN, LIGHT, TIP, Part, PartLibrary
 
 WORK_COLOR = (200, 200, 200)
@@ -82,6 +84,43 @@ def _foreshort(k: Placed, mi: int, sg: int, axx: float, name: str, owner: str) -
                    owner=owner, flip=k.flip)
 
 
+def _top_view_parts(lib: PartLibrary, c: CameraResult) -> tuple[Placed, Placed | None]:
+    """傾いたカメラの平面図用。側面図と反対の面があればその図を、結合位置は側面図に合わせる。"""
+    cam = c.camera
+    fig = lib.top_fig(c.spec.camera_model, c.spec.camera_fig, c.spec.orientation)
+    side_fig = lib.side_fig(c.spec.camera_model, c.spec.camera_fig, c.spec.orientation)
+    if fig == side_fig or cam is None or not cam.part.has(JOIN):
+        return cam, c.cable
+    part = lib.part(c.spec.camera_model, fig)
+    if part is None or not part.has(JOIN):
+        return cam, c.cable
+    placed = Placed.new(part, "カメラ", c.id)
+    jx, jy, _, _ = cam.mark(JOIN)
+    placed.align(JOIN, jx, jy, c.axis[0], c.axis[1])
+    cable = None
+    if c.cable is not None and part.has(CABLE):
+        cable_ori = 90 if fig == 2 else 0
+        figs = lib.cable_figs(c.cable_model or "", cable_ori)
+        cable_part = None
+        for model, cable_no in figs:
+            p = lib.part(model, cable_no)
+            if p is not None and p.has(CABLE):
+                cable_part = p
+                break
+        if cable_part is None:
+            cable_part = c.cable.part
+        cable = Placed.new(cable_part, "ケーブル", c.id)
+        kx, ky, kdx, kdy = placed.mark(CABLE)
+        cable.align(CABLE, kx, ky, -kdx, -kdy)
+    elif c.cable is not None:
+        cable = c.cable
+    if c.spec.orientation == 180:
+        placed.mirror_across(c.focus[0], c.focus[1], c.axis[0], c.axis[1])
+        if cable is not None and cable is not c.cable:
+            cable.mirror_across(c.focus[0], c.focus[1], c.axis[0], c.axis[1])
+    return placed, cable
+
+
 def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = None) -> list[TopItem]:
     notes = notes if notes is not None else layout.notes
     ww = layout.work_width
@@ -95,9 +134,10 @@ def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = N
             has_tip = lp.has(TIP)
             items.append(_foreshort(c.lens, TIP if has_tip else JOIN, 1 if has_tip else -1, c.axis[0],
                                     f"{c.id}_レンズ(上から)", c.id))
-            items.append(_foreshort(c.camera, JOIN, 1, c.axis[0], f"{c.id}_カメラ(上から)", c.id))
-            if c.cable is not None:
-                items.append(_foreshort(c.cable, CABLE, 1, c.axis[0], f"{c.id}_ケーブル(上から)", c.id))
+            top_cam, top_cable = _top_view_parts(lib, c)
+            items.append(_foreshort(top_cam, JOIN, 1, c.axis[0], f"{c.id}_カメラ(上から)", c.id))
+            if top_cable is not None:
+                items.append(_foreshort(top_cable, CABLE, 1, c.axis[0], f"{c.id}_ケーブル(上から)", c.id))
         else:
             lp = c.lens.part
             d = 2 * min(lp.r_pos, lp.r_neg)

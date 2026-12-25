@@ -499,6 +499,17 @@ class PartLibrary:
                 return 2
         return fig
 
+    def top_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
+        """傾いたカメラの平面図に使う図番。側面図とは反対の面を見せる。
+        図 1 と図 2 がどちらも JOIN 付きなら、側面図が図 1 のときは図 2、図 2 のときは図 1。
+        反対の図が無ければ側面図と同じ図番。"""
+        side = self.side_fig(model, fig, orientation)
+        other = 1 if side == 2 else 2
+        p = self.part(model, other)
+        if other != side and p is not None and p.has(JOIN):
+            return other
+        return side
+
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
         self._refresh_if_stale()
