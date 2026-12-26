@@ -650,12 +650,27 @@ class ReportService {
   }
 
   Future<void> addFreeText({String? text, String? slideId}) async {
+    final project = _state.projectPath;
+    final before = {
+      for (final element in _state.result?.elements ?? const [])
+        element.elementId,
+    };
     await editSlide(
       slideId:
           slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
       addText: true,
       newText: text ?? _l.textLabel,
     );
+    if (_state.projectPath != project) return;
+    // 追加したテキストを選び、すぐ本文と差し込み記号を編集できるようにする。
+    for (final element in _state.result?.elements ?? const []) {
+      if (element.kind == 'text' &&
+          element.roleId == 'note' &&
+          !before.contains(element.elementId)) {
+        _state.selectFrame(element.elementId);
+        break;
+      }
+    }
   }
 
   Future<void> moveFreeText({
@@ -1527,7 +1542,11 @@ class ReportService {
       final id = pages[index - 1].id;
       byPage[id] = (byPage[id] ?? 0) + 1;
     }
-    _state.setIssueSummary(byPage: byPage, total: issues.length, issues: issues);
+    _state.setIssueSummary(
+      byPage: byPage,
+      total: issues.length,
+      issues: issues,
+    );
   }
 
   Future<List<Map<String, dynamic>>?> _checkExportQuiet() async {

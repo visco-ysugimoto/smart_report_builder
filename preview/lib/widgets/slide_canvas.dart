@@ -15,6 +15,7 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/image_facts.dart';
+import 'package:smart_report_preview/widgets/token_chips.dart';
 
 AppLocalizations get _l => AppLocale.current;
 
@@ -139,7 +140,9 @@ class _SlideCanvasState extends State<SlideCanvas> {
   Widget build(BuildContext context) {
     final current = widget.result;
     if (current == null) {
-      return Center(child: Text(_l.emptySlide, key: const Key('canvas-placeholder')));
+      return Center(
+        child: Text(_l.emptySlide, key: const Key('canvas-placeholder')),
+      );
     }
     final scheme = Theme.of(context).colorScheme;
     return Shortcuts(
@@ -195,18 +198,17 @@ class _SlideCanvasState extends State<SlideCanvas> {
             onPointerSignal: (event) {
               if (event is! PointerScrollEvent) return;
               if (!HardwareKeyboard.instance.isControlPressed) return;
-              GestureBinding.instance.pointerSignalResolver.register(
-                event,
-                (pointerSignal) {
-                  if (pointerSignal is PointerScrollEvent) {
-                    if (pointerSignal.scrollDelta.dy > 0) {
-                      _applyZoomStep(1 / _zoomStep);
-                    } else if (pointerSignal.scrollDelta.dy < 0) {
-                      _applyZoomStep(_zoomStep);
-                    }
+              GestureBinding.instance.pointerSignalResolver.register(event, (
+                pointerSignal,
+              ) {
+                if (pointerSignal is PointerScrollEvent) {
+                  if (pointerSignal.scrollDelta.dy > 0) {
+                    _applyZoomStep(1 / _zoomStep);
+                  } else if (pointerSignal.scrollDelta.dy < 0) {
+                    _applyZoomStep(_zoomStep);
                   }
-                },
-              );
+                }
+              });
             },
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -464,10 +466,7 @@ class _SlideBoardState extends State<_SlideBoard> {
   bool _isFrameSelected(String id) =>
       selectedFrameIds.contains(id) || selectedFrameId == id;
 
-  void _selectFrame(
-    String? id, {
-    SelectedPart part = SelectedPart.frame,
-  }) {
+  void _selectFrame(String? id, {SelectedPart part = SelectedPart.frame}) {
     final additive =
         part == SelectedPart.frame &&
         id != null &&
@@ -625,7 +624,9 @@ class _SlideBoardState extends State<_SlideBoard> {
       selected: imageSelected,
       child: child,
     );
-    final widgets = <Widget>[_positioned(element.frame, child: accessibleChild)];
+    final widgets = <Widget>[
+      _positioned(element.frame, child: accessibleChild),
+    ];
     if (hasImage) widgets.add(_picture(context, element, imageSelected));
     final label = _shownLabel(element);
     final heading = (element.renderedText ?? element.text ?? '').trim();
@@ -947,7 +948,7 @@ class _SlideBoardState extends State<_SlideBoard> {
   }
 
   Widget _text(BuildContext context, PlacedElement element) {
-    final text = (element.text ?? '').trim();
+    final text = (element.renderedText ?? element.text ?? '').trim();
     final scheme = Theme.of(context).colorScheme;
     final frame = _textFrame(element);
     final movable = element.roleId == 'note';
@@ -1211,7 +1212,9 @@ class _SlideBoardState extends State<_SlideBoard> {
                           padding: const EdgeInsets.all(2),
                           child: Text(
                             cell,
-                            style: TextStyle(fontSize: AppTheme.captionSize * scale),
+                            style: TextStyle(
+                              fontSize: AppTheme.captionSize * scale,
+                            ),
                           ),
                         ),
                       ),
@@ -1908,7 +1911,10 @@ class FramePropertyPanel extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               _l.roiHint,
-              style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: AppTheme.badgeSize,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             if (linkedRoi != null) ...[
               const SizedBox(height: 10),
@@ -1932,7 +1938,10 @@ class FramePropertyPanel extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               _l.assignment(_fileName(frame.assetPath!)),
-              style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: AppTheme.badgeSize,
+                color: scheme.onSurfaceVariant,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -2133,11 +2142,13 @@ class _TextInspector extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         _CommitTextField(
+          key: ValueKey('free-text-editor:${element.elementId}'),
           fieldKey: Key('free-text:${element.elementId}:${element.text}'),
           initialValue: element.text ?? '',
           hint: _l.textLabel,
           minLines: 3,
           maxLines: 8,
+          showTokens: true,
           onCommit: (value) => onTextBody?.call(element.elementId, value),
         ),
         const SizedBox(height: 8),
@@ -2231,12 +2242,14 @@ class _SizeDropdown extends StatelessWidget {
 
 class _CommitTextField extends StatefulWidget {
   const _CommitTextField({
+    super.key,
     required this.fieldKey,
     required this.initialValue,
     required this.hint,
     required this.onCommit,
     this.minLines = 1,
     this.maxLines = 1,
+    this.showTokens = false,
   });
 
   final Key fieldKey;
@@ -2245,6 +2258,7 @@ class _CommitTextField extends StatefulWidget {
   final ValueChanged<String> onCommit;
   final int minLines;
   final int maxLines;
+  final bool showTokens;
 
   @override
   State<_CommitTextField> createState() => _CommitTextFieldState();
@@ -2254,6 +2268,8 @@ class _CommitTextFieldState extends State<_CommitTextField> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialValue,
   );
+
+  final FocusNode _focus = FocusNode();
 
   bool get _multiline => widget.maxLines != 1;
 
@@ -2269,6 +2285,7 @@ class _CommitTextFieldState extends State<_CommitTextField> {
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -2276,9 +2293,10 @@ class _CommitTextFieldState extends State<_CommitTextField> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    final field = TextField(
       key: widget.fieldKey,
       controller: _controller,
+      focusNode: widget.showTokens ? _focus : null,
       decoration: InputDecoration(isDense: true, hintText: widget.hint),
       minLines: widget.minLines,
       maxLines: widget.maxLines,
@@ -2289,6 +2307,23 @@ class _CommitTextFieldState extends State<_CommitTextField> {
       onSubmitted: _multiline ? null : (_) => _commit(),
       onTapOutside: (_) => _commit(),
       onEditingComplete: _multiline ? _commit : null,
+    );
+    if (!widget.showTokens) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        field,
+        TokenChips(
+          key: const Key('free-text-tokens'),
+          controller: _controller,
+          focusNode: _focus,
+          tokens: titleTemplateTokens,
+          onInserted: _commit,
+          l10n: AppLocalizations.of(context),
+          appendIfNoSelection: true,
+        ),
+      ],
     );
   }
 }
@@ -2312,32 +2347,32 @@ class _ViolationBadge extends StatelessWidget {
       label: _l.issueCount(violations.length),
       button: true,
       child: Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        key: const Key('canvas-violations'),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(999),
-        onTap: () => _show(context),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: color),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.warning_amber_outlined, size: 14, color: color),
-              const SizedBox(width: 4),
-              Text(
-                _l.issueCount(violations.length),
-                style: TextStyle(fontSize: AppTheme.badgeSize, color: color),
-              ),
-            ],
+        child: InkWell(
+          key: const Key('canvas-violations'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => _show(context),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: color),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.warning_amber_outlined, size: 14, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  _l.issueCount(violations.length),
+                  style: TextStyle(fontSize: AppTheme.badgeSize, color: color),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 

@@ -12,6 +12,7 @@ class TokenChips extends StatelessWidget {
     required this.tokens,
     required this.onInserted,
     required this.l10n,
+    this.appendIfNoSelection = false,
   });
 
   final TextEditingController controller;
@@ -19,6 +20,7 @@ class TokenChips extends StatelessWidget {
   final List<String> tokens;
   final VoidCallback onInserted;
   final AppLocalizations l10n;
+  final bool appendIfNoSelection;
 
   static bool isComposing(TextEditingController controller) {
     final range = controller.value.composing;
@@ -29,8 +31,13 @@ class TokenChips extends StatelessWidget {
     if (isComposing(controller)) return;
     final token = '{$name}';
     final value = controller.value;
-    final start = value.selection.start.clamp(0, value.text.length);
-    final end = value.selection.end.clamp(0, value.text.length);
+    final append = appendIfNoSelection && !value.selection.isValid;
+    final start = append
+        ? value.text.length
+        : value.selection.start.clamp(0, value.text.length);
+    final end = append
+        ? value.text.length
+        : value.selection.end.clamp(0, value.text.length);
     final next = value.text.replaceRange(start, end, token);
     final cursor = start + token.length;
     controller.value = value.copyWith(
@@ -61,7 +68,10 @@ class TokenChips extends StatelessWidget {
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 label: Text(
                   '{$name}',
-                  style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: AppTheme.badgeSize,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 onPressed: () => _insert(name),
               ),
@@ -86,19 +96,6 @@ Map<String, String> tokenHelpByName(AppLocalizations l10n) {
   return map;
 }
 
-const titleTemplateTokens = [
-  'page',
-  'index',
-  'n',
-  'group',
-  'task',
-  'comment',
-];
+const titleTemplateTokens = ['page', 'index', 'n', 'group', 'task', 'comment'];
 
-const captionTemplateTokens = [
-  'page',
-  'index',
-  'n',
-  'comment',
-  'file',
-];
+const captionTemplateTokens = ['page', 'index', 'n', 'comment', 'file'];

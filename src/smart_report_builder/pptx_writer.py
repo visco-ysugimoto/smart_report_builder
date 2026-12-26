@@ -359,7 +359,7 @@ def _add_text(slide, element: PlacedElement, prefix: str, font_name: str | None)
     text_frame.margin_right = Emu(0)
     text_frame.margin_top = Emu(0)
     text_frame.margin_bottom = Emu(0)
-    text_frame.text = element.text or ""
+    text_frame.text = element.rendered_text if element.rendered_text is not None else (element.text or "")
     size = element.font_pt or _FONT_SIZE_PT
     font_rgb = _font_rgb(element)
     for paragraph in text_frame.paragraphs:

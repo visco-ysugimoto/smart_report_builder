@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import replace
 
@@ -137,7 +138,12 @@ def _render_heading_templates(project: Project, elements: list[PlacedElement]) -
     index_of = {frame_id: index for index, frame_id in enumerate(order)}
     for index, element in enumerate(elements):
         template = element.text or ""
-        if element.kind != "image_frame" or "{" not in template:
+        free_text = element.kind == "text" and element.role_id == "note"
+        if (element.kind != "image_frame" and not free_text) or "{" not in template:
+            continue
+        if free_text:
+            rendered = _render_free_text(template, numbered, slide_number, project.assets)
+            elements[index] = replace(element, rendered_text=rendered)
             continue
         focus = index_of.get(element.element_id)
         if focus is None and element.source_element_id:
@@ -150,6 +156,23 @@ def _render_heading_templates(project: Project, elements: list[PlacedElement]) -
             assets=project.assets,
         ).text
         elements[index] = replace(element, rendered_text=rendered)
+
+
+def _render_free_text(template: str, numbered, slide_number: int, assets) -> str:
+    """追加テキストの差し込み記号を、このスライドの値にする。保存する元の文は変えない。"""
+    from smart_report_builder.ordered_assignment import LABEL_VARIABLES, render_label
+
+    def replace_token(match: re.Match[str]) -> str:
+        key = match.group(1)
+        known = key in LABEL_VARIABLES or any(
+            key.startswith(name) and key[len(name):].isdigit()
+            for name in LABEL_VARIABLES
+        )
+        if not known:
+            return match.group(0)
+        return render_label(match.group(0), numbered, slide_number, assets=assets).text
+
+    return re.sub(r"\{([A-Za-z0-9_]+)\}", replace_token, template)
 
 
 def _contain_frame_ids(node: Element) -> list[str]:
@@ -1028,7 +1051,7 @@ def _annotate_geometry(
             )
         if element.kind == "text" and _text_is_clipped(
             element.frame,
-            element.text or "",
+            (element.rendered_text if element.rendered_text is not None else element.text) or "",
             element.font_pt or _TEXT_FONT_PT,
         ):
             violations.append(

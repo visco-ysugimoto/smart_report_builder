@@ -24,6 +24,23 @@ enum TraySpan { normal, wide, full }
 
 final ValueNotifier<TraySpan> traySpan = ValueNotifier(TraySpan.normal);
 
+/// 画像ソース一覧の枠の大きさ。0 = 小、1 = やや小、2 = 標準、3 = 大。
+final ValueNotifier<int> trayThumbnailSize = ValueNotifier(2);
+
+int trayThumbnailColumns(double width, int size) {
+  final standard = (width / 108).floor().clamp(2, 12);
+  switch (size) {
+    case 0:
+      return standard * 2;
+    case 1:
+      return standard + (standard + 1) ~/ 2;
+    case 3:
+      return (standard ~/ 2).clamp(1, 12);
+    default:
+      return standard;
+  }
+}
+
 double sourceTrayWidth({required bool compact, required TraySpan span}) {
   final base = compact ? 220.0 : AppDims.sidebarWidth;
   if (span != TraySpan.wide) return base;
@@ -141,7 +158,18 @@ class _SourceTrayState extends State<SourceTray> {
   String? _revealedLinkedImageId;
 
   @override
+  void initState() {
+    super.initState();
+    trayThumbnailSize.addListener(_thumbnailSizeChanged);
+  }
+
+  void _thumbnailSizeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    trayThumbnailSize.removeListener(_thumbnailSizeChanged);
     _search.dispose();
     _vtvGroup.dispose();
     _vtvTask.dispose();
@@ -378,7 +406,11 @@ class _SourceTrayState extends State<SourceTray> {
                         );
                       },
                     ),
-                  Expanded(child: _buildList(state, linkedImageId: linkedImageId)),
+                  if (state.totalLibraryImages > 0)
+                    _buildThumbnailSizeControl(),
+                  Expanded(
+                    child: _buildList(state, linkedImageId: linkedImageId),
+                  ),
                   if (image != null) ...[
                     Builder(
                       builder: (context) {
@@ -402,7 +434,9 @@ class _SourceTrayState extends State<SourceTray> {
                                 ? () {
                                     final frameId = frame;
                                     if (frameId == null) return;
-                                    AppScope.serviceOf(context).assignLibraryImage(
+                                    AppScope.serviceOf(
+                                      context,
+                                    ).assignLibraryImage(
                                       frameId: frameId,
                                       image: image,
                                       slideId: state.selectedSlideId,
@@ -463,6 +497,65 @@ class _SourceTrayState extends State<SourceTray> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildThumbnailSizeControl() {
+    final english = AppLocale.instance.locale.languageCode == 'en';
+    final size = trayThumbnailSize.value;
+    final names = english
+        ? const ['Small', 'Medium', 'Standard', 'Large']
+        : const ['小', 'やや小', '標準', '大'];
+    final label = english ? 'Image size' : '画像の大きさ';
+    return SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(width: 4),
+          IconButton(
+            key: Key('${widget.scope}-thumbnail-smaller'),
+            tooltip: english ? 'Smaller images' : '一覧の画像を小さくする',
+            icon: const Icon(Icons.remove, size: 16),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 28),
+            onPressed: size > 0
+                ? () => trayThumbnailSize.value = size - 1
+                : null,
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                tickMarkShape: SliderTickMarkShape.noTickMark,
+              ),
+              child: Slider(
+                key: Key('${widget.scope}-thumbnail-size'),
+                value: size.toDouble(),
+                min: 0,
+                max: 3,
+                divisions: 3,
+                label: names[size],
+                semanticFormatterCallback: (value) =>
+                    '$label ${names[value.round()]}',
+                onChanged: (value) => trayThumbnailSize.value = value.round(),
+              ),
+            ),
+          ),
+          IconButton(
+            key: Key('${widget.scope}-thumbnail-larger'),
+            tooltip: english ? 'Larger images' : '一覧の画像を大きくする',
+            icon: const Icon(Icons.add, size: 16),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 28),
+            onPressed: size < 3
+                ? () => trayThumbnailSize.value = size + 1
+                : null,
+          ),
+        ],
       ),
     );
   }
@@ -567,9 +660,10 @@ class _SourceTrayState extends State<SourceTray> {
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) {
-                final columns = (constraints.crossAxisExtent / 108)
-                    .floor()
-                    .clamp(2, 12);
+                final columns = trayThumbnailColumns(
+                  constraints.crossAxisExtent,
+                  trayThumbnailSize.value,
+                );
                 return SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
@@ -611,9 +705,9 @@ class _SourceTrayState extends State<SourceTray> {
                                 context,
                               ).removeLibraryImage(image.id);
                               if (!context.mounted) return;
-                              AppScope.stateOf(context).setStatus(
-                                _l.trayRemovedNotice(name),
-                              );
+                              AppScope.stateOf(
+                                context,
+                              ).setStatus(_l.trayRemovedNotice(name));
                             },
                             source: source,
                             highlighted: candidate.isNotEmpty,
@@ -1894,10 +1988,7 @@ class _Thumbnail extends StatelessWidget {
             ? scheme.primaryContainer.withValues(alpha: 0.55)
             : Colors.grey.shade100,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: borderColor,
-          width: emphasize ? 2 : 1,
-        ),
+        border: Border.all(color: borderColor, width: emphasize ? 2 : 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: _Preview(image: image, source: source),
@@ -2073,14 +2164,24 @@ class _Preview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cachePx = (72 * dpr).round().clamp(72, 160);
+    final large = trayThumbnailSize.value == 3;
+    final cachePx = large
+        ? (240 * dpr).round().clamp(240, 480)
+        : (108 * dpr).round().clamp(108, 216);
     final path = image.filePath;
     if (path != null) {
-      return Image.file(
-        File(path),
-        fit: BoxFit.cover,
-        cacheWidth: cachePx,
-        cacheHeight: cachePx,
+      // 縦横比を保って縮小デコードし、同じ大きさの枠の中央に全体を収める。
+      return Image(
+        image: ResizeImage(
+          FileImage(File(path)),
+          width: cachePx,
+          height: cachePx,
+          policy: ResizeImagePolicy.fit,
+        ),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.contain,
+        alignment: Alignment.center,
         filterQuality: FilterQuality.low,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const _Fallback(),
@@ -2096,7 +2197,10 @@ class _Preview extends StatelessWidget {
           // zipThumbnailPng で既に縮小 PNG 化済みのため cacheWidth は付けない。
           return Image.memory(
             snapshot.data!,
-            fit: BoxFit.cover,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.contain,
+            alignment: Alignment.center,
             filterQuality: FilterQuality.low,
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => const _Fallback(),
