@@ -354,7 +354,7 @@ void main() {
     );
     await tester.pump();
 
-    final chips = find.byKey(const Key('free-text-tokens'));
+    final chips = find.byKey(const Key('shared-token-toolbar'));
     expect(chips, findsOneWidget);
     for (final token in ['page', 'index', 'n', 'group', 'task', 'comment']) {
       expect(

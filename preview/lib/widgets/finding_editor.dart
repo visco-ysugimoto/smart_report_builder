@@ -88,10 +88,10 @@ class _FindingEditorState extends State<FindingEditor> {
     final showTemplate = focus == InspectorFocus.template;
     final showCaption =
         focus == InspectorFocus.template || focus == InspectorFocus.caption;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-        child: Column(
+    return SharedTokenPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      selection: (slideId, state.selectedFrameId, focus),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (showTemplate) ...[
@@ -163,6 +163,7 @@ class _FindingEditorState extends State<FindingEditor> {
                 controller: _title,
                 focusNode: _titleFocus,
                 tokens: titleTemplateTokens,
+                label: l10n.slideTitle,
                 onInserted: _schedule,
                 l10n: l10n,
               ),
@@ -238,6 +239,7 @@ class _FindingEditorState extends State<FindingEditor> {
                 controller: _caption,
                 focusNode: _captionFocus,
                 tokens: captionTemplateTokens,
+                label: l10n.captionLabel,
                 onInserted: _schedule,
                 l10n: l10n,
               ),
@@ -368,7 +370,6 @@ class _FindingEditorState extends State<FindingEditor> {
               ),
             ],
           ],
-        ),
       ),
     );
   }

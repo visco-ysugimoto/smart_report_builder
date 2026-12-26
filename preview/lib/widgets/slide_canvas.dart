@@ -1807,18 +1807,13 @@ class FramePropertyPanel extends StatelessWidget {
             Text(_l.heading, style: theme.textTheme.labelSmall),
             const SizedBox(height: 2),
             _CommitTextField(
+              key: ValueKey('heading-editor:${frame.elementId}'),
               fieldKey: Key('frame-heading:${frame.elementId}:${frame.text}'),
               initialValue: frame.text ?? '',
               hint: headingHintText(_l),
+              showTokens: true,
+              tokenLabel: _l.heading,
               onCommit: (value) => onHeading?.call(frame.elementId, value),
-            ),
-            Text(
-              '{page} {index} {n} {comment}',
-              style: TextStyle(
-                fontSize: AppTheme.badgeSize,
-                height: 1.2,
-                color: scheme.onSurfaceVariant,
-              ),
             ),
             const SizedBox(height: 4),
             DropdownButtonFormField<String>(
@@ -2240,6 +2235,7 @@ class _CommitTextField extends StatefulWidget {
     this.minLines = 1,
     this.maxLines = 1,
     this.showTokens = false,
+    this.tokenLabel,
   });
 
   final Key fieldKey;
@@ -2249,6 +2245,7 @@ class _CommitTextField extends StatefulWidget {
   final int minLines;
   final int maxLines;
   final bool showTokens;
+  final String? tokenLabel;
 
   @override
   State<_CommitTextField> createState() => _CommitTextFieldState();
@@ -2305,10 +2302,13 @@ class _CommitTextFieldState extends State<_CommitTextField> {
       children: [
         field,
         TokenChips(
-          key: const Key('free-text-tokens'),
+          key: widget.tokenLabel == null
+              ? const Key('free-text-tokens')
+              : const Key('heading-tokens'),
           controller: _controller,
           focusNode: _focus,
           tokens: titleTemplateTokens,
+          label: widget.tokenLabel ?? _l.textLabel,
           onInserted: _commit,
           l10n: AppLocalizations.of(context),
           appendIfNoSelection: true,

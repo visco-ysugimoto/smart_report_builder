@@ -116,10 +116,10 @@ class _SlideInspectorState extends State<SlideInspector> {
       focusedBorder: allFieldBorder,
     );
     final suffixAll = allSlides ? ' ${l10n.labelAllPages}' : '';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+    return SharedTokenPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      selection: (slideId, state.selectedFrameId, focus),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (multi)
@@ -213,6 +213,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                 controller: _title,
                 focusNode: _titleFocus,
                 tokens: titleTemplateTokens,
+                label: l10n.pageTitle,
                 onInserted: () => _schedule(slideId),
                 l10n: l10n,
               ),
@@ -258,6 +259,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                 controller: _finding,
                 focusNode: _findingFocus,
                 tokens: captionTemplateTokens,
+                label: l10n.findingBody,
                 onInserted: () => _schedule(slideId),
                 l10n: l10n,
               ),
@@ -359,7 +361,6 @@ class _SlideInspectorState extends State<SlideInspector> {
               ],
             ],
           ],
-        ),
       ),
     );
   }

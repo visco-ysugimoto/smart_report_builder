@@ -117,6 +117,20 @@ def layout_slide(project: Project) -> LayoutResult:
             width=max(0.0, design.slide_width_pt - (2 * design.margin_pt)),
             height=28,
         )
+    if title_text and "{" in title_text:
+        by_id = {asset.id: asset for asset in project.assets}
+        bindings_by_id = {item.element_id: item for item in project.slide.bindings}
+        numbered: dict[int, Asset | None] = {}
+        for index, frame_id in enumerate(_contain_frame_ids(project.content_master.root)):
+            binding = bindings_by_id.get(frame_id)
+            numbered[index] = (
+                by_id.get(binding.asset_id)
+                if binding is not None and binding.asset_id
+                else None
+            )
+        title_text = _render_free_text(
+            title_text, numbered, _slide_number(project), project.assets
+        )
     return LayoutResult(
         schema_version=LAYOUT_SCHEMA_VERSION,
         slide_width_pt=design.slide_width_pt,
@@ -153,7 +167,7 @@ def _render_heading_templates(project: Project, elements: list[PlacedElement]) -
     index_of = {frame_id: index for index, frame_id in enumerate(order)}
     for index, element in enumerate(elements):
         template = element.text or ""
-        free_text = element.kind == "text" and element.role_id == "note"
+        free_text = element.kind == "text" and element.role_id in {"note", "caption"}
         if (element.kind != "image_frame" and not free_text) or "{" not in template:
             continue
         if free_text:
