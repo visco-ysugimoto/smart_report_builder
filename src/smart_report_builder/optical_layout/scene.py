@@ -393,6 +393,8 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         _tidy_scene_labels(scene, ctx)
         if _front_is_wide(ctx) and ctx.do_front and not ctx.right_angle_fitted:
             _facing_drop_into_gap(scene, ctx)
+        if do_front:
+            _split_camera_cable_dims(scene, layout, prefix)
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
     finally:
@@ -2909,6 +2911,154 @@ def _front(scene: Scene, layout: StageLayout, dims, s, ox, oy, placer: TagPlacer
     it.extend(dim_items)
     _place_front_light_labels(scene, layout, dims, s, ox, oy, placer, P)
 
+
+
+def _split_camera_cable_dims(sc: Scene, layout: StageLayout, P: str) -> None:
+    """配置と縮尺を決めた後で、カメラとケーブルの合計寸法を元図の寸法に分ける。"""
+    from dataclasses import replace
+
+    from .dimensions import fmt_dim
+
+    for cam in layout.cameras:
+        if not cam.ok or cam.camera is None:
+            continue
+        pc = cam.camera.part
+        split = pc.cable_split
+        if split is None or pc.u_min >= 0:
+            continue
+        by_name = {it.name: it for it in sc.items}
+        line = by_name.get(f"{P}{cam.id}_寸法線1")
+        label = by_name.get(f"{P}{cam.id}_寸法値1")
+        rear_ext = by_name.get(f"{P}{cam.id}_寸法線3")
+        if not isinstance(line, Line) or not isinstance(label, Text) or not isinstance(rear_ext, Line):
+            continue
+        length = math.hypot(line.x2 - line.x1, line.y2 - line.y1)
+        ext_len = math.hypot(rear_ext.x2 - rear_ext.x1, rear_ext.y2 - rear_ext.y1)
+        if length <= 0.001 or ext_len <= 0.001:
+            continue
+        ux, uy = (line.x2 - line.x1) / length, (line.y2 - line.y1) / length
+        nx, ny = (rear_ext.x2 - rear_ext.x1) / ext_len, (rear_ext.y2 - rear_ext.y1) / ext_len
+        original = replace(line)
+
+        def at(u: float) -> tuple[float, float]:
+            t = (u - pc.u_min) / (-pc.u_min)
+            return original.x1 + (original.x2 - original.x1) * t, original.y1 + (original.y2 - original.y1) * t
+
+        indices = [0]
+        stem = f"{P}{cam.id}_寸法線"
+        for it in sc.items:
+            if it.name.startswith(stem) and it.name[len(stem):].isdigit():
+                indices.append(int(it.name[len(stem):]))
+        next_index = max(indices) + 1
+
+        # (後ろ, 前, 表示値, 番号)。元の番号 1 はレンズ側のカメラ寸法に残す
+        segments = [(split.camera[-1][0], split.camera[-1][1], f"{split.camera[-1][2]:.1f}", 1)]
+        extra = [(pc.u_min, split.boundary, f"({fmt_dim(split.cable)})")]
+        extra.extend((back, front, f"{value:.1f}") for back, front, value in split.camera[:-1])
+        boundaries = [split.boundary] + [front for _, front, _ in split.camera[:-1]]
+
+        added_lines = []
+        new_labels = []
+        for back, front, text in extra:
+            segments.append((back, front, text, next_index))
+            next_index += 1
+
+        sc.items.remove(label)
+        for back, front, text, idx in segments:
+            a, b = at(back), at(front)
+            if idx == 1:
+                line.x1, line.y1, line.x2, line.y2 = a[0], a[1], b[0], b[1]
+            else:
+                added_lines.append(replace(original, name=f"{P}{cam.id}_寸法線{idx}",
+                                           x1=a[0], y1=a[1], x2=b[0], y2=b[1]))
+            w, h = text_box_size(text, label.size)
+            new_labels.append((back, front, replace(label, name=f"{P}{cam.id}_寸法値{idx}", text=text, w=w, h=h)))
+
+        for boundary in boundaries:
+            b = at(boundary)
+            added_lines.append(replace(rear_ext, name=f"{P}{cam.id}_寸法線{next_index}",
+                                       x1=b[0] + rear_ext.x1 - original.x1,
+                                       y1=b[1] + rear_ext.y1 - original.y1,
+                                       x2=b[0] + rear_ext.x2 - original.x1,
+                                       y2=b[1] + rear_ext.y2 - original.y1))
+            next_index += 1
+
+        # 元の寸法線と同じ位置に追加し、文字は寸法線より手前に置く
+        pos = sc.items.index(line) + 1
+        sc.items[pos:pos] = added_lines
+
+        camera_pic = f"{P}{cam.id}_カメラ"
+
+        def aligned_box(it, inset: float = 0.0):
+            # 寸法線に沿った座標で判定し、斜めの寸法でも文字を線の近くに置く
+            if isinstance(it, Line):
+                pts = [(it.x1, it.y1), (it.x2, it.y2)]
+            elif isinstance(it, (Pic, Text)):
+                if isinstance(it, Pic):
+                    cx, cy = it.cx, it.cy
+                else:
+                    cx, cy = it.x + it.w / 2, it.y + it.h / 2
+                t = math.radians(it.rot)
+                pts = []
+                for sx in (-1, 1):
+                    for sy in (-1, 1):
+                        x = sx * max(0.5, it.w / 2 - inset)
+                        y = sy * it.h / 2
+                        pts.append((cx + x * math.cos(t) - y * math.sin(t),
+                                    cy + x * math.sin(t) + y * math.cos(t)))
+            elif isinstance(it, Box):
+                pts = [(it.x, it.y), (it.x + it.w, it.y), (it.x, it.y + it.h), (it.x + it.w, it.y + it.h)]
+            else:
+                return None
+            us = [x * ux + y * uy for x, y in pts]
+            vs = [x * nx + y * ny for x, y in pts]
+            pad = 0.3 if isinstance(it, Line) else 0.0
+            return min(us) - pad, min(vs) - pad, max(us) + pad, max(vs) + pad
+
+        obstacles = []
+        camera_box = None
+        for it in sc.items:
+            if "平面_" in it.name or "背面_" in it.name:
+                continue
+            box = aligned_box(it)
+            if isinstance(it, Pic) and it.name == camera_pic:
+                # 元図の寸法補助線が残っていると画像の枠が広いため、外側の文字判定では別に扱う
+                camera_box = box
+            elif box:
+                obstacles.append(box)
+
+        for back, front, text in new_labels:
+            a, b = at(back), at(front)
+            seg_len = math.hypot(b[0] - a[0], b[1] - a[1])
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            room = max(0.0, (seg_len - text.w) / 2)
+            shifts = [0.0]
+            if room > 0:
+                shifts += [-room * 0.5, room * 0.5, -room, room]
+            best = None
+            for side, distance in ((1, 1), (1, 2), (-1, 1), (1, 3), (-1, 2)):
+                off = side * (text.h / 2 + 1.5 + (distance - 1) * (text.h + 2))
+                for shift in shifts:
+                    cx = mx + ux * shift + nx * off
+                    cy = my + uy * shift + ny * off
+                    cand = replace(text, x=cx - text.w / 2, y=cy - text.h / 2)
+                    box = _item_box(cand)
+                    # 文字枠の前後にある余白を除いて、実際の文字の範囲で判定する
+                    collision_box = aligned_box(cand, 1.5)
+                    hit = sum(_boxes_hit(collision_box, o, 0.0) for o in obstacles)
+                    if side < 0 and camera_box:
+                        hit += _boxes_hit(aligned_box(cand), camera_box, 0.5)
+                    if box[0] < 0 or box[1] < 0 or box[2] > sc.slide_w or box[3] > sc.slide_h:
+                        hit += 10000.0
+                    if best is None or hit < best[0] - 1e-6:
+                        best = (hit, cand)
+                    if hit <= 0:
+                        break
+                if best is not None and best[0] <= 0:
+                    break
+            chosen = best[1]
+            sc.items.append(chosen)
+            obstacles.append(aligned_box(chosen))
 
 
 DIM_TEXT_SIZE = 8
