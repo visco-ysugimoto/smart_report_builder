@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -1116,8 +1117,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     key: ValueKey(
                       'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',
                     ),
-                    width: 180,
-                    minWidth: 112,
+                    width: 156,
                     child: DropdownButtonFormField<int>(
                       key: Key('layout-orientation-${cameras[index].id}'),
                       isExpanded: true,
@@ -1197,8 +1197,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               _FieldRow(
                 children: [
                   _DropdownBox(
-                    width: 180,
-                    minWidth: 120,
+                    width: 156,
                     child: DropdownButtonFormField<String>(
                       key: Key(
                         'layout-base-${lights[index].id}:${baseValue(lights[index])}',
@@ -1222,8 +1221,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     ),
                   ),
                   _DropdownBox(
-                    width: 180,
-                    minWidth: 148,
+                    width: 156,
                     child: DropdownButtonFormField<String>(
                       key: Key(
                         'layout-kind-${lights[index].id}:${kindValue(lights[index])}',
@@ -1626,41 +1624,51 @@ class _StageList extends StatelessWidget {
   }
 }
 
-/// 入力欄を横一列に並べる。幅が足りないときは読める幅まで縮め、
-/// それでも入らないときだけ折り返す。
+/// カメラと照明の入力欄を、共通の4列に揃えて並べる。
+/// 幅が足りないときは読める幅まで縮め、それでも入らないときだけ折り返す。
 class _FieldRow extends StatelessWidget {
   const _FieldRow({required this.children});
 
   final List<Widget> children;
 
   static const double _spacing = 12;
+  static const int _columns = 4;
+  static const double _preferredWidth = 156;
 
-  double _preferred(Widget child) {
-    if (child is _NumberField) return child.width;
-    if (child is _DropdownBox) return child.width;
-    return 156;
+  double _labelMinimum(BuildContext context, String label) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: Theme.of(context).textTheme.bodyLarge),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final needed = painter.width + 32;
+    painter.dispose();
+    final base = 88 * (scale > 1 ? scale : 1.0);
+    return needed > base ? needed : base;
   }
 
-  double _minimum(BuildContext context, Widget child) {
+  /// 各列に入るカメラと照明の項目のうち、最も広いものが読める幅。
+  List<double> _minimums(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final factor = scale > 1 ? scale : 1.0;
-    if (child is _NumberField) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: child.label,
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final needed = painter.width + 32;
-      painter.dispose();
-      final base = 88 * factor;
-      return needed > base ? needed : base;
-    }
-    if (child is _DropdownBox) return child.minWidth * factor;
-    return 132 * factor;
+    final labels = [
+      [l10n.layoutTilt, l10n.layoutLightX],
+      [l10n.layoutWd, l10n.layoutLightY],
+      [l10n.layoutOffsetX, l10n.layoutLwd, l10n.layoutLightTopAngle],
+      [l10n.layoutLightSideAngle],
+    ];
+    // 基準、種類、向きの選択欄
+    final dropdowns = [120.0, 148.0, 0.0, 112.0];
+    return [
+      for (var i = 0; i < _columns; i++)
+        [
+          dropdowns[i] * factor,
+          for (final label in labels[i]) _labelMinimum(context, label),
+        ].reduce(math.max),
+    ];
   }
 
   Widget _sized(Widget child, double width) {
@@ -1674,14 +1682,25 @@ class _FieldRow extends StatelessWidget {
       );
     }
     if (child is _DropdownBox) {
-      return _DropdownBox(
-        key: child.key,
-        width: width,
-        minWidth: child.minWidth,
-        child: child.child,
-      );
+      return _DropdownBox(key: child.key, width: width, child: child.child);
     }
     return child;
+  }
+
+  /// 各列の最小幅を守りながら、できるだけ同じ幅にする。
+  List<double> _distribute(List<double> mins, double total) {
+    var lo = 0.0;
+    var hi = total;
+    for (var n = 0; n < 40; n++) {
+      final mid = (lo + hi) / 2;
+      final sum = mins.fold<double>(0, (a, m) => a + math.max(m, mid));
+      if (sum > total) {
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+    return [for (final m in mins) math.max(m, lo)];
   }
 
   @override
@@ -1689,38 +1708,26 @@ class _FieldRow extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxWidth;
-        final gaps = _spacing * (children.length - 1);
-        final preferred = children.fold<double>(
-          0,
-          (sum, child) => sum + _preferred(child),
-        );
-        final mins = [for (final child in children) _minimum(context, child)];
-        final minimum = mins.fold<double>(0, (sum, m) => sum + m);
-        var shown = children;
-        if (available.isFinite && preferred + gaps > available) {
-          if (available - gaps >= minimum && preferred > minimum) {
-            final t = (available - gaps - minimum) / (preferred - minimum);
-            shown = [
-              for (var i = 0; i < children.length; i++)
-                _sized(
-                  children[i],
-                  mins[i] + (_preferred(children[i]) - mins[i]) * t,
-                ),
-            ];
-          } else {
-            shown = [
-              for (final child in children)
-                available < _preferred(child)
-                    ? _sized(child, available)
-                    : child,
-            ];
+        const gaps = _spacing * (_columns - 1);
+        List<double> widths = List<double>.filled(_columns, _preferredWidth);
+        if (available.isFinite &&
+            _preferredWidth * _columns + gaps > available) {
+          final mins = _minimums(context);
+          final minimum = mins.fold<double>(0, (a, m) => a + m);
+          if (available - gaps >= minimum) {
+            widths = _distribute(mins, available - gaps);
+          } else if (available < _preferredWidth) {
+            widths = List<double>.filled(_columns, available);
           }
         }
         return Wrap(
           spacing: _spacing,
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.start,
-          children: shown,
+          children: [
+            for (var i = 0; i < children.length; i++)
+              _sized(children[i], widths[i]),
+          ],
         );
       },
     );
@@ -1728,15 +1735,9 @@ class _FieldRow extends StatelessWidget {
 }
 
 class _DropdownBox extends StatelessWidget {
-  const _DropdownBox({
-    super.key,
-    required this.width,
-    required this.minWidth,
-    required this.child,
-  });
+  const _DropdownBox({super.key, required this.width, required this.child});
 
   final double width;
-  final double minWidth;
   final Widget child;
 
   @override

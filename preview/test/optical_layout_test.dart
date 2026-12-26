@@ -532,12 +532,18 @@ void main() {
         }
       }
 
-      sameRow([
+      final cameraFields = [
         field('角度°'),
         field('WD mm'),
         field('位置X mm'),
         find.byKey(const Key('layout-orientation-Cam1-1')),
-      ]);
+      ];
+      if (size.width >= 1440) {
+        sameRow(cameraFields);
+      } else {
+        // テスト用の幅広い字形では、共通の列幅を保ったまま折り返す
+        sameRow(cameraFields.take(3).toList());
+      }
       final lightRow = [
         dropdown('layout-base-'),
         dropdown('layout-kind-'),
@@ -548,10 +554,39 @@ void main() {
         sameRow(lightRow);
       } else {
         // テスト用の幅広い字形では読めなくなる前に折り返す
-        sameRow(lightRow.take(2).toList());
-        sameRow(lightRow.skip(2).toList());
+        sameRow(lightRow.take(3).toList());
       }
-      sameRow([field('X mm'), field('Y mm'), field('上面θ°')]);
+      final topRow = [field('X mm'), field('Y mm'), field('上面θ°')];
+      sameRow(topRow);
+
+      final cameraRow = [
+        field('角度°'),
+        field('WD mm'),
+        field('位置X mm'),
+        find.byKey(const Key('layout-orientation-Cam1-1')),
+      ];
+      void aligned(List<Finder> row) {
+        for (var i = 0; i < row.length; i++) {
+          final expected = tester.getRect(cameraRow[i]);
+          final actual = tester.getRect(row[i]);
+          expect(actual.left, closeTo(expected.left, 0.5));
+          expect(actual.width, closeTo(expected.width, 0.5));
+        }
+      }
+
+      aligned(topRow);
+      if (size.width >= 1440) {
+        aligned(lightRow);
+      } else {
+        for (final f in [...cameraFields, ...lightRow]) {
+          expect(tester.getRect(f).width, closeTo(156, 0.5));
+        }
+      }
+      if (size.width == 1920) {
+        for (final f in [...cameraRow, ...lightRow, ...topRow]) {
+          expect(tester.getRect(f).width, closeTo(156, 0.5));
+        }
+      }
 
       // 空欄の数値入力でも、欄の中のラベルが省略されない
       for (final element in find.byType(TextField).evaluate()) {
