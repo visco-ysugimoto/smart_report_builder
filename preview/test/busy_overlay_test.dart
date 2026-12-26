@@ -18,6 +18,8 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.textContaining('経過'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 180));
     expect(find.textContaining('経過'), findsOneWidget);
     for (var second = 0; second < 31; second++) {
       await tester.pump(const Duration(seconds: 1));

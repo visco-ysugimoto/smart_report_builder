@@ -37,7 +37,11 @@ def load_project(path: str | Path) -> Project:
     return project_from_stored_dict(payload, source.parent)
 
 
-def project_from_stored_dict(payload: dict[str, Any], project_dir: Path) -> Project:
+def project_from_stored_dict(
+    payload: dict[str, Any],
+    project_dir: Path,
+    path_cache: dict[tuple[Path, str], str] | None = None,
+) -> Project:
     design = payload.get("designMaster")
     if isinstance(design, dict):
         for key, name in (("templatePath", "template.pptx"), ("chromeImage", "chrome.png")):
@@ -49,7 +53,16 @@ def project_from_stored_dict(payload: dict[str, Any], project_dir: Path) -> Proj
     if isinstance(assets, list):
         for asset in assets:
             if isinstance(asset, dict) and "path" in asset and asset["path"] is not None:
-                asset["path"] = _from_stored_path(str(asset["path"]), project_dir)
+                stored_path = str(asset["path"])
+                if path_cache is None:
+                    asset["path"] = _from_stored_path(stored_path, project_dir)
+                else:
+                    key = (project_dir, stored_path)
+                    resolved = path_cache.get(key)
+                    if resolved is None:
+                        resolved = _from_stored_path(stored_path, project_dir)
+                        path_cache[key] = resolved
+                    asset["path"] = resolved
     return project_from_dict(payload)
 
 

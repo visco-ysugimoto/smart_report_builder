@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/roi_persist.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
@@ -262,6 +263,7 @@ class ReportService {
     final python = _requirePython(_state.projectDirectory!);
     _state.setBusy(true, status: _l.updatingTemplate);
     try {
+      await _state.flushSlideEdit();
       final res = await reportSession.run(python, [
         'pick-layout',
         projectPath,
@@ -404,7 +406,11 @@ class ReportService {
   }
 
   /// タイトル・見解のテンプレートを保存する。
-  Future<void> setTemplates({String? title, String? caption}) async {
+  Future<void> setTemplates({
+    String? title,
+    String? caption,
+    bool propagateError = false,
+  }) async {
     if (!_state.hasOpenProject) return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
@@ -424,6 +430,7 @@ class ReportService {
       await _refresh();
     } catch (exc) {
       _state.setError(exc.toString());
+      if (propagateError) rethrow;
     }
   }
 
@@ -556,6 +563,14 @@ class ReportService {
       _state.setError(_l.selectImages);
       return;
     }
+    final initialProject = _state.projectPath;
+    try {
+      await _state.flushSlideEdit();
+    } catch (exc) {
+      _state.setError(exc.toString());
+      return;
+    }
+    if (_state.projectPath != initialProject) return;
     if (included.isNotEmpty) {
       final registered = await registerLibrary(
         images: included,
@@ -785,6 +800,7 @@ class ReportService {
     final python = _requirePython(_state.projectDirectory!);
     _state.setBusy(true, status: _l.expandingSlides);
     try {
+      await _state.flushSlideEdit();
       final res = await reportSession.run(python, [
         'expand-slides',
         projectPath,
@@ -1339,7 +1355,7 @@ class ReportService {
     final json = _state.projectJson;
     final directory = _state.projectDirectory;
     if (json == null || directory == null) return {};
-    final decoded = jsonDecode(json);
+    final decoded = decodeProjectJson(json);
     if (decoded is! Map || decoded['assets'] is! List) return {};
     final base = Directory(directory).absolute.uri;
     String canonical(String path) {
@@ -1393,7 +1409,7 @@ class ReportService {
 
     final json = _state.projectJson;
     if (json != null) {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is Map) {
         final slides = decoded['slides'];
         if (slides is List) {
@@ -1520,8 +1536,16 @@ class ReportService {
       refreshIssueSummary();
       return;
     }
+    final checkedProject = _state.projectPath;
+    final checkedJson = _state.projectJson;
     final issues = await _checkExportQuiet();
     if (issues == null) return;
+    if (!_state.hasOpenProject || _state.step != WorkflowStep.expand) return;
+    if (_state.projectPath != checkedProject ||
+        _state.projectJson != checkedJson) {
+      refreshIssueSummary();
+      return;
+    }
     final json = _state.projectJson;
     if (json == null) return;
     late final pages;
@@ -1578,7 +1602,7 @@ class ReportService {
   int _maxListIndex() {
     final json = _state.projectJson;
     if (json == null) return 0;
-    final decoded = jsonDecode(json);
+    final decoded = decodeProjectJson(json);
     if (decoded is! Map) return 0;
     final assets = decoded['assets'];
     if (assets is! List) return 0;
@@ -1595,7 +1619,7 @@ class ReportService {
   String? _activeSlideId() {
     final json = _state.projectJson;
     if (json == null) return null;
-    final decoded = jsonDecode(json);
+    final decoded = decodeProjectJson(json);
     if (decoded is! Map) return null;
     final active = decoded['activeSlideId'];
     if (active != null) return active.toString();
@@ -1605,7 +1629,7 @@ class ReportService {
   String? _firstSlideId() {
     final json = _state.projectJson;
     if (json == null) return null;
-    final decoded = jsonDecode(json);
+    final decoded = decodeProjectJson(json);
     if (decoded is! Map) return null;
     final slides = decoded['slides'];
     if (slides is List && slides.isNotEmpty) {

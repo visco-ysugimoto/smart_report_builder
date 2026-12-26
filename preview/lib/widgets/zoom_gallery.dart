@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
@@ -34,7 +34,7 @@ Map<String, List<ZoomEntry>> zoomEntriesFromProject(String? json, String? projec
   if (json == null) return const {};
   final Object? decoded;
   try {
-    decoded = jsonDecode(json);
+    decoded = decodeProjectJson(json);
   } on FormatException {
     return const {};
   }

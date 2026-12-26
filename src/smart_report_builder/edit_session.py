@@ -119,11 +119,15 @@ class EditSession:
         # slide_id → (入力の指紋, LayoutResult)。save / check-export で配置の再計算を避ける。
         # 共有の型やデザインを変えた編集でも古い配置を返さないよう、指紋が一致したときだけ使う。
         self._layout_cache: dict[str, tuple[str, Any]] = {}
+        # 編集のたびに全素材の実パスを問い合わせない。開くときと保存するときに解決し直す。
+        self._stored_paths: dict[tuple[Path, str], str] = {}
+        self._loaded_paths: dict[tuple[Path, str], str] = {}
 
     def open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> None:
         self._bind()
         self.active = False
         self._layout_cache.clear()
+        self._clear_path_caches()
         self.project_path = Path(project_path).resolve()
         self.layout_path = Path(layout_path).resolve() if layout_path else None
         self.pptx_path = Path(pptx_path).resolve() if pptx_path else None
@@ -209,13 +213,13 @@ class EditSession:
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1
         except Exception as exc:
-            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
+            self.project = self._restore(before_bytes)
             self.result = previous_result
             self._layout_cache = previous_cache
             self._saved_this_run = False
             return self._error(str(exc))
         if code != 0:
-            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
+            self.project = self._restore(before_bytes)
             self.result = previous_result
             self._layout_cache = previous_cache
             self._saved_this_run = False
@@ -311,6 +315,7 @@ class EditSession:
             export = Path(export_path).resolve() if export_path else None
             if export and export.suffix.lower() != ".pptx":
                 raise ValueError("Export requires a .pptx destination")
+            self._clear_path_caches()
             token = self._token()
             with ExitStack() as cleanup:
                 files: dict[Path, Path] = {}
@@ -405,7 +410,7 @@ class EditSession:
             previous = self.undo.pop()
             self.redo.append(current)
             self.redo = self.redo[-roi_edit._HISTORY_LIMIT :]
-            self.project = _project_from_bytes(previous, self.project_path.parent)
+            self.project = self._restore(previous)
             label = "undone\n"
         else:
             if not self.redo:
@@ -414,7 +419,7 @@ class EditSession:
             nxt = self.redo.pop()
             self.undo.append(current)
             self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
-            self.project = _project_from_bytes(nxt, self.project_path.parent)
+            self.project = self._restore(nxt)
             label = "redone\n"
         self._layout_cache.clear()
         self.result = layout_slide(self.project)
@@ -424,12 +429,28 @@ class EditSession:
     def _token(self) -> bytes:
         if self.project is None or self.project_path is None:
             return b""
-        return _project_bytes(self.project, self.project_path.parent)
+        return _encode_payload(self._project_payload())
+
+    def _clear_path_caches(self) -> None:
+        self._stored_paths.clear()
+        self._loaded_paths.clear()
+
+    def _restore(self, payload: bytes):
+        assert self.project_path is not None
+        if len(self._loaded_paths) > 10000:
+            self._loaded_paths.clear()
+        return project_from_stored_dict(
+            json.loads(payload.decode("utf-8")),
+            self.project_path.parent,
+            self._loaded_paths,
+        )
 
     def _project_payload(self) -> dict[str, Any] | None:
         if self.project is None or self.project_path is None:
             return None
-        return _stored_payload(self.project, self.project_path.parent)
+        if len(self._stored_paths) > 10000:
+            self._stored_paths.clear()
+        return _stored_payload(self.project, self.project_path.parent, self._stored_paths)
 
     def _layout_payload(self) -> dict[str, Any] | None:
         if self.result is None:
@@ -582,24 +603,27 @@ def _commit_files(files: dict[Path, Path]) -> None:
         raise
 
 
-def _stored_payload(project, directory: Path) -> dict[str, Any]:
+def _stored_payload(
+    project,
+    directory: Path,
+    path_cache: dict[tuple[Path, str], str] | None = None,
+) -> dict[str, Any]:
     payload = project_to_dict(project)
     assets = payload.get("assets")
     if isinstance(assets, list):
         for stored, asset in zip(assets, project.assets, strict=True):
             if isinstance(stored, dict) and stored.get("path") is not None:
-                stored["path"] = _to_stored_path(asset.path, directory)
+                if path_cache is None:
+                    stored["path"] = _to_stored_path(asset.path, directory)
+                else:
+                    key = (directory, asset.path)
+                    converted = path_cache.get(key)
+                    if converted is None:
+                        converted = _to_stored_path(asset.path, directory)
+                        path_cache[key] = converted
+                    stored["path"] = converted
     return payload
-
-
-def _project_bytes(project, directory: Path) -> bytes:
-    return _encode_payload(_stored_payload(project, directory))
 
 
 def _encode_payload(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-
-
-def _project_from_bytes(payload: bytes, directory: Path):
-    data = json.loads(payload.decode("utf-8"))
-    return project_from_stored_dict(data, directory)

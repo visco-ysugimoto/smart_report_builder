@@ -36,6 +36,9 @@ class _StartScreenState extends State<StartScreen> {
   String? _noticeDetail;
   bool _noticeIsError = false;
   List<RecentCase> _recentCases = [];
+  Set<String> _missingRecent = {};
+  int _recentGeneration = 0;
+  WorkflowStep? _seenStep;
 
   @override
   void initState() {
@@ -43,9 +46,32 @@ class _StartScreenState extends State<StartScreen> {
     unawaited(_loadRecent());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final step = AppScope.stateOf(context).step;
+    if (_seenStep != null &&
+        _seenStep != WorkflowStep.start &&
+        step == WorkflowStep.start) {
+      unawaited(_loadRecent());
+    }
+    _seenStep = step;
+  }
+
   Future<void> _loadRecent() async {
+    final generation = ++_recentGeneration;
     final items = await RecentCases.load();
-    if (mounted) setState(() => _recentCases = items);
+    final exists = await Future.wait([
+      for (final item in items) Directory(item.caseDirectory).exists(),
+    ]);
+    if (!mounted || generation != _recentGeneration) return;
+    setState(() {
+      _recentCases = items;
+      _missingRecent = {
+        for (var i = 0; i < items.length; i++)
+          if (!exists[i]) items[i].caseDirectory,
+      };
+    });
   }
 
   Future<void> _recordRecent(EvaluationCase evaluation) async {
@@ -179,34 +205,36 @@ class _StartScreenState extends State<StartScreen> {
 
   Future<void> _showRecentDialog(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
+    await _loadRecent();
+    if (!mounted || !context.mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.startRecentTitle),
-        content: SizedBox(
-          width: 420,
-          child: _RecentCaseList(
-            entries: _recentCases,
-            onOpen: (entry) {
-              Navigator.pop(dialogContext);
-              unawaited(_openRecent(entry));
-            },
-            onRemove: (entry) async {
-              await RecentCases.remove(entry.caseDirectory);
-              await _loadRecent();
-              if (dialogContext.mounted) {
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: Text(l10n.startRecentTitle),
+          content: SizedBox(
+            width: 420,
+            child: _RecentCaseList(
+              entries: _recentCases,
+              missing: _missingRecent,
+              onOpen: (entry) {
                 Navigator.pop(dialogContext);
-                if (mounted) unawaited(_showRecentDialog(context));
-              }
-            },
+                unawaited(_openRecent(entry));
+              },
+              onRemove: (entry) async {
+                await RecentCases.remove(entry.caseDirectory);
+                await _loadRecent();
+                if (dialogContext.mounted) updateDialog(() {});
+              },
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.close),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(l10n.close),
-          ),
-        ],
       ),
     );
   }
@@ -229,16 +257,42 @@ class _StartScreenState extends State<StartScreen> {
     await _createFolderAt(rootPath: path);
   }
 
+  bool _openingRecent = false;
+
   Future<void> _openRecent(RecentCase entry) async {
+    if (_openingRecent || _preparing || _choosing) return;
+    if (AppScope.stateOf(context).busy) return;
+    _openingRecent = true;
     final l10n = AppLocalizations.of(context);
-    final dir = Directory(entry.caseDirectory);
-    if (!await dir.exists()) return;
-    final request = await _readRequestFile(dir);
-    if (request == null) {
-      _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
-      return;
+    try {
+      final dir = Directory(entry.caseDirectory);
+      if (!await dir.exists()) {
+        if (!mounted) return;
+        final english = Localizations.localeOf(context).languageCode == 'en';
+        setState(() {
+          _missingRecent = {..._missingRecent, entry.caseDirectory};
+        });
+        _showNotice(
+          english
+              ? 'The case folder could not be found. It may have been moved or deleted, or the drive may be disconnected.'
+              : '案件フォルダが見つかりません。移動・削除されたか、保存先のドライブに接続されていない可能性があります。',
+          isError: true,
+          detail: entry.caseDirectory,
+        );
+        return;
+      }
+      final request = await _readRequestFile(dir);
+      if (!mounted) return;
+      if (request == null) {
+        _showNotice(l10n.evalChooseFolderNeedRequest, isError: true);
+        return;
+      }
+      await _openExistingCase(dir, request);
+    } catch (error) {
+      if (mounted) _showErrorNotice(error, l10n);
+    } finally {
+      _openingRecent = false;
     }
-    await _openExistingCase(dir, request);
   }
 
   /// 選んだ場所が既に評価フォルダなら、案件として読み込んで表紙へ進める。
@@ -525,6 +579,8 @@ class _StartScreenState extends State<StartScreen> {
                       width: 300,
                       child: _RecentCasesCard(
                         entries: _recentCases,
+                        missing: _missingRecent,
+                        onRefresh: () => unawaited(_loadRecent()),
                         onOpen: (entry) => unawaited(_openRecent(entry)),
                         onRemove: (entry) async {
                           await RecentCases.remove(entry.caseDirectory);
@@ -915,11 +971,15 @@ class _StartPresetCard extends StatelessWidget {
 class _RecentCasesCard extends StatelessWidget {
   const _RecentCasesCard({
     required this.entries,
+    required this.missing,
     required this.onOpen,
     required this.onRemove,
+    required this.onRefresh,
   });
 
   final List<RecentCase> entries;
+  final Set<String> missing;
+  final VoidCallback onRefresh;
   final ValueChanged<RecentCase> onOpen;
   final ValueChanged<RecentCase> onRemove;
 
@@ -933,16 +993,34 @@ class _RecentCasesCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              l10n.startRecentTitle,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.startRecentTitle,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (entries.isNotEmpty)
+                  IconButton(
+                    key: const Key('start-recent-refresh'),
+                    tooltip:
+                        Localizations.localeOf(context).languageCode == 'en'
+                        ? 'Refresh recent cases'
+                        : '最近の案件を再読み込み',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    onPressed: onRefresh,
+                  ),
+              ],
             ),
             const SizedBox(height: 8),
             Expanded(
               child: _RecentCaseList(
                 entries: entries,
+                missing: missing,
                 onOpen: onOpen,
                 onRemove: onRemove,
               ),
@@ -957,11 +1035,13 @@ class _RecentCasesCard extends StatelessWidget {
 class _RecentCaseList extends StatelessWidget {
   const _RecentCaseList({
     required this.entries,
+    required this.missing,
     required this.onOpen,
     required this.onRemove,
   });
 
   final List<RecentCase> entries;
+  final Set<String> missing;
   final ValueChanged<RecentCase> onOpen;
   final ValueChanged<RecentCase> onRemove;
 
@@ -981,26 +1061,34 @@ class _RecentCaseList extends StatelessWidget {
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final entry = entries[index];
-        final missing = !Directory(entry.caseDirectory).existsSync();
+        final isMissing = missing.contains(entry.caseDirectory);
+        final opened = entry.openedAt.toLocal();
+        String two(int value) => value.toString().padLeft(2, '0');
+        final date =
+            '${opened.year}/${two(opened.month)}/${two(opened.day)} '
+            '${two(opened.hour)}:${two(opened.minute)}';
         final subtitle =
-            '${entry.accountName} · ${entry.projectNo}\n${entry.openedAt.toLocal()}';
+            '${entry.accountName} · ${entry.projectNo}\n$date';
         return ListTile(
-          enabled: !missing,
+          enabled: !isMissing,
           title: Text(
             entry.projectName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: Text(
-            missing ? l10n.startRecentMissing : subtitle,
-            style: TextStyle(
-              fontSize: AppTheme.badgeSize,
-              color: missing
-                  ? Theme.of(context).colorScheme.error
-                  : null,
+          subtitle: Tooltip(
+            message: entry.caseDirectory,
+            child: Text(
+              isMissing ? l10n.startRecentMissing : subtitle,
+              style: TextStyle(
+                fontSize: AppTheme.badgeSize,
+                color: isMissing
+                    ? Theme.of(context).colorScheme.error
+                    : null,
+              ),
             ),
           ),
-          onTap: missing ? null : () => onOpen(entry),
+          onTap: isMissing ? null : () => onOpen(entry),
           trailing: IconButton(
             tooltip: l10n.startRecentRemove,
             icon: const Icon(Icons.close, size: 18),

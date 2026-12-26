@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
@@ -49,6 +49,19 @@ class _FindingEditorState extends State<FindingEditor> {
   String _seenCaption = '';
 
   @override
+  void initState() {
+    super.initState();
+    _titleFocus.addListener(_onFocusChanged);
+    _captionFocus.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (!_titleFocus.hasFocus && !_captionFocus.hasFocus) {
+      unawaited(_commit());
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppScope.stateOf(context);
@@ -67,6 +80,24 @@ class _FindingEditorState extends State<FindingEditor> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _titleFocus.removeListener(_onFocusChanged);
+    _captionFocus.removeListener(_onFocusChanged);
+    final state = _state;
+    final pending = _lastCommit;
+    if (state != null &&
+        pending != null &&
+        identical(state.pendingTemplateEdit, pending)) {
+      // 画面を閉じても、入力済みのテンプレートは反映する。
+      scheduleMicrotask(() async {
+        try {
+          if (identical(state.pendingTemplateEdit, pending)) {
+            await state.flushSlideEdit();
+          }
+        } catch (_) {
+          // エラーは AppState に表示され、未反映の入力は保持される。
+        }
+      });
+    }
     _title.dispose();
     _caption.dispose();
     _titleFocus.dispose();
@@ -384,7 +415,7 @@ class _FindingEditorState extends State<FindingEditor> {
     );
     if (projectJson == null) return fallback;
     try {
-      final decoded = jsonDecode(projectJson);
+      final decoded = decodeProjectJson(projectJson);
       if (decoded is! Map) return fallback;
       final found = _findCaption(decoded['contentMaster']);
       return found ?? fallback;
@@ -438,16 +469,51 @@ class _FindingEditorState extends State<FindingEditor> {
     return null;
   }
 
+  Future<void> Function()? _lastCommit;
+
   void _schedule() {
     _debounce?.cancel();
+    final state = AppScope.stateOf(context);
+    if (!state.hasOpenProject) return;
+    final service = AppScope.serviceOf(context);
+    final project = state.projectPath;
+    final title = _title.text;
+    final caption = _caption.text;
+    late final Future<void> Function() commit;
+    commit = () async {
+      if (!identical(state.pendingTemplateEdit, commit)) return;
+      _debounce?.cancel();
+      state.pendingTemplateEdit = null;
+      if (state.projectPath != project || !state.hasOpenProject) return;
+      try {
+        await service.setTemplates(
+          title: title,
+          caption: caption,
+          propagateError: true,
+        );
+      } catch (_) {
+        if (state.projectPath == project && state.hasOpenProject) {
+          state.pendingTemplateEdit ??= commit;
+        }
+        rethrow;
+      }
+    };
+    state.pendingTemplateEdit = commit;
+    _lastCommit = commit;
     _debounce = Timer(const Duration(seconds: 1), _commit);
   }
 
   Future<void> _commit() async {
-    if (!mounted) return;
     final state = _state;
-    if (state == null || !state.hasOpenProject) return;
-    final service = AppScope.serviceOf(context);
-    await service.setTemplates(title: _title.text, caption: _caption.text);
+    if (state == null) return;
+    if (_lastCommit == null ||
+        !identical(state.pendingTemplateEdit, _lastCommit)) {
+      return;
+    }
+    try {
+      await state.flushSlideEdit();
+    } catch (_) {
+      // setTemplates がエラーを AppState に表示する。
+    }
   }
 }

@@ -99,6 +99,7 @@ class _RootRouter extends StatefulWidget {
 
 class _RootRouterState extends State<_RootRouter> {
   late final AppLifecycleListener _lifecycle;
+  final Set<int> _visited = {};
 
   @override
   void initState() {
@@ -111,6 +112,32 @@ class _RootRouterState extends State<_RootRouter> {
   void dispose() {
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  static const _allScreens = <Widget>[
+    StartScreen(),
+    DocumentsScreen(),
+    CameraStepScreen(),
+    MasterSlideScreen(),
+    ExpandScreen(),
+  ];
+
+  // 初めて開くまでは画面を作らず、開いた画面は入力内容を保つため残す。
+  List<Widget> _screens(int current) {
+    _visited.add(current);
+    return [
+      for (var i = 0; i < _allScreens.length; i++)
+        if (_visited.contains(i))
+          TickerMode(
+            enabled: i == current,
+            child: ExcludeFocus(
+              excluding: i != current,
+              child: _allScreens[i],
+            ),
+          )
+        else
+          const SizedBox.shrink(),
+    ];
   }
 
   @override
@@ -135,13 +162,7 @@ class _RootRouterState extends State<_RootRouter> {
                 child: IndexedStack(
                   index: state.step.index,
                   sizing: StackFit.expand,
-                  children: const [
-                    StartScreen(),
-                    DocumentsScreen(),
-                    CameraStepScreen(),
-                    MasterSlideScreen(),
-                    ExpandScreen(),
-                  ],
+                  children: _screens(state.step.index),
                 ),
               ),
             ],

@@ -1,10 +1,10 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
@@ -89,6 +89,22 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   Map<String, SlideThumb> _thumbs = const {};
   String? _loadedFor;
   int _generation = 0;
+  String? _loadedProject;
+  String? _parsedJson;
+  List<SlideSummary> _parsedSlides = const [];
+
+  List<SlideSummary> _slidesFor(String? json) {
+    if (json == null) {
+      _parsedJson = null;
+      _parsedSlides = const [];
+      return _parsedSlides;
+    }
+    if (!identical(json, _parsedJson) && json != _parsedJson) {
+      _parsedSlides = List.unmodifiable(_parseSlides(json));
+      _parsedJson = json;
+    }
+    return _parsedSlides;
+  }
 
   void _scheduleThumbnails(String? projectJson) {
     if (projectJson == null || projectJson == _loadedFor) return;
@@ -106,7 +122,14 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final l10n = AppLocalizations.of(context);
-    final slides = _parseSlides(state.projectJson);
+    final slides = _slidesFor(state.projectJson);
+    if (_loadedProject != state.projectPath ||
+        (state.projectJson == null && _loadedFor != null)) {
+      _loadedProject = state.projectPath;
+      _loadedFor = null;
+      _thumbs = const {};
+      _generation++;
+    }
     if (slides.length > 1 || slides.any((slide) => slide.kind != 'auto')) {
       _scheduleThumbnails(state.projectJson);
     }
@@ -308,7 +331,7 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   List<SlideSummary> _parseSlides(String? json) {
     if (json == null) return const [];
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return const [];
       final assets = decoded['assets'];
       final names = <String, String>{
@@ -540,11 +563,17 @@ class _SlideTile extends StatelessWidget {
                           style: const TextStyle(fontSize: AppTheme.badgeSize),
                         ),
                       ),
-                    Text(
-                      titleText,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Tooltip(
+                      message: slide.sourceNames.isEmpty
+                          ? titleText
+                          : '$titleText\n${slide.sourceNames}',
+                      waitDuration: const Duration(milliseconds: 500),
+                      child: Text(
+                        titleText,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     Text(
                       slide.sourceNames.isEmpty ? slide.id : slide.sourceNames,

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
@@ -454,7 +454,7 @@ class _SlideInspectorState extends State<SlideInspector> {
           .where((p) => p.layoutId == layoutId)
           .map((p) => p.id)
           .toSet();
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is Map && decoded['slides'] is List) {
         for (final raw in decoded['slides']) {
           if (raw is! Map) continue;
@@ -488,7 +488,7 @@ class _SlideInspectorState extends State<SlideInspector> {
   String? _firstSlideId(String? json) {
     if (json == null) return null;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       final slides = decoded['slides'];
       if (slides is List && slides.isNotEmpty) {
@@ -503,7 +503,7 @@ class _SlideInspectorState extends State<SlideInspector> {
   _SlideInfo? _findSlide(String? json, String? slideId) {
     if (json == null || slideId == null) return null;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       final slides = decoded['slides'];
       Map<String, Object?>? slide;

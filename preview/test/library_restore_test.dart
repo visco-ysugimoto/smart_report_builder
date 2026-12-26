@@ -243,7 +243,18 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const Key('master-clear')));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(service.calls, 0);
+    await tester.tap(find.byKey(const Key('tray-remove-cancel')));
+    await tester.pumpAndSettle();
+    expect(service.calls, 0);
+    expect(state.librarySources, isNotEmpty);
+
+    await tester.tap(find.byKey(const Key('master-clear')));
+    await tester.pumpAndSettle();
+    expect(service.calls, 0);
+    await tester.tap(find.byKey(const Key('tray-remove-confirm')));
+    await tester.pumpAndSettle();
     expect(service.calls, 1);
     expect(state.librarySources, isNotEmpty);
   });

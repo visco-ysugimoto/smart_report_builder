@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/project_json.dart';
 
 AppLocalizations get _l => AppLocale.current;
 
@@ -130,7 +131,7 @@ LibrarySource? librarySourceFromProject({
   required String projectDirectory,
   String sourceId = 'project-assets',
 }) {
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map) return null;
   final assets = decoded['assets'];
   if (assets is! List || assets.isEmpty) return null;
@@ -207,7 +208,7 @@ String? libraryImageIdForBoundFrame({
   required Iterable<LibrarySource> sources,
 }) {
   if (frameId.isEmpty || projectJson == null) return null;
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map) return null;
   final assetId = _boundAssetIdForFrame(
     decoded,

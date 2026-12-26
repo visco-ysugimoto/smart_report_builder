@@ -1765,15 +1765,18 @@ class _NumberField extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
-      child: TextField(
-        controller: controller,
-        onChanged: onChanged,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          errorText: invalidOpticalNumber(controller.text)
-              ? _numberError(context)
-              : null,
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) => TextField(
+          controller: controller,
+          onChanged: onChanged,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: hint,
+            errorText: invalidOpticalNumber(value.text)
+                ? _numberError(context)
+                : null,
+          ),
         ),
       ),
     );

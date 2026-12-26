@@ -1,6 +1,6 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/layout_result.dart';
@@ -22,7 +22,7 @@ ImageFact? imageFactForFrame(
   if (projectJson == null || frameId == null || frameId.isEmpty) return null;
   final Object? decoded;
   try {
-    decoded = jsonDecode(projectJson);
+    decoded = decodeProjectJson(projectJson);
   } on FormatException {
     return null;
   }

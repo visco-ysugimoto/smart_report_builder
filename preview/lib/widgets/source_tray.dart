@@ -358,9 +358,11 @@ class _SourceTrayState extends State<SourceTray> {
                           ? null
                           : IconButton(
                               icon: const Icon(Icons.clear),
-                              tooltip: MaterialLocalizations.of(
-                                context,
-                              ).deleteButtonTooltip,
+                              tooltip:
+                                  Localizations.localeOf(context).languageCode ==
+                                      'en'
+                                  ? 'Clear search'
+                                  : '検索条件をクリア',
                               onPressed: () => setState(_search.clear),
                             ),
                     ),
@@ -457,7 +459,20 @@ class _SourceTrayState extends State<SourceTray> {
                       onPressed: _loading || state.busy
                           ? null
                           : () async {
-                              await AppScope.serviceOf(context).clearTray();
+                              final service = AppScope.serviceOf(context);
+                              final project = state.projectPath;
+                              if (state.totalLibraryImages > 0 &&
+                                  !await _confirmRemoval(
+                                    state.totalLibraryImages,
+                                  )) {
+                                return;
+                              }
+                              if (!mounted ||
+                                  state.projectPath != project ||
+                                  state.busy) {
+                                return;
+                              }
+                              await service.clearTray();
                               if (!mounted) return;
                               _evictImageCache();
                             },
@@ -727,6 +742,36 @@ class _SourceTrayState extends State<SourceTray> {
     }
 
     if (slivers.isEmpty) {
+      if (query.isNotEmpty) {
+        final english = Localizations.localeOf(context).languageCode == 'en';
+        return Center(
+          key: Key('${widget.scope}-no-search-results'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.search_off, size: 36),
+                const SizedBox(height: 10),
+                Text(
+                  english
+                      ? 'No images match "${_search.text.trim()}".'
+                      : '「${_search.text.trim()}」に一致する画像はありません。',
+                  textAlign: TextAlign.center,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  key: Key('${widget.scope}-reset-search'),
+                  onPressed: () => setState(_search.clear),
+                  child: Text(english ? 'Clear search' : '検索条件をクリア'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return _EmptyPlaceholder();
     }
     // 右側余白でスクロールバーと操作ボタンの誤タップを防ぐ。
@@ -803,9 +848,22 @@ class _SourceTrayState extends State<SourceTray> {
               key: Key('tray-remove:${source.id}'),
               icon: const Icon(Icons.close, size: 16),
               tooltip: _l.removeSource,
-              onPressed: () {
-                AppScope.serviceOf(context).removeLibrarySource(source.id);
-                _evictImageCache();
+              onPressed: () async {
+                final service = AppScope.serviceOf(context);
+                final project = state.projectPath;
+                if (state.busy || _loading) return;
+                if (source.imageCount > 0 &&
+                    !await _confirmRemoval(
+                      source.imageCount,
+                      source: localizeUiLabel(source.label, _l),
+                    )) {
+                  return;
+                }
+                if (!mounted || state.projectPath != project || state.busy) {
+                  return;
+                }
+                await service.removeLibrarySource(source.id);
+                if (mounted) _evictImageCache();
               },
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -848,6 +906,41 @@ class _SourceTrayState extends State<SourceTray> {
       context,
     ).addLibraryGroup(sourceId: source.id, name: name);
     if (error != null) AppScope.stateOf(context).setError(error);
+  }
+
+  Future<bool> _confirmRemoval(int count, {String? source}) async {
+    final english = Localizations.localeOf(context).languageCode == 'en';
+    final title = source == null
+        ? (english ? 'Clear the image list?' : '画像一覧を空にしますか？')
+        : (english ? 'Remove "$source"?' : '「$source」を一覧から外しますか？');
+    final body = english
+        ? '$count images will be removed from the list, and any slides using them will lose those assignments. Original image files will not be deleted.'
+        : '$count 枚の画像を一覧から外し、スライドで使用している場合はその割り当ても解除します。元の画像ファイルは削除されません。';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            key: const Key('tray-remove-cancel'),
+            autofocus: true,
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(AppLocalizations.of(dialogContext).cancel),
+          ),
+          FilledButton(
+            key: const Key('tray-remove-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(english ? 'Remove from list' : '一覧から外す'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   void _deleteGroup(LibrarySource source, LibraryGroup group) {

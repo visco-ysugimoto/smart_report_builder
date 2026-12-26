@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/session_ipc.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -845,7 +846,7 @@ class ReportPages {
 }
 
 ReportPages parseReportPages(String projectJson) {
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map<String, dynamic>) {
     throw FormatException(_l.errProjectFormat);
   }

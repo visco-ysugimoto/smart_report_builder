@@ -5,6 +5,7 @@ import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/state/error_text.dart';
 
 /// レポートを作る順。先のタブは、手前が終わるまで開かない。
@@ -29,9 +30,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void>? _committingSlideEdit;
+  Future<void> Function()? _pendingTemplateEdit;
+
+  Future<void> Function()? get pendingTemplateEdit => _pendingTemplateEdit;
+  set pendingTemplateEdit(Future<void> Function()? value) {
+    final changed = (_pendingTemplateEdit == null) != (value == null);
+    _pendingTemplateEdit = value;
+    if (changed) notifyListeners();
+  }
 
   bool get hasPendingSlideEdit =>
-      pendingSlideEdit != null || _committingSlideEdit != null;
+      pendingSlideEdit != null ||
+      _pendingTemplateEdit != null ||
+      _committingSlideEdit != null;
 
   Future<void> flushSlideEdit() async {
     while (true) {
@@ -40,7 +51,7 @@ class AppState extends ChangeNotifier {
         await running;
         continue;
       }
-      final commit = pendingSlideEdit;
+      final commit = _pendingTemplateEdit ?? pendingSlideEdit;
       if (commit == null) return;
       final operation = commit();
       _committingSlideEdit = operation;
@@ -401,7 +412,7 @@ class AppState extends ChangeNotifier {
 
   (String, String)? _readTemplates(String json) {
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       return _templatesFromMap(Map<String, dynamic>.from(decoded));
     } on FormatException {
@@ -418,6 +429,7 @@ class AppState extends ChangeNotifier {
 
   void closeProject() {
     _pendingSlideEdit = null;
+    _pendingTemplateEdit = null;
     _reached = WorkflowStep.start;
     _evaluationCase = null;
     _evaluationDirectory = null;
@@ -970,7 +982,7 @@ class AppState extends ChangeNotifier {
   int _parseSlideCount(String? json) {
     if (json == null) return 1;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is Map && decoded['slides'] is List) {
         final count = (decoded['slides'] as List).length;
         if (count > 0) return count;
