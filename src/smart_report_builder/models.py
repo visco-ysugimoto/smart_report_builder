@@ -83,6 +83,8 @@ class ImageFrameNode:
     # 親の並びの中での位置と大きさ。未指定のときは等分のまま。
     free_rect: Rect | None = None
     kind: Literal["image_frame"] = "image_frame"
+    # 新しい手動配置では free_rect は画像側の枠だけを表し、見出しは外側に置く。
+    free_rect_image_only: bool = False
 
 
 @dataclass
@@ -1175,6 +1177,8 @@ def _element_to_dict(element: Element) -> dict[str, Any]:
         }
         if element.free_rect is not None:
             payload["freeRect"] = element.free_rect.to_dict()
+            if element.free_rect_image_only:
+                payload["freeRectImageOnly"] = True
         return payload
     if isinstance(element, TextNode):
         payload = {
@@ -1237,6 +1241,7 @@ def _element_from_dict(data: dict[str, Any]) -> Element:
             display_name=str(_required(data, "displayName")),
             fit_mode=FitMode(str(_required(data, "fitMode"))),
             free_rect=None if free is None else Rect.from_dict(free),
+            free_rect_image_only=bool(data.get("freeRectImageOnly", False)),
         )
     if kind == "text":
         free = data.get("freeRect")

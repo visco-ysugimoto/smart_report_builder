@@ -917,12 +917,12 @@ class _SlideBoardState extends State<_SlideBoard> {
         (picture.height - origin.height).abs() < 0.5;
     final slot = moved
         ? movePicture(
-            frameSlot(element),
+            element.frame,
             group,
             picture.x - origin.x,
             picture.y - origin.y,
           )
-        : movePicture(slotAroundPicture(picture, element), group, 0, 0);
+        : movePicture(picture, group, 0, 0);
     final normalized = normalizePicture(slot, group);
     _saving = true;
     try {
@@ -2026,7 +2026,7 @@ class _PictureSizeRow extends StatelessWidget {
   }
 
   void _apply(SlideRect box, SlideRect group) {
-    final slot = movePicture(slotAroundPicture(box, frame), group, 0, 0);
+    final slot = movePicture(box, group, 0, 0);
     final normalized = normalizePicture(slot, group);
     onResizeFrame?.call(
       frame.elementId,

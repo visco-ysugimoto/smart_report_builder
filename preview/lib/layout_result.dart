@@ -344,33 +344,6 @@ class SlideRect {
 SlideRect pictureBox(PlacedElement element) =>
     element.contentRect ?? element.frame;
 
-/// 見出しを含めた保存用の枠。移動はこの大きさのまま行う。
-SlideRect frameSlot(PlacedElement element) {
-  final image = element.frame;
-  final label = element.labelFrame;
-  if (label == null) return image;
-  final left = math.min(image.x, label.x);
-  final top = math.min(image.y, label.y);
-  final right = math.max(image.x + image.width, label.x + label.width);
-  final bottom = math.max(image.y + image.height, label.y + label.height);
-  return SlideRect(x: left, y: top, width: right - left, height: bottom - top);
-}
-
-/// 見えている画像の外側に、今の見出し帯を足す。
-///
-/// 見出しを除いた矩形を枠として保存すると、次の配置で見出しの分だけ画像が縮む。
-SlideRect slotAroundPicture(SlideRect picture, PlacedElement element) {
-  final label = element.labelFrame;
-  if (label == null || label.height <= 0) return picture;
-  final below = element.textAnchor == 'below';
-  return SlideRect(
-    x: picture.x,
-    y: below ? picture.y : picture.y - label.height,
-    width: picture.width,
-    height: picture.height + label.height,
-  );
-}
-
 /// 画像の縦横比を保ったまま、親の範囲の中で拡大・縮小する。
 SlideRect scalePicture(SlideRect box, SlideRect limit, double factor) {
   if (box.width <= 0 ||

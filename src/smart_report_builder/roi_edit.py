@@ -277,6 +277,7 @@ def set_image_frame_rect(
     elif target.free_rect is None:
         target.free_rect = Rect(0, 0, 1, 1)
     target.free_rect = Rect(x, y, width, height)
+    target.free_rect_image_only = True
     return element_id
 
 
@@ -304,6 +305,15 @@ def _remember_current_frame_rects(project: Project, frames: list[ImageFrameNode]
     top = min(box.y for box in boxes)
     right = max(box.x + box.width for box in boxes)
     bottom = max(box.y + box.height for box in boxes)
+    groups = {
+        placed[frame.id].group_frame
+        for frame in frames
+        if placed[frame.id].group_frame is not None
+    }
+    if len(groups) == 1 and any(placed[frame.id].label_frame is not None for frame in frames):
+        group = next(iter(groups))
+        left, top = group.x, group.y
+        right, bottom = group.x + group.width, group.y + group.height
     span_w = right - left
     span_h = bottom - top
     if span_w <= _EPS or span_h <= _EPS:
@@ -315,6 +325,7 @@ def _remember_current_frame_rects(project: Project, frames: list[ImageFrameNode]
             box.width / span_w,
             box.height / span_h,
         )
+        frame.free_rect_image_only = True
 
 
 def _zoom_display_name(roi: Roi) -> str:
