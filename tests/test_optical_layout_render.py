@@ -73,7 +73,7 @@ def test_fill_two_stages(tmp_path):
     for r in res:
         slide = prs.slides[r.slide_index - 1]
         gen = _generated(slide)
-        assert [g.name for g in gen] == [f"OL_layout_{r.stage}"]      # 1 ステージ = 1 グループ
+        assert [g.name for g in gen] == [f"OL_layout_{r.stage}", f"OL_models_{r.stage}"]
         grp = gen[0]
         pics = [sh for sh in grp.shapes if sh.shape_type == 13]
         assert pics
@@ -112,7 +112,8 @@ def test_rerun_replaces_and_keeps_template_shapes(tmp_path):
     prs = Presentation(report)
     assert [(slide_c_name(s), len(s.shapes)) for s in prs.slides] == before
     for s in prs.slides:
-        assert len([g for g in _generated(s)]) <= 1
+        names = [g.name for g in _generated(s)]
+        assert len(names) <= 2 and len(names) == len(set(names))
         assert any("注釈" in sh.text_frame.text for sh in s.shapes if sh.has_text_frame) or not _generated(s)
 
 

@@ -8,7 +8,8 @@
      PowerPoint 2016 以降(Microsoft 365)は SVG の方を表示する(「図形に変換」で編集もできる)。
   PowerPoint が自分で SVG を貼ったときと同じ形。
 
-作った図形はすべて名前の先頭が「OL_」で、ステージごとに 1 つのグループ「OL_layout_<ステージ>」にまとめる。
+作った図形はすべて名前の先頭が「OL_」。レイアウト図は「OL_layout_<ステージ>」、機器ごとの型番テキストは
+「OL_models_<ステージ>」のグループにまとめる。
 もう一度実行すると、前に作った OL_ の図形を消してから作り直す(手で足した図形・テンプレートの図形は消さない)。
 """
 
@@ -18,6 +19,7 @@ import hashlib
 import io
 import re
 from copy import deepcopy
+from dataclasses import replace
 
 from lxml import etree
 from pptx.dml.color import RGBColor
@@ -85,6 +87,13 @@ def slide_with_group(prs, group_name: str):
     for s in prs.slides:
         if any(sh.name == group_name for sh in s.shapes):
             return s
+    # レイアウト図のグループだけを削除した場合も、残った型番テキストのグループから探す
+    layout_prefix = f"{PREFIX}layout_"
+    if group_name.startswith(layout_prefix):
+        models_name = f"{PREFIX}models_{group_name[len(layout_prefix):]}"
+        for s in prs.slides:
+            if any(sh.name == models_name for sh in s.shapes):
+                return s
     return None
 
 
@@ -269,6 +278,11 @@ def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[floa
                 wmax = 0.0
                 for p in tf.paragraphs:
                     t = "".join(r.text for r in p.runs)
+                    if (shp.name or "") == "カメラ視野情報" and "\t" in t:
+                        from .camera_info import info_layout_text
+
+                        # 表示上の「：」を揃えても、従来のレイアウト計算を保つ
+                        t = info_layout_text(t)
                     if t.strip():
                         wmax = max(wmax, text_width(t, _run_size(p)))
                 text_right = x0 + ins + wmax * 1.06 + 4.0
@@ -536,12 +550,38 @@ def _add_text(shapes, t: Text):
     return tb
 
 
+def _add_model_texts(shapes, t: Text, used: set[str]) -> None:
+    """型番一覧を機器ごとのテキストボックスに分ける。PowerPoint の既定の行送りは文字サイズの 1.2 倍。"""
+    if t.rot or not t.wrap:
+        _add_text(shapes, t)
+        return
+    line_h = t.size * 1.2
+    row = 0
+    for i, line in enumerate(t.text.split("\n"), 1):
+        rows = _wrapped_row_count(line, t.size, t.w - 2.0)
+        m = re.match(r"^([^:：\s]+)[:：]", line)
+        if m and not line.startswith("…"):
+            base = f"{PREFIX}model_{m.group(1)}"
+        else:
+            base = f"{PREFIX}model_note_{i}"
+        name = base
+        n = 2
+        while name in used:
+            name = f"{base}_{n}"
+            n += 1
+        used.add(name)
+        y = t.y + row * line_h
+        _add_text(shapes, replace(t, name=name, text=line, y=y, h=rows * line_h))
+        row += rows
+
+
 def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None:
     """シーンをスライドに書く。前に作った OL_ の図形は先に消す。"""
     clear_generated(slide)
     svgs = svgs or _SvgParts(prs)
     grp = slide.shapes.add_group_shape()
     grp.name = f"{PREFIX}layout_{scene.stage}"
+    models = []
     for it in scene.items:
         if isinstance(it, Pic):
             _add_pic(grp.shapes, slide, svgs, it)
@@ -550,4 +590,13 @@ def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None
         elif isinstance(it, Line):
             _add_line(grp.shapes, it)
         elif isinstance(it, Text):
-            _add_text(grp.shapes, it)
+            if it.kind == "settings":
+                models.append(it)
+            else:
+                _add_text(grp.shapes, it)
+    if models:
+        model_grp = slide.shapes.add_group_shape()
+        model_grp.name = f"{PREFIX}models_{scene.stage}"
+        used: set[str] = set()
+        for it in models:
+            _add_model_texts(model_grp.shapes, it, used)

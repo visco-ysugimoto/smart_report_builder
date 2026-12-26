@@ -190,8 +190,12 @@ def _drawn_for_other(slide, stage: str, layouts) -> bool:
     """別のステージ(今回も描くもの)のグループがあるスライドは、そのステージ用に残す。"""
     for sh in slide.shapes:
         n = sh.name or ""
-        if n.startswith(f"{PREFIX}layout_") and n != f"{PREFIX}layout_{stage}" and n[len(PREFIX) + 7:] in layouts:
-            return True
+        for kind in ("layout_", "models_"):
+            prefix = f"{PREFIX}{kind}"
+            if n.startswith(prefix):
+                other = n[len(prefix):]
+                if other != stage and other in layouts:
+                    return True
     return False
 
 

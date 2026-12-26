@@ -255,7 +255,20 @@ def _draw_slide_body(img: Image.Image, slide, slide_w: float, slide_h: float, px
                     color = (255, 255, 255)
             except Exception:
                 pass
-            d.text((x0 * k + 2, y), text, font=_font(size), fill=color)
+            ppr = p._p.find("{http://schemas.openxmlformats.org/drawingml/2006/main}pPr")
+            tab = None
+            if "\t" in text and ppr is not None:
+                tab = ppr.find(
+                    "{http://schemas.openxmlformats.org/drawingml/2006/main}tabLst/"
+                    "{http://schemas.openxmlformats.org/drawingml/2006/main}tab"
+                )
+            if tab is not None and tab.get("pos") is not None:
+                label, value = text.split("\t", 1)
+                font = _font(size)
+                d.text((x0 * k + 2, y), label, font=font, fill=color)
+                d.text((x0 * k + 2 + int(tab.get("pos")) / 12700 * k, y), value, font=font, fill=color)
+            else:
+                d.text((x0 * k + 2, y), text, font=_font(size), fill=color)
             y += size * 1.25
 
 

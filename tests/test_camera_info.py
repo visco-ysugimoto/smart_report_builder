@@ -65,8 +65,8 @@ def test_fill_layout_info_text_writes_left_aligned_box_and_removes_placeholder(t
     shape = find_layout_info_shape(slide)
     assert shape is not None
     assert shape.name == INFO_SHAPE_NAME
-    assert "カメラ1-1　：" in shape.text_frame.text
-    assert "検査視野： 24.48 mm × 20.48 mm" in shape.text_frame.text
+    assert "カメラ1-1\t：" in shape.text_frame.text
+    assert "検査視野\t： 24.48 mm × 20.48 mm" in shape.text_frame.text
     tx = shape.text_frame._txBody
     paragraphs = tx.findall(qn("a:p"))
     assert paragraphs
