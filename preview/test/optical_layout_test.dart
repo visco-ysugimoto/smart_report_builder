@@ -7,6 +7,7 @@ import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/optical_layout.dart';
 import 'package:smart_report_preview/screens/camera_layout_screen.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 
 void main() {
   test('moves a root optical_layout.json into .smart-report', () async {
@@ -428,7 +429,7 @@ void main() {
     expect(find.text('Y mm'), findsOneWidget);
     expect(find.text('上面θ°'), findsOneWidget);
     expect(find.text('側面角度°'), findsOneWidget);
-    expect(find.text('側面図'), findsOneWidget);
+    expect(find.text('取り付け・側面図'), findsOneWidget);
     expect(find.text('上面図'), findsOneWidget);
     expect(find.byKey(const Key('layout-light-xy-origin')), findsOneWidget);
     expect(find.text('照明全体のXY基準'), findsOneWidget);
@@ -475,9 +476,107 @@ void main() {
 
     expect(find.byKey(const Key('layout-orientation-Cam1-1')), findsOneWidget);
     expect(find.text('上面θ°'), findsOneWidget);
-    expect(find.text('位置'), findsWidgets);
+    expect(find.text('位置・向き'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in const [
+    Size(1920, 1200),
+    Size(1440, 900),
+    Size(1280, 800),
+  ]) {
+    testWidgets('camera and light fields share rows at ${size.width.toInt()}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CameraLayoutScreen(
+            reportDirectory: r'C:\case\評価',
+            reportPath: r'C:\case\評価\report.pptx',
+            xlsmPath: r'C:\case\評価\list.xlsm',
+            svgRoot: r'C:\svg_cache',
+            pythonExecutable: 'python',
+            initialSpec: _sampleSpec(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+      Finder dropdown(String prefix) => find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith(prefix) &&
+            w is DropdownButtonFormField;
+      });
+
+      void sameRow(List<Finder> fields) {
+        final rects = [for (final f in fields) tester.getRect(f)];
+        for (var i = 0; i < rects.length; i++) {
+          expect(rects[i].top, closeTo(rects.first.top, 1), reason: '$rects');
+          expect(rects[i].width, greaterThanOrEqualTo(88));
+          if (i > 0) {
+            expect(rects[i].left, greaterThanOrEqualTo(rects[i - 1].right));
+          }
+        }
+      }
+
+      sameRow([
+        field('角度°'),
+        field('WD mm'),
+        field('位置X mm'),
+        find.byKey(const Key('layout-orientation-Cam1-1')),
+      ]);
+      final lightRow = [
+        dropdown('layout-base-'),
+        dropdown('layout-kind-'),
+        field('LWD mm'),
+        field('側面角度°'),
+      ];
+      if (size.width >= 1440) {
+        sameRow(lightRow);
+      } else {
+        // テスト用の幅広い字形では読めなくなる前に折り返す
+        sameRow(lightRow.take(2).toList());
+        sameRow(lightRow.skip(2).toList());
+      }
+      sameRow([field('X mm'), field('Y mm'), field('上面θ°')]);
+
+      // 空欄の数値入力でも、欄の中のラベルが省略されない
+      for (final element in find.byType(TextField).evaluate()) {
+        final widget = element.widget as TextField;
+        final label = widget.decoration?.labelText;
+        if (label == null) continue;
+        final painter = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: Theme.of(element).textTheme.bodyLarge,
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final width = (element.renderObject! as RenderBox).size.width;
+        expect(width, greaterThanOrEqualTo(painter.width + 24), reason: label);
+        painter.dispose();
+      }
+      expect(
+        tester.getRect(field('X mm')).top,
+        greaterThan(tester.getRect(field('LWD mm')).bottom),
+      );
+
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('saved layout colors reach preview, write, and reload', (
     tester,

@@ -1076,11 +1076,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             ],
             flags: cameras[index].flags,
             children: [
-              _groupLabel(theme, l10n.layoutGroupPosition),
+              _groupLabel(
+                theme,
+                '${l10n.layoutGroupPosition}・${l10n.layoutOrientation}',
+              ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
+              _FieldRow(
                 children: [
                   _NumberField(
                     label: l10n.layoutTilt,
@@ -1111,49 +1112,48 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     ),
                     onChanged: (_) => _scheduleSave(),
                   ),
+                  _DropdownBox(
+                    key: ValueKey(
+                      'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',
+                    ),
+                    width: 180,
+                    minWidth: 112,
+                    child: DropdownButtonFormField<int>(
+                      key: Key('layout-orientation-${cameras[index].id}'),
+                      isExpanded: true,
+                      initialValue: normalizeCameraOrientation(
+                        cameras[index].orientation,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: l10n.layoutOrientation,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 0,
+                          child: Text(l10n.layoutOrientationNormal),
+                        ),
+                        DropdownMenuItem(
+                          value: 90,
+                          child: Text(l10n.layoutOrientationRot90),
+                        ),
+                        DropdownMenuItem(
+                          value: 180,
+                          child: Text(l10n.layoutOrientationRot180),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null ||
+                            value == cameras[index].orientation) {
+                          return;
+                        }
+                        cameras[index].orientation = value;
+                        setState(() {});
+                        _scheduleSave();
+                      },
+                    ),
+                  ),
                 ],
-              ),
-              const SizedBox(height: 12),
-              _groupLabel(theme, l10n.layoutOrientation),
-              const SizedBox(height: 8),
-              SizedBox(
-                key: ValueKey(
-                  'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',
-                ),
-                width: 180,
-                child: DropdownButtonFormField<int>(
-                  key: Key('layout-orientation-${cameras[index].id}'),
-                  isExpanded: true,
-                  initialValue: normalizeCameraOrientation(
-                    cameras[index].orientation,
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: l10n.layoutOrientation,
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: 0,
-                      child: Text(l10n.layoutOrientationNormal),
-                    ),
-                    DropdownMenuItem(
-                      value: 90,
-                      child: Text(l10n.layoutOrientationRot90),
-                    ),
-                    DropdownMenuItem(
-                      value: 180,
-                      child: Text(l10n.layoutOrientationRot180),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    if (value == null || value == cameras[index].orientation) {
-                      return;
-                    }
-                    cameras[index].orientation = value;
-                    setState(() {});
-                    _scheduleSave();
-                  },
-                ),
               ),
             ],
           ),
@@ -1189,14 +1189,16 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
             details: ['${l10n.layoutLightModel}  ${lights[index].model}'],
             flags: lights[index].flags,
             children: [
-              _groupLabel(theme, l10n.layoutGroupMount),
+              _groupLabel(
+                theme,
+                '${l10n.layoutGroupMount}・${l10n.layoutGroupSide}',
+              ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
+              _FieldRow(
                 children: [
-                  SizedBox(
+                  _DropdownBox(
                     width: 180,
+                    minWidth: 120,
                     child: DropdownButtonFormField<String>(
                       key: Key(
                         'layout-base-${lights[index].id}:${baseValue(lights[index])}',
@@ -1219,8 +1221,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       },
                     ),
                   ),
-                  SizedBox(
+                  _DropdownBox(
                     width: 180,
+                    minWidth: 148,
                     child: DropdownButtonFormField<String>(
                       key: Key(
                         'layout-kind-${lights[index].id}:${kindValue(lights[index])}',
@@ -1249,15 +1252,6 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                       },
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _groupLabel(theme, l10n.layoutGroupSide),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
                   _NumberField(
                     label: l10n.layoutLwd,
                     controller: _field(
@@ -1283,9 +1277,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               const SizedBox(height: 12),
               _groupLabel(theme, l10n.layoutGroupTop),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
+              _FieldRow(
                 children: [
                   _NumberField(
                     label: l10n.layoutLightX,
@@ -1634,14 +1626,135 @@ class _StageList extends StatelessWidget {
   }
 }
 
+/// 入力欄を横一列に並べる。幅が足りないときは読める幅まで縮め、
+/// それでも入らないときだけ折り返す。
+class _FieldRow extends StatelessWidget {
+  const _FieldRow({required this.children});
+
+  final List<Widget> children;
+
+  static const double _spacing = 12;
+
+  double _preferred(Widget child) {
+    if (child is _NumberField) return child.width;
+    if (child is _DropdownBox) return child.width;
+    return 156;
+  }
+
+  double _minimum(BuildContext context, Widget child) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final factor = scale > 1 ? scale : 1.0;
+    if (child is _NumberField) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: child.label,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final needed = painter.width + 32;
+      painter.dispose();
+      final base = 88 * factor;
+      return needed > base ? needed : base;
+    }
+    if (child is _DropdownBox) return child.minWidth * factor;
+    return 132 * factor;
+  }
+
+  Widget _sized(Widget child, double width) {
+    if (child is _NumberField) {
+      return _NumberField(
+        label: child.label,
+        controller: child.controller,
+        hint: child.hint,
+        onChanged: child.onChanged,
+        width: width,
+      );
+    }
+    if (child is _DropdownBox) {
+      return _DropdownBox(
+        key: child.key,
+        width: width,
+        minWidth: child.minWidth,
+        child: child.child,
+      );
+    }
+    return child;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth;
+        final gaps = _spacing * (children.length - 1);
+        final preferred = children.fold<double>(
+          0,
+          (sum, child) => sum + _preferred(child),
+        );
+        final mins = [for (final child in children) _minimum(context, child)];
+        final minimum = mins.fold<double>(0, (sum, m) => sum + m);
+        var shown = children;
+        if (available.isFinite && preferred + gaps > available) {
+          if (available - gaps >= minimum && preferred > minimum) {
+            final t = (available - gaps - minimum) / (preferred - minimum);
+            shown = [
+              for (var i = 0; i < children.length; i++)
+                _sized(
+                  children[i],
+                  mins[i] + (_preferred(children[i]) - mins[i]) * t,
+                ),
+            ];
+          } else {
+            shown = [
+              for (final child in children)
+                available < _preferred(child)
+                    ? _sized(child, available)
+                    : child,
+            ];
+          }
+        }
+        return Wrap(
+          spacing: _spacing,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.start,
+          children: shown,
+        );
+      },
+    );
+  }
+}
+
+class _DropdownBox extends StatelessWidget {
+  const _DropdownBox({
+    super.key,
+    required this.width,
+    required this.minWidth,
+    required this.child,
+  });
+
+  final double width;
+  final double minWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(width: width, child: child);
+  }
+}
+
 class _NumberField extends StatelessWidget {
   const _NumberField({
     required this.label,
     required this.controller,
     required this.hint,
     required this.onChanged,
+    this.width = 156,
   });
 
+  final double width;
   final String label;
   final TextEditingController controller;
   final String hint;
@@ -1650,7 +1763,7 @@ class _NumberField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 156,
+      width: width,
       child: TextField(
         controller: controller,
         onChanged: onChanged,
