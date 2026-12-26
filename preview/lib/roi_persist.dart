@@ -2226,13 +2226,24 @@ Future<void> persistNormalizedRoi({
 
 /// 配置 JSON・カレント・実行ファイルの近くにある Python。
 /// 開発時はリポジトリの `.venv`、配布物は `app/` の親にある `.venv` か `python/` を使う。
-String? pythonExecutableNearLayout(String layoutPath) {
+String? pythonExecutableNearLayout(String layoutPath) => findPythonExecutable(
+  layoutPath,
+  currentDirectory: Directory.current,
+  executablePath: Platform.resolvedExecutable,
+);
+
+String? findPythonExecutable(
+  String layoutPath, {
+  required Directory currentDirectory,
+  required String executablePath,
+}) {
+  final executableDirectory = File(executablePath).parent;
   final roots = <Directory>[
     File(layoutPath).parent.parent,
-    Directory.current.parent,
-    Directory.current,
-    File(Platform.resolvedExecutable).parent.parent,
-    File(Platform.resolvedExecutable).parent,
+    currentDirectory.parent,
+    currentDirectory,
+    executableDirectory.parent,
+    executableDirectory,
   ];
   final seen = <String>{};
   for (final root in roots) {
@@ -2243,6 +2254,31 @@ String? pythonExecutableNearLayout(String layoutPath) {
     final found = _pythonInRoot(root);
     if (found != null) {
       return found;
+    }
+  }
+
+  // Flutter のビルド出力を直接起動した場合も、開発用リポジトリの .venv を使う。
+  // <repo>/preview/build/windows/<arch>/runner/<Debug|Profile|Release>/...
+  final parts = executableDirectory.absolute.path.split(RegExp(r'[\\/]'));
+  if (parts.length >= 7) {
+    final n = parts.length;
+    final mode = parts[n - 1].toLowerCase();
+    if (parts[n - 6].toLowerCase() == 'preview' &&
+        parts[n - 5].toLowerCase() == 'build' &&
+        parts[n - 4].toLowerCase() == 'windows' &&
+        parts[n - 2].toLowerCase() == 'runner' &&
+        const {'debug', 'profile', 'release'}.contains(mode)) {
+      final repository = Directory(
+        parts.sublist(0, n - 6).join(Platform.pathSeparator),
+      );
+      final source = Directory(
+        [repository.path, 'src', 'smart_report_builder'].join(
+          Platform.pathSeparator,
+        ),
+      );
+      if (source.existsSync()) {
+        return _pythonInRoot(repository);
+      }
     }
   }
   return null;
