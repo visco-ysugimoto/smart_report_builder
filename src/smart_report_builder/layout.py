@@ -739,14 +739,50 @@ def _shift_y(rect: Rect | None, dy: float) -> Rect | None:
     return Rect(rect.x, rect.y + dy, rect.width, rect.height)
 
 
+def _manual_image_ids(node: Element) -> set[str]:
+    if isinstance(node, (StackNode, GridNode)) and _is_free_canvas(node):
+        return {
+            child.id
+            for child in node.children
+            if isinstance(child, ImageFrameNode) and child.free_rect_image_only
+        }
+    found: set[str] = set()
+    for child in getattr(node, "children", []) or []:
+        found.update(_manual_image_ids(child))
+    return found
+
+
 def _arrange_headings(
     project: Project,
     elements: list[PlacedElement],
     image_assets: dict[str, Asset],
     violations: list[LayoutViolation],
 ) -> bool:
+    manual = _manual_image_ids(project.content_master.root)
+    if not manual:
+        return _arrange_heading_group(project, elements, image_assets, violations)
+    automatic = _automatic_image_ids(project.content_master.root) - manual
+    changed = _arrange_heading_group(
+        project, elements, image_assets, violations, selected=manual, fixed=True
+    )
+    if automatic:
+        changed = _arrange_heading_group(
+            project, elements, image_assets, violations, selected=automatic
+        ) or changed
+    return changed
+
+
+def _arrange_heading_group(
+    project: Project,
+    elements: list[PlacedElement],
+    image_assets: dict[str, Asset],
+    violations: list[LayoutViolation],
+    *,
+    selected: set[str] | None = None,
+    fixed: bool = False,
+) -> bool:
     """見出しを画像の外へ置き、自動配置の画像は見出しがないときと同じ大きさにする。"""
-    automatic = _automatic_image_ids(project.content_master.root)
+    automatic = _automatic_image_ids(project.content_master.root) if selected is None else selected
     indexes = [
         i for i, element in enumerate(elements)
         if element.kind == "image_frame" and element.element_id in automatic
@@ -802,6 +838,18 @@ def _arrange_headings(
             base[i] = element
         else:
             base[i] = with_heading(element, cell, content, label.height)
+
+    if fixed:
+        # 手動配置では、保存された画像の位置と大きさをそのまま使う。
+        # 見出しだけを各画像の上下に付け、重なりを避けるための縮小や移動はしない。
+        changed = False
+        for i in indexes:
+            old = elements[i]
+            new = base[i]
+            elements[i] = new
+            if old.content_rect != new.content_rect:
+                changed = True
+        return changed
 
     title_text = project.slide.title.strip()
     if design.orientation:

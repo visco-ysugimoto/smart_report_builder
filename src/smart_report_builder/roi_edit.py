@@ -18,6 +18,7 @@ from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
+from smart_report_builder.fit import contain_rect
 from smart_report_builder.layout import layout_slide
 from smart_report_builder.models import (
     GAP_PT,
@@ -300,7 +301,22 @@ def _remember_current_frame_rects(project: Project, frames: list[ImageFrameNode]
         element = placed.get(frame.id)
         if element is None or element.kind != "image_frame":
             raise ValueError("画像枠の位置がありません")
-        boxes.append(element.frame)
+        box = element.frame
+        content = element.content_rect
+        if content is not None:
+            # 見出しのために画像が枠の中心からずれている場合は、表示中の画像位置を記録する。
+            fitted = contain_rect(box, content.width, content.height)
+            if fitted is None or any(
+                abs(a - b) > 0.01
+                for a, b in (
+                    (fitted.x, content.x),
+                    (fitted.y, content.y),
+                    (fitted.width, content.width),
+                    (fitted.height, content.height),
+                )
+            ):
+                box = content
+        boxes.append(box)
     left = min(box.x for box in boxes)
     top = min(box.y for box in boxes)
     right = max(box.x + box.width for box in boxes)
@@ -310,7 +326,7 @@ def _remember_current_frame_rects(project: Project, frames: list[ImageFrameNode]
         for frame in frames
         if placed[frame.id].group_frame is not None
     }
-    if len(groups) == 1 and any(placed[frame.id].label_frame is not None for frame in frames):
+    if len(groups) == 1:
         group = next(iter(groups))
         left, top = group.x, group.y
         right, bottom = group.x + group.width, group.y + group.height

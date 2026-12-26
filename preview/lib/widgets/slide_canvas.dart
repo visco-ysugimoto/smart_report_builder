@@ -911,18 +911,8 @@ class _SlideBoardState extends State<_SlideBoard> {
       width: _picW!,
       height: _picH!,
     );
-    final origin = pictureBox(element);
-    final moved =
-        (picture.width - origin.width).abs() < 0.5 &&
-        (picture.height - origin.height).abs() < 0.5;
-    final slot = moved
-        ? movePicture(
-            element.frame,
-            group,
-            picture.x - origin.x,
-            picture.y - origin.y,
-          )
-        : movePicture(picture, group, 0, 0);
+    // 移動・拡大縮小のどちらも、画面上で操作した画像そのものの位置と大きさを保存する。
+    final slot = movePicture(picture, group, 0, 0);
     final normalized = normalizePicture(slot, group);
     _saving = true;
     try {
