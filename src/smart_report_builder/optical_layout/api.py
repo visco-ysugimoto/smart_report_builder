@@ -17,7 +17,7 @@ from .geometry import StageLayout, build_stage, light_xy_origin_point
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
 from .topview import top_items
-from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, find_slide, layout_slides,
+from .render_pptx import (PREFIX, _SvgParts, layout_region, right_angle_region, duplicate_slide, find_slide, layout_slides,
                           set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
                           write_scene)
 from .scene import Scene, build_scene
@@ -171,6 +171,8 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
             fill_layout_info_text(slide, info)
         # 実スライドの範囲を使う(area_pt が残っていても視野テキスト下に固定しない)
         area, obst, arr = _region(slide, sw, sh, None)
+        if stage.pattern == "直角":
+            area, obst = right_angle_region(slide, sw, sh, area, obst, arr)
         scene = build_scene(lib, lay, area, sw, sh, stage.views, spec.scale, spec.show_settings, obstacles=obst,
                             arrangement=arr, show_lwd=spec.show_lwd, show_wd=spec.show_wd,
                             theme=LayoutTheme.from_dict(spec.appearance))
@@ -219,6 +221,8 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
             if info_text:
                 fill_layout_info_text(target, info_text)
             area, obst, arr = _region(target, sw, sh, None)
+            if st.pattern == "直角":
+                area, obst = right_angle_region(target, sw, sh, area, obst, arr)
     # area_pt はテンプレ無しのテスト用。テンプレがあるときはスライド実測を優先
     if st.area_pt and not template_pptx:
         area, obst, arr = _region(None, sw, sh, st.area_pt)

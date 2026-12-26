@@ -344,11 +344,18 @@ def test_landscape_columns(tmp_path, pattern, views):
         assert all(_drawn_box(type("S", (), {"items": [t]})())[2] <= front_draw_left + 1.0 for t in tops)
     st = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
     assert st and st[0].y + st[0].h <= T + H + 0.5
-    if facing_front:
-        sbox = (st[0].x, st[0].y, st[0].x + st[0].w, st[0].y + st[0].h)
-        drawn = [_drawn_box(type("S", (), {"items": [it]})()) for it in sc.items if getattr(it, "kind", "") != "settings"]
-        assert all(box is None or not _overlap(sbox, box) for box in drawn)
-        assert all(not _overlap(sbox, o) for o in obst)
+    if facing_front or pattern == "直角":
+        # 直角配置では、図を大きくするため設定一覧を図の周りの空きへ置く
+        from smart_report_builder.optical_layout.scene import _item_box
+        for setting in st:
+            sbox = (setting.x, setting.y, setting.x + setting.w, setting.y + setting.h)
+            if pattern == "直角":
+                drawn = [_item_box(it) for it in sc.items if getattr(it, "kind", "") != "settings"]
+            else:
+                drawn = [_drawn_box(type("S", (), {"items": [it]})()) for it in sc.items
+                         if getattr(it, "kind", "") != "settings"]
+            assert all(box is None or not _overlap(sbox, box) for box in drawn)
+            assert all(not _overlap(sbox, o) for o in obst)
     else:
         assert st[0].x + st[0].w <= fr[0]
     # 狭い帯だけ使うより小さくならない(高さで決まる図は大きくなる)

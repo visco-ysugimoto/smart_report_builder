@@ -338,6 +338,50 @@ def layout_region(slide, slide_w: float, slide_h: float):
     return (L, top, W, bottom - top), [o for o in obst if o[3] > top], "columns"
 
 
+def right_angle_region(slide, slide_w: float, slide_h: float, area, obst, arr):
+    """直角配置では、題名の帯の直下から使う。右上の「単位」などの文字は障害物として避ける。"""
+    if slide is None or arr != "columns":
+        return area, obst
+    L, T, W, H = area
+    header = 0.0
+    inherited = []
+    try:
+        layout = slide.slide_layout
+        containers = [layout.slide_master, layout]
+    except (AttributeError, KeyError):
+        return area, obst
+    for container in containers:
+        for shp in container.shapes:
+            if shp.top is None or shp.left is None or shp.is_placeholder:
+                continue
+            x0, y0 = shp.left / 12700.0, shp.top / 12700.0
+            x1 = x0 + (shp.width or 0) / 12700.0
+            y1 = y0 + (shp.height or 0) / 12700.0
+            if x1 <= x0 or y1 <= y0:
+                continue
+            if y0 <= 4.0 and y1 <= slide_h * 0.2:
+                header = max(header, y1)
+            else:
+                inherited.append((x0, y0, x1, y1))
+    if header <= 0.0:
+        return area, obst
+    all_obst = template_obstacles(slide, slide_w, slide_h)
+    band = slide_h * 0.12
+    for o in all_obst:
+        # 題名の帯から始まる文字は、帯の一部として下端を決める
+        if o[1] < header and o[3] - o[1] <= band:
+            header = max(header, o[3])
+    top = header + 4.0
+    if top >= T - 1.0:
+        return area, obst
+    bottom = T + H
+    expanded = list(obst)
+    for o in all_obst + inherited:
+        if o[3] > top and o[1] < T and tuple(o) not in [tuple(e) for e in expanded]:
+            expanded.append(o)
+    return (L, top, W, bottom - top), expanded
+
+
 # ---------------------------------------------------------------- 図形を書く
 
 class _SvgParts:

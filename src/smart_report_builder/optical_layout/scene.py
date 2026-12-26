@@ -364,6 +364,7 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
             return d
 
         ctx.do_rear = do_rear
+        ctx.make_dims = make_dims
         ctx.tops = top_items(lib, layout, notes) if do_top else []
         ctx.rears = rear_items(lib, layout, notes) if do_rear else []
         ctx.rbox = rear_bbox(ctx.rears)
@@ -384,11 +385,13 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
                 scene = _columns(ctx) if arrangement == "columns" else _stack(ctx)
             if ctx.fixed or not do_front:
                 break
+            if ctx.right_angle_fitted:
+                break
             if s_hint and abs(scene.scale - s_hint) <= 0.02 * s_hint:
                 break
             s_hint = scene.scale
         _tidy_scene_labels(scene, ctx)
-        if _front_is_wide(ctx) and ctx.do_front:
+        if _front_is_wide(ctx) and ctx.do_front and not ctx.right_angle_fitted:
             _facing_drop_into_gap(scene, ctx)
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
@@ -416,6 +419,8 @@ class _Ctx:
     do_rear: bool = False
     rears: list = field(default_factory=list)
     rbox: tuple = (0.0, 0.0, 0.0)
+    make_dims: object = None
+    right_angle_fitted: bool = False
 
     @property
     def n_views(self) -> int:
@@ -2098,6 +2103,531 @@ def _facing_front_band(ctx: _Ctx) -> Scene:
     return sc
 
 
+def _ra_union(boxes) -> tuple[float, float, float, float]:
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _ra_boxes(items) -> list[tuple[float, float, float, float]]:
+    return [b for b in (_item_box(it) for it in items) if b is not None]
+
+
+def _ra_shift(b, dx: float, dy: float):
+    return (b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy)
+
+
+def _ra_hit(a, b, pad: float = 2.0) -> bool:
+    return a[0] < b[2] + pad and b[0] < a[2] + pad and a[1] < b[3] + pad and b[1] < a[3] + pad
+
+
+def _ra_free_rect(ctx: _Ctx, w: float, h: float, blocked, bounds=None, prefer=None):
+    """w×h の矩形を置ける空き。左下、左上、右側の順に探す。"""
+    L, T, R, B = bounds or (ctx.area[0], ctx.area[1], ctx.area[0] + ctx.area[2], ctx.area[1] + ctx.area[3])
+    if w > R - L + 0.1 or h > B - T + 0.1:
+        return None
+    xs = {L, R - w}
+    ys = {T, B - h}
+    for b in blocked:
+        xs.update((b[2] + 6.0, b[0] - 6.0 - w))
+        ys.update((b[3] + 6.0, b[1] - 6.0 - h))
+    xs = sorted(x for x in xs if L - 0.1 <= x <= R - w + 0.1)
+    ys = sorted(y for y in ys if T - 0.1 <= y <= B - h + 0.1)
+    # 近い候補をまとめて探索数を抑える
+    def thin(values, step=8.0):
+        out = []
+        for v in values:
+            if not out or v - out[-1] >= step:
+                out.append(v)
+        if values and out[-1] != values[-1]:
+            out.append(values[-1])
+        return out
+    xs, ys = thin(xs), thin(ys)
+    cands = []
+    for x in xs:
+        for y in ys:
+            if prefer is not None:
+                score = prefer(x, y)
+            else:
+                score = (x - L) + 0.35 * abs((B - h) - y)
+            cands.append((score, x, y))
+    cands.sort()
+    for _, x, y in cands:
+        rect = (x, y, x + w, y + h)
+        if not any(_ra_hit(rect, b, 3.0) for b in blocked):
+            return rect
+    return None
+
+
+def _ra_settings(ctx: _Ctx, blocked, allow_truncate: bool = False):
+    if not ctx.settings:
+        return None
+    L, T, W, H = ctx.area
+    obstacles = list(ctx.obstacles) + list(blocked)
+    for size in (7.0, 6.5, 6.0, 5.5):
+        w = min(W, max(text_width(line, size) for line in ctx.settings) + 8.0)
+        h = _wrapped_lines(ctx.settings, w, size) * size * 1.25 + 4.0
+        rect = _ra_free_rect(ctx, w, h, obstacles)
+        if rect is not None:
+            return Text(ctx.P + "settings", "\n".join(ctx.settings), rect[0], rect[1], w, h,
+                        size, _note(), wrap=True, kind="settings")
+    # 一覧を 2 列に分けても全文を残す
+    n = len(ctx.settings)
+    if n >= 4:
+        half = (n + 1) // 2
+        cols = [ctx.settings[:half], ctx.settings[half:]]
+        size = 6.0
+        widths = [max(text_width(line, size) for line in col) + 8.0 for col in cols]
+        w = sum(widths)
+        h = half * size * 1.25 + 4.0
+        rect = _ra_free_rect(ctx, w, h, obstacles)
+        if rect is not None:
+            return [
+                Text(ctx.P + ("settings" if i == 0 else "settings_2"), "\n".join(col),
+                     rect[0] + sum(widths[:i]), rect[1], widths[i], h, size, _note(), wrap=True, kind="settings")
+                for i, col in enumerate(cols)
+            ]
+    if allow_truncate:
+        for w in (180.0, 130.0, 100.0):
+            for h in (80.0, 56.0, 36.0, 24.0):
+                rect = _ra_free_rect(ctx, w, h, obstacles)
+                if rect is not None:
+                    sl, size, hs = fit_settings(ctx.settings, w, h)
+                    return Text(ctx.P + "settings", "\n".join(sl), rect[0], rect[1], w, hs,
+                                size, _note(), wrap=True, kind="settings")
+    return False
+
+
+def _ra_add_settings(sc: Scene, settings) -> None:
+    if settings:
+        sc.items.extend(settings if isinstance(settings, list) else [settings])
+
+
+def _columns_right_angle(ctx: _Ctx) -> Scene | None:
+    """直角: 実際に描く図形とラベルの範囲で、使える領域いっぱいの縮尺を探す。
+    平面図は側面図の左に、側面図と同じ縮尺で置く。背面図はさらに左へ置く。"""
+    L, T, W, H = ctx.area
+    R, B = L + W, T + H
+    P = ctx.P
+    obst = [tuple(o) for o in ctx.obstacles]
+    with_top = ctx.do_top
+    with_rear = ctx.do_rear
+    multi = ctx.n_views > 1
+    cap = CAPTION_H if multi else 0.0
+
+    def draw_front(s):
+        dims = ctx.make_dims(s) if ctx.make_dims else ctx.dims
+        tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        p = TagPlacer(-5000, 5000, -5000, 5000)
+        _front(tmp, ctx.layout, dims, s, 0.0, 0.0, p, P)
+        items = list(tmp.items)
+        if multi and items:
+            u = _ra_union(_ra_boxes(items))
+            label = next((it for it in items if isinstance(it, Text) and it.name == f"{P}{ctx.layout.cameras[0].id}_ラベル"),
+                         None) if ctx.layout.cameras else None
+            cw = text_width("正面図(横から)", 9) + 6.0
+            cx = label.x if label is not None else u[0]
+            items.insert(0, Text(P + "caption_front", "正面図(横から)", cx, u[1] - cap - 1.0,
+                                 cw, cap, 9, _caption(), kind="caption"))
+        return items
+
+    def draw_top(s):
+        tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        tx0, tx1, th = ctx.tbox
+        # ラベルが平面図から大きく離れないよう、平面図の幅の中に置く
+        p = TagPlacer(s * tx0 - 12.0, s * tx1 + 12.0, -5000, 5000)
+        _top(tmp, ctx.layout, ctx.tops, s, 0.0, 0.0, p, P)
+        items = list(tmp.items)
+        if multi and items:
+            u = _ra_union(_ra_boxes(items))
+            cw = text_width("平面図(上から)", 9) + 6.0
+            items.insert(0, Text(P + "caption_top", "平面図(上から)", u[0], u[1] - cap - 1.0,
+                                 cw, cap, 9, _caption(), kind="caption"))
+        return items
+
+    def draw_rear(s, x0=0.0, x1=None, stack=False):
+        tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        rs = _matched_view_scale(ctx, s, "rear") or s
+        width = _facing_rear_need(ctx, s)
+        if x1 is not None:
+            width = x1 - x0
+        y = 0.0
+        if multi:
+            tmp.items.append(Text(P + "caption_rear", "背面図(後ろから)", x0, y,
+                                  min(width, text_width("背面図(後ろから)", 9) + 6.0), cap, 9,
+                                  _caption(), kind="caption"))
+            y += cap
+        _place_rear(tmp, ctx, rs, x0, x0 + width, y, stack=stack)
+        return tmp.items, tmp.rear_origin
+
+    def inside(u):
+        return u[0] >= L - 0.1 and u[2] <= R + 0.1 and u[1] >= T - 0.1 and u[3] <= B + 0.1
+
+    def clear(boxes, others, pad=2.0):
+        if not boxes or not others:
+            return True
+        u = _ra_union(boxes)
+        v = _ra_union(others)
+        if not _ra_hit(u, v, pad):
+            return True
+        for a in boxes:
+            for b in others:
+                if _ra_hit(a, b, pad):
+                    return False
+        return True
+
+    def unique(values, tol=3.0):
+        out = []
+        for v in values:
+            if all(abs(v - o) > tol for o in out):
+                out.append(v)
+        return out
+
+    def y_positions(boxes, u):
+        h = u[3] - u[1]
+        free = H - h
+        if free < -0.1:
+            return []
+        tops = [T, T + free * 0.5, B - h]
+        for o in obst:
+            # 障害物の下へ置く候補と、障害物の下へ個々の図形を逃がす候補
+            tops.append(o[3] + 4.0)
+            tops.append(o[1] - 4.0 - h)
+        out = []
+        for y in unique(tops):
+            if T - 0.1 <= y <= B - h + 0.1:
+                out.append(y - u[1])
+        return out
+
+    def x_positions(boxes, u, dy, blockers):
+        w = u[2] - u[0]
+        if w > W + 0.1:
+            return []
+        vals = [R - u[2], L - u[0], L + (W - w) / 2 - u[0]]
+        for o in blockers:
+            right = [o[2] + 4.0 - b[0] for b in boxes if b[1] + dy < o[3] + 2 and b[3] + dy > o[1] - 2]
+            left = [o[0] - 4.0 - b[2] for b in boxes if b[1] + dy < o[3] + 2 and b[3] + dy > o[1] - 2]
+            if right:
+                vals.append(max(right))
+            if left:
+                vals.append(min(left))
+        return [x for x in unique(vals) if u[0] + x >= L - 0.1 and u[2] + x <= R + 0.1]
+
+    def placements(items, blockers, limit=40):
+        boxes = _ra_boxes(items)
+        if not boxes:
+            return []
+        u = _ra_union(boxes)
+        out = []
+        for dy in y_positions(boxes, u):
+            for dx in x_positions(boxes, u, dy, blockers):
+                moved_u = _ra_shift(u, dx, dy)
+                if not inside(moved_u):
+                    continue
+                # 全体枠が障害物にかからないなら個別判定は不要
+                bad = False
+                for o in blockers:
+                    if _ra_hit(moved_u, o, 2.0):
+                        if any(_ra_hit(_ra_shift(b, dx, dy), o, 2.0) for b in boxes):
+                            bad = True
+                            break
+                if not bad:
+                    out.append((dx, dy))
+        return out
+
+    def attempt(s, require_settings=True):
+        front = draw_front(s)
+        fboxes = _ra_boxes(front)
+        if not fboxes:
+            return None
+        fu = _ra_union(fboxes)
+        if fu[2] - fu[0] > W or fu[3] - fu[1] > H:
+            return None
+        fpos = placements(front, obst)
+        if not fpos:
+            return None
+
+        left_items = []
+        left_origin = (0.0, 0.0)
+        if with_top:
+            left_items = draw_top(s)
+        elif with_rear:
+            left_items, ro = draw_rear(s)
+            left_origin = ro or (0.0, 0.0)
+
+        if not left_items:
+            # 正面図だけ: 設定一覧を左に残せる位置を優先し、図は上下中央へ寄せる
+            def fscore(pos):
+                dx, dy = pos
+                u = _ra_shift(fu, dx, dy)
+                cx = (u[0] + u[2]) / 2
+                cy = (u[1] + u[3]) / 2
+                target = L + W * (0.60 if ctx.settings else 0.5)
+                return abs(cx - target) * 0.6 + abs(cy - (T + B) / 2)
+            fpos.sort(key=fscore)
+            for dx, dy in fpos[:16]:
+                moved = [_ra_shift(b, dx, dy) for b in fboxes]
+                settings = _ra_settings(ctx, moved) if require_settings else None
+                if settings is False:
+                    continue
+                return front, (dx, dy), [], (0.0, 0.0), left_origin, settings
+            return None
+
+        lboxes = _ra_boxes(left_items)
+        lu = _ra_union(lboxes)
+        lpos = placements(left_items, obst)
+        if not lpos:
+            return None
+
+        # 左の図は左へ、側面図は右へ寄せる
+        lpos.sort(key=lambda p: (lu[0] + p[0]) + 0.15 * abs((lu[1] + lu[3]) / 2 + p[1] - (T + B) / 2))
+        fpos.sort(key=lambda p: -(fu[2] + p[0]) + 0.15 * abs((fu[1] + fu[3]) / 2 + p[1] - (T + B) / 2))
+
+        tries = 0
+        for ldx, ldy in lpos[:18]:
+            ml = [_ra_shift(b, ldx, ldy) for b in lboxes]
+            mlu = _ra_shift(lu, ldx, ldy)
+            for fdx, fdy in fpos[:24]:
+                mfu = _ra_shift(fu, fdx, fdy)
+                # 並びは左が平面図(または背面図)、右が側面図
+                if mlu[0] > mfu[0] + 1.0:
+                    continue
+                if (mlu[0] + mlu[2]) / 2 >= (mfu[0] + mfu[2]) / 2:
+                    continue
+                # 側面図の機器本体より右へ平面図を入れない
+                if mlu[2] > (mfu[0] + mfu[2]) / 2:
+                    continue
+                mf = [_ra_shift(b, fdx, fdy) for b in fboxes]
+                if not clear(ml, mf, 4.0):
+                    continue
+                tries += 1
+                settings = _ra_settings(ctx, ml + mf) if require_settings else None
+                if settings is False:
+                    if tries >= 12:
+                        return None
+                    continue
+                return front, (fdx, fdy), left_items, (ldx, ldy), left_origin, settings
+        return None
+
+    # 背面図を足しても、側面図と平面図は背面図なしと同じ縮尺・位置にする
+    upper = 1.0
+    if ctx.fixed:
+        chosen = ctx.fixed
+        result = attempt(chosen, True) or attempt(chosen, False)
+    else:
+        body = front_parts_bbox(ctx.layout)
+        bw, bh = max(body[2] - body[0], 1.0), max(body[3] - body[1], 1.0)
+        upper = min(1.0, W / bw, (H - cap) / bh)
+        lo, hi = 0.02, max(0.02, upper)
+        result = attempt(hi, True)
+        chosen = hi
+        if result is None:
+            best = None
+            for _ in range(9):
+                mid = (lo + hi) / 2
+                cand = attempt(mid, True)
+                if cand is not None:
+                    lo, best = mid, cand
+                else:
+                    hi = mid
+                if hi - lo < 0.003:
+                    break
+            result, chosen = best, lo
+        if result is None:
+            return None
+        chosen = _floor(chosen)
+        final = attempt(chosen, True)
+        if final is not None:
+            result = final
+        else:
+            return None
+    if result is None:
+        return None
+
+    front, (fdx, fdy), left_items, (ldx, ldy), left_origin, settings = result
+    sc = ctx.new_scene(chosen, "columns")
+    _nudge_items(front, fdx, fdy)
+    sc.items.extend(front)
+    sc.front_origin = (fdx, fdy)
+    fu = _ra_union(_ra_boxes(front))
+    sc.regions = {"front": (fu[0], fu[1], fu[2] - fu[0], fu[3] - fu[1])}
+    if left_items:
+        _nudge_items(left_items, ldx, ldy)
+        sc.items.extend(left_items)
+        lu = _ra_union(_ra_boxes(left_items))
+        sc.regions["left"] = (lu[0], lu[1], lu[2] - lu[0], lu[3] - lu[1])
+        if with_top:
+            sc.top_origin = (ldx, ldy)
+        else:
+            sc.rear_origin = (left_origin[0] + ldx, left_origin[1] + ldy)
+    _ra_add_settings(sc, settings)
+    return sc
+
+
+def _right_angle_scene(ctx: _Ctx) -> Scene | None:
+    if not (ctx.do_rear and ctx.do_top):
+        return _columns_right_angle(ctx)
+    ctx.do_rear = False
+    try:
+        sc = _columns_right_angle(ctx)
+    finally:
+        ctx.do_rear = True
+    if sc is None:
+        return None
+    sc.views = ["front", "top", "rear"]
+    L, T, W, H = ctx.area
+    P = ctx.P
+    s = sc.scale
+    settings = [it for it in sc.items if getattr(it, "kind", "") == "settings"]
+    sc.items = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+
+    def make_rear(rs: float, stack: bool):
+        tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
+        cw = text_width("背面図(後ろから)", 9) + 6.0
+        if stack:
+            width = max([cw] + [max(rs * (t.extent()[1] - t.extent()[0]),
+                                    text_width(_rear_label(t), REAR_LABEL_SIZE) + 4.0) for t in ctx.rears])
+        else:
+            width = max(cw, _rear_row_width(ctx, rs))
+        tmp.items.append(Text(P + "caption_rear", "背面図(後ろから)", 0.0, 0.0, cw, CAPTION_H, 9,
+                              _caption(), kind="caption"))
+        _place_rear(tmp, ctx, rs, 0.0, width, CAPTION_H, stack=stack)
+        return tmp.items, tmp.rear_origin
+
+    base_rear = _matched_view_scale(ctx, s, "rear") or s
+    top_boxes = _ra_boxes([it for it in sc.items if it.name.startswith(P + "平面_") or it.name == P + "caption_top"])
+    top_u = _ra_union(top_boxes) if top_boxes else (L + W, T, L + W, T + H)
+    found = None
+
+    def search(blocked_settings: bool, left_only: bool = False):
+        for factor in ((1.0, 0.85, 0.7) if left_only else (1.0, 0.85, 0.7, 0.55, 0.4, 0.3)):
+            for stack in (False, True):
+                rear, origin = make_rear(base_rear * factor, stack)
+                u = _ra_union(_ra_boxes(rear))
+                w, h = u[2] - u[0], u[3] - u[1]
+                blocked = list(ctx.obstacles) + _ra_boxes(sc.items)
+                if blocked_settings:
+                    blocked += _ra_boxes(settings)
+                # 背面図は平面図の左。左に入らなければ平面図の上下など、側面図より左の空きを使う
+                front_u = _ra_union(_ra_boxes([
+                    it for it in sc.items
+                    if not it.name.startswith(P + "平面_") and it.name != P + "caption_top"
+                ]))
+                limits = [top_u[0] - 6.0] if left_only else [top_u[0] - 6.0, top_u[2], front_u[0] - 6.0]
+                for limit in limits:
+                    if limit - L < w:
+                        continue
+                    rect = _ra_free_rect(
+                        ctx, w, h, blocked, bounds=(L, T, limit, T + H),
+                        prefer=lambda x, y: (x - L) + 0.5 * abs(y - top_u[1]),
+                    )
+                    if rect is not None:
+                        return rear, origin, rect, u
+        return None
+
+    def move_top_for_rear():
+        """縮尺を変えずに平面図だけを右へ移し、背面・平面・側面の順に並べる。"""
+        nonlocal top_u
+        top_items_ = [it for it in sc.items if it.name.startswith(P + "平面_") or it.name == P + "caption_top"]
+        if not top_items_:
+            return None
+        front_items = [it for it in sc.items if not (it.name.startswith(P + "平面_") or it.name == P + "caption_top")]
+        front_boxes = _ra_boxes(front_items)
+        if not front_boxes:
+            return None
+        fu = _ra_union(front_boxes)
+        tb = _ra_boxes(top_items_)
+        tw, th = top_u[2] - top_u[0], top_u[3] - top_u[1]
+        for factor in (1.0, 0.7):
+            for stack in (True, False):
+                rear, origin = make_rear(base_rear * factor, stack)
+                u = _ra_union(_ra_boxes(rear))
+                rw, rh = u[2] - u[0], u[3] - u[1]
+                start_x = L + rw + 6.0
+                if start_x <= top_u[0] + 0.1:
+                    start_x = top_u[0]
+                xs = {start_x}
+                ys = {top_u[1], T, T + H - th}
+                for b in list(ctx.obstacles) + front_boxes:
+                    ys.update((b[3] + 6.0, b[1] - 6.0 - th))
+                    xs.add(b[2] + 6.0)
+                xs_ = sorted(x for x in xs if start_x - 0.1 <= x and x + tw <= (fu[0] + fu[2]) / 2)
+                ys_ = sorted((y for y in ys if T - 0.1 <= y <= T + H - th + 0.1),
+                             key=lambda y: abs(y - top_u[1]))
+                for x in xs_[:6]:
+                    rear_rect = _ra_free_rect(
+                        ctx, rw, rh, list(ctx.obstacles) + front_boxes,
+                        bounds=(L, T, x - 6.0, T + H),
+                        prefer=lambda a, b: (a - L) + 0.5 * abs(b - top_u[1]),
+                    )
+                    if rear_rect is None:
+                        continue
+                    for y in ys_:
+                        dx, dy = x - top_u[0], y - top_u[1]
+                        moved = [_ra_shift(b, dx, dy) for b in tb]
+                        mu = _ra_shift(top_u, dx, dy)
+                        if _ra_hit(mu, rear_rect, 3.0):
+                            continue
+                        if any(_ra_hit(mu, b, 3.0) and any(_ra_hit(m, b, 3.0) for m in moved)
+                               for b in list(ctx.obstacles) + front_boxes):
+                            continue
+                        if ctx.settings and _ra_settings(ctx, front_boxes + moved + [rear_rect]) is False:
+                            continue
+                        _nudge_items(top_items_, dx, dy)
+                        if sc.top_origin:
+                            sc.top_origin = (sc.top_origin[0] + dx, sc.top_origin[1] + dy)
+                        top_u = mu
+                        sc.regions["left"] = (mu[0], mu[1], tw, th)
+                        return rear, origin, rear_rect, u
+        return None
+
+    # 背面図は平面図の左を優先する
+    found = search(True, left_only=True)
+    keep_settings = found is not None
+    if found is None:
+        found = search(False, left_only=True)
+    if found is None and ctx.rears:
+        found = move_top_for_rear()
+    if found is None:
+        # 左に入らなければ、縮尺を保ったまま側面図より左の空きへ置く
+        found = search(True)
+        keep_settings = found is not None
+    if found is None:
+        found = search(False)
+    if found is None:
+        # 側面図と平面図を右へ寄せ、左に背面図の場所を作る
+        all_boxes = _ra_boxes(sc.items)
+        room = (L + W) - max(b[2] for b in all_boxes)
+        need = max(text_width("背面図(後ろから)", 9) + 6.0, _rear_row_width(ctx, base_rear)) + 8.0
+        shift = min(room, need)
+        if shift > 1.0:
+            moved = [_ra_shift(b, shift, 0.0) for b in all_boxes]
+            if not any(_ra_hit(b, o, 2.0) for b in moved for o in ctx.obstacles):
+                _nudge_items(sc.items, shift, 0.0)
+                sc.front_origin = (sc.front_origin[0] + shift, sc.front_origin[1])
+                if sc.top_origin:
+                    sc.top_origin = (sc.top_origin[0] + shift, sc.top_origin[1])
+                top_u = _ra_shift(top_u, shift, 0.0)
+                for key, reg in list(sc.regions.items()):
+                    sc.regions[key] = (reg[0] + shift, reg[1], reg[2], reg[3])
+                found = search(False)
+    if found is None and ctx.rears:
+        return None
+    if found is not None:
+        rear, origin, rect, u = found
+        dx, dy = rect[0] - u[0], rect[1] - u[1]
+        _nudge_items(rear, dx, dy)
+        sc.items.extend(rear)
+        if origin:
+            sc.rear_origin = (origin[0] + dx, origin[1] + dy)
+        sc.regions["rear"] = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+    if keep_settings:
+        sc.items.extend(settings)
+    elif ctx.settings:
+        new_settings = _ra_settings(ctx, _ra_boxes(sc.items), allow_truncate=True)
+        _ra_add_settings(sc, new_settings)
+    return sc
+
+
 def _columns(ctx: _Ctx) -> Scene:
     """横長の範囲: 右の列 = 正面図(右寄せ)、左の列 = 平面図(上)と設定一覧(下)。
     左右の境目は、テンプレートの文字を避けたうえで縮尺が最大になる位置を探す。
@@ -2107,6 +2637,12 @@ def _columns(ctx: _Ctx) -> Scene:
     obst = ctx.obstacles
     sl0 = ctx.settings
     gap = COLUMN_GAP
+    ctx.right_angle_fitted = False
+    if (ctx.layout.stage.pattern or "") == "直角" and ctx.do_front:
+        custom = _right_angle_scene(ctx)
+        if custom is not None:
+            ctx.right_angle_fitted = True
+            return custom
     tall = ctx.do_front and ctx.fh > 1.25 * max(ctx.fw, 1.0)
     facing = _front_is_wide(ctx)
     # 対向(左右)は WD で縦に見えても、正面図と平面図を縦に並べる
