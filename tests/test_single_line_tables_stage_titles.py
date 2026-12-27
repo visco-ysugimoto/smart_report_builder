@@ -76,7 +76,7 @@ def _tables(prs, kind):
     return result
 
 
-def _assert_single_line(prs, kind):
+def _assert_single_line(prs, kind, minimum_font=None):
     for slide, shape, meta in _tables(prs, kind):
         assert shape.left >= 0
         assert shape.left + shape.width <= prs.slide_width
@@ -90,7 +90,12 @@ def _assert_single_line(prs, kind):
                 assert len(cell.text_frame.paragraphs) == 1
                 run = cell.text_frame.paragraphs[0].runs[0]
                 font = run.font.size.pt
-                assert font >= 7
+                if minimum_font is not None:
+                    assert font >= minimum_font
+                elif kind == "Slide_List" and prs.slide_width < prs.slide_height:
+                    assert font >= 5
+                else:
+                    assert font >= 7
                 needed = text_em(text, "Yu Gothic", r == 0) * font
                 available = (table.columns[c].width - cell.margin_left - cell.margin_right) / 12700
                 assert needed <= available + 0.01, (text, needed, available)
@@ -148,9 +153,184 @@ def test_both_tables_keep_full_text_on_single_lines(tmp_path, paper):
     assert after == before
 
 
+def _assert_list_sequence(prs, workbook):
+    columns, items = eq._load_equipment_sheet(workbook)
+    keys = [column.key for column in columns]
+    headers = [single_line("\n".join(column.lines)) for column in columns]
+    expected = [[single_line(item.get(key, "")) for key in keys] for item in items]
+    actual = []
+    widths = None
+    for _slide, shape, meta in _tables(prs, "Slide_List"):
+        table = shape.table
+        assert meta["columns"] == keys
+        assert [cell.text for cell in table.rows[0].cells] == headers
+        current_widths = [column.width for column in table.columns]
+        if widths is None:
+            widths = current_widths
+        assert current_widths == widths
+        assert meta["row_offset"] == len(actual)
+        actual.extend([cell.text for cell in row.cells] for row in list(table.rows)[1:])
+    assert actual == expected
+
+
+@pytest.mark.parametrize("paper", ["landscape", "portrait", "wide"])
+@pytest.mark.parametrize("cameras", [6, 14])
+def test_equipment_list_continues_rows_with_all_columns(tmp_path, paper, cameras):
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=80, cameras=cameras)
+    report = _report(tmp_path / "report.pptx", paper)
+    eq.fill_equipment_slides(report, workbook)
+    prs = Presentation(report)
+    assert len(_pages(prs, "Slide_List")) > 1
+    _assert_list_sequence(prs, workbook)
+    _assert_single_line(prs, "Slide_List", minimum_font=3 if cameras == 14 else None)
+
+
+def _make_legacy_column_pages(report, count=3):
+    """旧方式で、識別列を繰り返して列を分けた機器リストを作る。"""
+    from pptx.oxml.ns import qn
+    from smart_report_builder.equipment_tables import _hash, _matrix, _other_shapes
+    from smart_report_builder.imaging_template import duplicate_slide, move_slide, set_slide_c_name
+    from smart_report_builder.slide_metadata import write_metadata
+
+    prs = Presentation(report)
+    pages = _tables(prs, "Slide_List")
+    slide, shape, meta = pages[0]
+    assert len(pages) == 1
+    original_table = deepcopy(shape.table._tbl)
+    original_meta = deepcopy(meta)
+    keys = meta["columns"]
+    remaining = list(range(4, len(keys)))
+    size = (len(remaining) + count - 1) // count
+    index = next(i for i, s in enumerate(prs.slides) if s.slide_id == slide.slide_id)
+    targets = [(slide, shape)]
+    for page_index in range(1, count):
+        continuation = duplicate_slide(prs, index)
+        set_slide_c_name(continuation, f"Slide_List_Cont_{page_index + 1}")
+        move_slide(prs, len(prs.slides) - 1, index + page_index)
+        target = next(sh for sh in continuation.shapes if sh.shape_id == shape.shape_id)
+        targets.append((continuation, target))
+
+    for page_index, (page, target) in enumerate(targets):
+        cols = list(range(4)) + remaining[page_index * size:(page_index + 1) * size]
+        tbl = deepcopy(original_table)
+        grid = tbl.find(qn("a:tblGrid"))
+        for c, column in reversed(list(enumerate(list(grid)))):
+            if c not in cols:
+                grid.remove(column)
+        for row in tbl.findall(qn("a:tr")):
+            for c, cell in reversed(list(enumerate(row.findall(qn("a:tc"))))):
+                if c not in cols:
+                    row.remove(cell)
+        target.table._tbl.getparent().replace(target.table._tbl, tbl)
+        target.width = sum(column.width for column in target.table.columns)
+        page_meta = deepcopy(original_meta)
+        page_meta["columns"] = [keys[c] for c in cols]
+        page_meta["text"] = _matrix(target.table)
+        if page_index:
+            for key in ("prototype", "alignments", "source_headers"):
+                page_meta.pop(key, None)
+            page_meta["others"] = _hash(_other_shapes(page, target))
+        write_metadata(page, "equipment_table", page_meta)
+    prs.save(report)
+
+
+@pytest.mark.parametrize("paper", ["landscape", "portrait", "wide"])
+def test_regeneration_migrates_legacy_column_pages(tmp_path, paper):
+    report = _report(tmp_path / "report.pptx", paper)
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=10)
+    eq.fill_equipment_slides(report, workbook)
+    initial_count = len(Presentation(report).slides)
+    _make_legacy_column_pages(report)
+    prs = Presentation(report)
+    old = _tables(prs, "Slide_List")
+    assert len(old) == 3
+    last_shape, last_meta = old[-1][1], old[-1][2]
+    last_column = len(last_meta["columns"]) - 1
+    last_shape.table.cell(10, last_column).text = "99"
+    old[1][1].table.cell(2, 3).text = "手動型式"
+    from pptx.dml.color import RGBColor
+    last_shape.table.cell(0, last_column).fill.solid()
+    last_shape.table.cell(0, last_column).fill.fore_color.rgb = RGBColor(120, 30, 60)
+    prs.save(report)
+
+    for _ in range(2):
+        eq.fill_equipment_slides(report, workbook)
+        prs = Presentation(report)
+        pages = _tables(prs, "Slide_List")
+        assert len(pages) == 1
+        assert len(prs.slides) == initial_count
+        table = pages[0][1].table
+        assert pages[0][2]["columns"] == [
+            column.key for column in eq._load_equipment_sheet(workbook)[0]
+        ]
+        assert table.cell(10, len(table.columns) - 1).text == "99"
+        assert table.cell(2, 3).text == "手動型式"
+        assert table.cell(0, len(table.columns) - 1).fill.fore_color.rgb == RGBColor(120, 30, 60)
+        assert [table.cell(r, 0).text for r in range(1, 11)] == [str(r) for r in range(1, 11)]
+        assert not any((slide_c_name(s) or "").startswith("Slide_List_Retained_") for s in prs.slides)
+
+
+def test_legacy_continuation_with_added_shape_is_retained(tmp_path):
+    report = _report(tmp_path / "report.pptx", "portrait")
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=10)
+    eq.fill_equipment_slides(report, workbook)
+    _make_legacy_column_pages(report)
+    prs = Presentation(report)
+    old = _pages(prs, "Slide_List")[-1]
+    note = old.shapes.add_textbox(Pt(20), Pt(680), Pt(100), Pt(10))
+    note.text = "追加メモ"
+    retained_id = old.slide_id
+    prs.save(report)
+
+    for _ in range(2):
+        eq.fill_equipment_slides(report, workbook)
+        prs = Presentation(report)
+        assert len(_pages(prs, "Slide_List")) == 1
+        _assert_list_sequence(prs, workbook)
+        retained = [s for s in prs.slides if s.slide_id == retained_id]
+        assert len(retained) == 1
+        assert any(sh.has_text_frame and sh.text == "追加メモ" for sh in retained[0].shapes)
+
+
+def test_reused_continuation_keeps_protection_for_added_shapes(tmp_path):
+    report = _report(tmp_path / "report.pptx", "landscape")
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=40)
+    eq.fill_equipment_slides(report, workbook)
+    prs = Presentation(report)
+    continuation = _pages(prs, "Slide_List")[1]
+    continuation_id = continuation.slide_id
+    note = continuation.shapes.add_textbox(Pt(20), Pt(480), Pt(100), Pt(10))
+    note.text = "続きページのメモ"
+    prs.save(report)
+
+    eq.fill_equipment_slides(report, workbook)
+    small = _workbook(tmp_path / "small.xlsx", count=2)
+    eq.fill_equipment_slides(report, small)
+    prs = Presentation(report)
+    assert len(_pages(prs, "Slide_List")) == 1
+    retained = next(s for s in prs.slides if s.slide_id == continuation_id)
+    assert any(sh.has_text_frame and sh.text == "続きページのメモ" for sh in retained.shapes)
+
+
+def test_conflicting_legacy_edits_are_preserved(tmp_path):
+    report = _report(tmp_path / "report.pptx", "portrait")
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=10)
+    eq.fill_equipment_slides(report, workbook)
+    _make_legacy_column_pages(report, count=2)
+    prs = Presentation(report)
+    pages = _tables(prs, "Slide_List")
+    pages[0][1].table.cell(1, 3).text = "修正A"
+    pages[1][1].table.cell(1, 3).text = "修正B"
+    prs.save(report)
+
+    eq.fill_equipment_slides(report, workbook)
+    pages = _tables(Presentation(report), "Slide_List")
+    assert [shape.table.cell(1, 3).text for _, shape, _ in pages] == ["修正A", "修正B"]
+
+
 def test_regeneration_removes_unneeded_continuation_pages(tmp_path):
     report = _report(tmp_path / "report.pptx", "portrait")
-    workbook = _workbook(tmp_path / "equipment.xlsx")
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=80)
     eq.fill_equipment_slides(report, workbook)
     assert len(_pages(Presentation(report), "Slide_List")) > 1
 
@@ -163,10 +343,11 @@ def test_regeneration_removes_unneeded_continuation_pages(tmp_path):
 
 def test_regeneration_preserves_manual_table_edits_and_shapes(tmp_path):
     report = _report(tmp_path / "report.pptx", "portrait")
-    workbook = _workbook(tmp_path / "equipment.xlsx")
+    workbook = _workbook(tmp_path / "equipment.xlsx", count=80)
     eq.fill_equipment_slides(report, workbook)
     prs = Presentation(report)
     pages = _tables(prs, "Slide_List")
+    assert len(pages) > 1
     pages[-1][1].table.cell(1, 1).text = "手動で修正した品名"
     fov = _tables(prs, "Slide_FOV")[0][1]
     fov.table.cell(1, 0).text = "手動筐体"

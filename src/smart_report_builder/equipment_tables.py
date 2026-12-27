@@ -275,6 +275,14 @@ def write_paginated_table(
     if structural:
         # 行・列の追加削除や表自体の削除は、利用者の編集として全体を残す。
         return
+    if kind == "Slide_List":
+        seen = {}
+        for edit in edits:
+            key = (edit["header"], edit["row"], edit["column"])
+            if key in seen and seen[key] != edit["value"]:
+                # 旧ページ間で異なる手動修正がある場合は、どちらも失わないよう保持する。
+                return
+            seen[key] = edit["value"]
 
     headers = [single_line(value) for value in headers]
     body = [[single_line(value) for value in row] for row in body]
@@ -316,7 +324,10 @@ def write_paginated_table(
         )
 
     table = shape.table
-    prototypes = _restore_prototypes(slide, shape, len(headers), column_keys)
+    prototypes = _restore_prototypes(
+        slide, shape, len(headers), column_keys,
+        _continuations(presentation, kind) if kind == "Slide_List" else [],
+    )
     header_proto, body_proto = prototypes
 
     ems = []
@@ -358,6 +369,20 @@ def write_paginated_table(
             full_width = extended
             full_pt = extended / 12700
 
+    if chosen is None and kind == "Slide_List":
+        # 機器リストは全ページに全列を載せ、行だけを次ページへ続ける。
+        dense_font = 6.5
+        dense_margin = 1.5
+        while dense_font > 1.0:
+            if _required(ems, all_cols, dense_font, 1.5) <= full_pt + 0.01:
+                dense_margin = 1.5
+                break
+            if _required(ems, all_cols, dense_font, 1.0) <= full_pt + 0.01:
+                dense_margin = 1.0
+                break
+            dense_font -= 0.5
+        chosen = (dense_font, dense_margin, margin, full_width, [all_cols])
+
     if chosen is None:
         # 横に収まらない表は、識別用の列を繰り返して列方向に分割する。
         best = None
@@ -394,7 +419,9 @@ def write_paginated_table(
             font = min(item[0] for item in fits)
 
     # 縦方向は文字を小さくせず、行を分割する。
-    rows_per_page = _capacity(available, font)
+    dense = kind == "Slide_List" and font < 7.0
+    layout_font = max(font, 6.5) if dense else font
+    rows_per_page = _capacity(available, layout_font)
     page_count = max(1, math.ceil(len(body) / rows_per_page))
     if page_count > 1:
         rows_per_page = math.ceil(len(body) / page_count)
@@ -414,6 +441,14 @@ def write_paginated_table(
     base_element = deepcopy(shape._element)
 
     existing = _continuations(presentation, kind)
+    preserved_others = {}
+    if kind == "Slide_List":
+        # 再利用する続きページでも、以前の手動変更を検出できる状態を保つ。
+        for continuation in existing:
+            saved_shape, saved_meta = _saved_table(continuation)
+            if saved_meta is not None and "others" in saved_meta:
+                if saved_meta["others"] != _hash(_other_shapes(continuation, saved_shape)):
+                    preserved_others[continuation.slide_id] = saved_meta["others"]
     targets = [(slide, shape)]
     previous = slide
     for page_index in range(1, len(pages)):
@@ -481,7 +516,9 @@ def write_paginated_table(
         page_fit = _fit(ems, cols, width / 12700, tuple(f for f in _FONTS if f <= font) or (font,))
         if len(groups) > 1:
             page_fit = _fit(ems, cols, width / 12700, _FONTS)
-        if page_fit is None:
+        if kind == "Slide_List" and font < 7.0:
+            page_font, page_margin = font, cell_margin
+        elif page_fit is None:
             page_font = 6.5
             while page_font > 1 and _required(ems, cols, page_font, 1.0) > width / 12700:
                 page_font -= 0.5
@@ -507,16 +544,17 @@ def write_paginated_table(
         for row in list(tbl.findall(qn("a:tr"))):
             tbl.remove(row)
 
-        header_height, body_height = _row_heights(page_font, len(rows))
+        height_font = max(page_font, 6.5) if dense else page_font
+        header_height, body_height = _row_heights(height_font, len(rows))
         count = max(1, len(rows))
         # 列ごとに異なるページでも、行分割時の高さを超えないようにする。
         total_height = header_height + body_height * count
         if total_height < available and len(body) > 10:
-            comfortable = int(Pt(page_font * 1.9 + 3.0))
+            comfortable = int(Pt(height_font * 1.9 + 3.0))
             body_height = max(body_height, min(comfortable, (available - header_height) // count))
             total_height = header_height + body_height * count
         if total_height > available:
-            body_height = max(int(Pt(page_font * 1.6)), (available - header_height) // count)
+            body_height = max(int(Pt(height_font * 1.6)), (available - header_height) // count)
 
         required = [_column_width(ems[col], page_font, page_margin) for col in cols]
         extra = max(0.0, width / 12700 - sum(required))
@@ -542,12 +580,31 @@ def write_paginated_table(
                 tr.append(cell)
 
         target_table = target.table
+
+        def cell_size(cell, value: str, c: int, bold: bool) -> float:
+            if not dense:
+                return page_font
+            # 長い文字列のある列でも、短いセルは読みやすい大きさにする。
+            preferred = max(page_font, 6.5)
+            if not value.strip():
+                return preferred
+            face, _ = _cell_font(cell)
+            em = text_em(value, face, bold)
+            candidate = preferred
+            while candidate > page_font:
+                if _column_width(em, candidate, page_margin) <= widths[c] / 12700 + 0.01:
+                    return candidate
+                candidate -= 0.5
+            return page_font
+
         for c, col in enumerate(cols):
-            _write_cell(target_table.cell(0, c), headers[col], page_font, page_margin, True, alignments[col][0])
+            cell = target_table.cell(0, c)
+            _write_cell(cell, headers[col], cell_size(cell, headers[col], c, True), page_margin, True, alignments[col][0])
         for r in range(count):
             for c, col in enumerate(cols):
                 value = body[rows[r]][col] if r < len(rows) else ""
-                _write_cell(target_table.cell(r + 1, c), value, page_font, page_margin, False, alignments[col][1])
+                cell = target_table.cell(r + 1, c)
+                _write_cell(cell, value, cell_size(cell, value, c, False), page_margin, False, alignments[col][1])
 
         target.left = int(left)
         target.top = int(top)
@@ -582,7 +639,9 @@ def write_paginated_table(
             meta["alignments"] = alignments
             meta["source_headers"] = source_headers
         else:
-            meta["others"] = _hash(_other_shapes(page, target))
+            meta["others"] = preserved_others.get(
+                page.slide_id, _hash(_other_shapes(page, target))
+            )
         write_metadata(page, "equipment_table", meta)
 def _is_title(shape) -> bool:
     if not shape.has_text_frame:
@@ -597,7 +656,7 @@ def _is_title(shape) -> bool:
     return text in {"機器リスト", "カメラ視野と分解能"} or "タイトル" in (shape.name or "")
 
 
-def _restore_prototypes(slide, shape, count: int, column_keys: list[str]):
+def _restore_prototypes(slide, shape, count: int, column_keys: list[str], continuations=()):
     from pptx.oxml.ns import qn
 
     table = shape.table._tbl
@@ -616,6 +675,22 @@ def _restore_prototypes(slide, shape, count: int, column_keys: list[str]):
             from pptx.oxml import parse_xml
 
             mapping[key] = parse_xml(xml.encode("utf-8"))
+        # 旧方式で続きのページにだけあった列も、そのページの書式を引き継ぐ。
+        for continuation in continuations:
+            other, other_meta = _saved_table(continuation)
+            if other is None or not other_meta:
+                continue
+            other_rows = other.table._tbl.findall(qn("a:tr"))
+            if not other_rows:
+                continue
+            index = 0 if saved_key == "header" else min(1, len(other_rows) - 1)
+            other_cells = other_rows[index].findall(qn("a:tc"))
+            other_keys = other_meta.get("columns", [])
+            if len(other_keys) == len(other_cells):
+                for key, cell in zip(other_keys, other_cells):
+                    if key not in (meta.get("columns") or []):
+                        mapping[key] = deepcopy(cell)
+
         # 現在のセルの書式を優先し、利用者が変えた色なども引き継ぐ。
         current_keys = meta.get("columns")
         if current_keys and len(current_keys) == len(current):

@@ -308,28 +308,13 @@ def _fill_list_slide(
     headers = [single_line("\n".join(column.lines)) for column in columns]
     body = [[item.get(column.key, "") for column in columns] for item in items]
 
-    def anchors(*names):
-        return [index for index, key in enumerate(keys) if key in names]
-
-    options = []
-    for option in (
-        anchors("no", "category", "name", "model"),
-        anchors("no", "name", "model"),
-        anchors("no", "name"),
-        anchors("no"),
-    ):
-        if option and option not in options:
-            options.append(option)
-    if not options:
-        options = [[0]] if len(columns) > 1 else [[]]
-
     write_paginated_table(
         presentation, slide, table_shape,
         kind="Slide_List",
         headers=headers,
         body=body,
         column_keys=unique_keys,
-        anchor_options=options,
+        anchor_options=[],
         fallback_top_pt=70,
     )
     _remove_content_placeholders(slide)
