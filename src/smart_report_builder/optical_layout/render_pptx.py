@@ -143,16 +143,88 @@ def duplicate_slide(prs, slide):
     return dest
 
 
-def set_stage_title(slide, index: int) -> None:
-    """題名の「(ステージN)」の N をステージの番号に書き換える(書式は残す)。"""
-    for sh in slide.shapes:
-        if not sh.has_text_frame or LAYOUT_TITLE not in sh.text_frame.text:
+def stage_number(name) -> str | None:
+    """機器リストの ST 見出し(ST1、ST 2、ステージ3 など)から番号を取り出す。"""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", str(name or "")).strip()
+    match = re.fullmatch(r"(?:ST|ステージ)?\s*(\d+)", text, re.I)
+    return match.group(1) if match else None
+
+
+def set_stage_title(slide, index: int | str, *, duplicated: bool = False) -> None:
+    """題名のステージ番号を書き換える。分割された run と書式を保ち、手修正は残す。"""
+    from smart_report_builder.slide_metadata import read_metadata, write_metadata
+
+    saved = read_metadata(slide, "stage_title")
+    candidates = [
+        sh for sh in slide.shapes
+        if sh.has_text_frame and not (sh.name or "").startswith(PREFIX)
+    ]
+    if isinstance(saved, dict):
+        current = next((sh for sh in candidates if sh.shape_id == saved.get("shape_id")), None)
+        if current is None:
+            return
+        if current.text_frame.text != saved.get("text"):
+            if not duplicated:
+                return
+        candidates = [current]
+
+    for sh in candidates:
+        text = sh.text_frame.text
+        if LAYOUT_TITLE not in text:
             continue
+        standard = re.fullmatch(
+            r"\s*カメラレイアウト\s*(?:[（(]\s*ステージ\s*\d+\s*[）)])?\s*",
+            text,
+        )
+        if not standard:
+            # 利用者が書き換えた題名は保持する。
+            continue
+        changed = False
         for p in sh.text_frame.paragraphs:
-            for r in p.runs:
-                if re.search(r"ステージ\s*\d+", r.text):
-                    r.text = re.sub(r"ステージ\s*\d+", f"ステージ{index}", r.text)
-                    return
+            segments: list[list] = [[]]
+            for child in p._p:
+                if child.tag == qn("a:br"):
+                    segments.append([])
+                elif child.tag in (qn("a:r"), qn("a:fld")):
+                    node = child.find(qn("a:t"))
+                    if node is not None:
+                        segments[-1].append(node)
+            for nodes in segments:
+                joined = "".join(node.text or "" for node in nodes)
+                match = re.search(r"ステージ\s*(\d+)", joined)
+                if not match:
+                    continue
+                start, end = match.span(1)
+                offset = 0
+                inserted = False
+                for node in nodes:
+                    value = node.text or ""
+                    left, right = offset, offset + len(value)
+                    offset = right
+                    if right <= start or left >= end:
+                        continue
+                    before = value[:max(0, start - left)]
+                    after = value[min(len(value), end - left):]
+                    node.text = before + ("" if inserted else str(index)) + after
+                    inserted = True
+                changed = True
+                break
+            if changed:
+                break
+        if not changed and text.strip() == LAYOUT_TITLE:
+            # 横向きテンプレートの既定題名にはステージ番号がない。
+            runs = [r for p in sh.text_frame.paragraphs for r in p.runs]
+            if runs:
+                runs[-1].text = runs[-1].text.rstrip() + f" (ステージ{index})"
+                changed = True
+        if changed:
+            write_metadata(slide, "stage_title", {
+                "shape_id": sh.shape_id,
+                "text": sh.text_frame.text,
+            })
+            return
 
 
 def clear_generated(slide) -> int:

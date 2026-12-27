@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import math
 import re
 import threading
-import unicodedata
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
@@ -299,22 +297,116 @@ def _fill_list_slide(
     set_slide_c_name(slide, "Slide_List")
     if not columns:
         return
-    table_shape = _find_table(slide, header_tokens=("カテゴリ", "品名", "型式"))
-    header_lines = [list(column.lines) for column in columns]
+    from smart_report_builder.equipment_tables import _saved_table, single_line, write_paginated_table
+
+    table_shape, _meta = _saved_table(slide)
+    if table_shape is None:
+        table_shape = _find_table(slide, header_tokens=("カテゴリ", "品名", "型式"))
+    keys = [column.key for column in columns]
+    # 同じカメラ名が複数あっても列を区別する。
+    unique_keys = _unique_keys(keys)
+    headers = [single_line("\n".join(column.lines)) for column in columns]
     body = [[item.get(column.key, "") for column in columns] for item in items]
-    _write_fitted_table(
-        presentation,
-        slide,
-        table_shape,
-        header_lines,
-        body,
-        [column.weight for column in columns],
-        [column.minimum_pt for column in columns],
+
+    def anchors(*names):
+        return [index for index, key in enumerate(keys) if key in names]
+
+    options = []
+    for option in (
+        anchors("no", "category", "name", "model"),
+        anchors("no", "name", "model"),
+        anchors("no", "name"),
+        anchors("no"),
+    ):
+        if option and option not in options:
+            options.append(option)
+    if not options:
+        options = [[0]] if len(columns) > 1 else [[]]
+
+    write_paginated_table(
+        presentation, slide, table_shape,
+        kind="Slide_List",
+        headers=headers,
+        body=body,
+        column_keys=unique_keys,
+        anchor_options=options,
         fallback_top_pt=70,
-        no_wrap_columns={index for index, column in enumerate(columns) if column.key in {"category", "model"}},
     )
     _remove_content_placeholders(slide)
-    _contain_overflowing_tables(presentation, slide)
+    _contain_other_tables(presentation, slide)
+
+
+def _separate_fov_reference(presentation: Presentation, slide) -> None:
+    """カメラ視野の表と重なった参考表を、その下へ移す。"""
+    from smart_report_builder.equipment_tables import _saved_table
+
+    target, meta = _saved_table(slide)
+    if target is None:
+        return
+    bottom = (meta or {}).get("bottom") or _table_bottom_limit(presentation, slide)
+    for shape in slide.shapes:
+        if not shape.has_table or shape.shape_id == target.shape_id:
+            continue
+        if not (
+            _table_matches(shape.table, ("ピクセルサイズ",))
+            or _table_matches(shape.table, ("転送時間",))
+        ):
+            continue
+        overlaps = (
+            shape.left < target.left + target.width
+            and target.left < shape.left + shape.width
+            and shape.top < target.top + target.height
+            and target.top < shape.top + shape.height
+        )
+        if not overlaps:
+            continue
+        top = int(target.top) + int(target.height) + int(Pt(10))
+        limit = int(bottom)
+        middle = []
+        for other in slide.shapes:
+            if other.has_text_frame and other.text_frame.text.strip() and other.top is not None:
+                if int(other.top) <= top:
+                    continue
+                if int(other.top) >= int(presentation.slide_height * 0.8):
+                    limit = min(limit, int(other.top) - int(Pt(8)))
+                else:
+                    middle.append(other)
+        middle.sort(key=lambda other: int(other.top))
+        middle_height = sum(int(other.height) + int(Pt(6)) for other in middle)
+        available = limit - top - middle_height
+        if available < int(Pt(40)):
+            continue
+        height = min(int(shape.height), available)
+        shape.top = top
+        if height != int(shape.height):
+            shape.height = height
+            _distribute_row_heights(shape.table, height)
+        cursor = top + height + int(Pt(6))
+        for other in middle:
+            if int(other.top) < cursor:
+                other.top = cursor
+            cursor = int(other.top) + int(other.height) + int(Pt(6))
+
+
+def _unique_keys(keys: list[str]) -> list[str]:
+    counts: dict[str, int] = {}
+    result = []
+    for key in keys:
+        count = counts.get(key, 0)
+        counts[key] = count + 1
+        result.append(key if count == 0 else f"{key}#{count}")
+    return result
+
+
+def _contain_other_tables(presentation: Presentation, slide) -> None:
+    """参考表だけを従来どおり調整し、1行表示にした表の書式を保つ。"""
+    from smart_report_builder.equipment_tables import _saved_table
+
+    target, _meta = _saved_table(slide)
+    if target is None:
+        _contain_overflowing_tables(presentation, slide)
+        return
+    _contain_overflowing_tables(presentation, slide, protected=target)
 
 
 def _fill_fov_slide(presentation: Presentation, items: list[dict[str, str]]) -> None:
@@ -327,21 +419,56 @@ def _fill_fov_slide(presentation: Presentation, items: list[dict[str, str]]) -> 
     if slide is None:
         raise ValueError("カメラ視野のスライドが見つかりません")
     set_slide_c_name(slide, "Slide_FOV")
-    table_shape = _find_table(
-        slide,
-        header_tokens=("パーシャル", "分解能"),
-        exclude_tokens=("ピクセルサイズ", "転送時間"),
-    )
+    from smart_report_builder.equipment_tables import _continuations, _saved_table, write_paginated_table
+
+    table_shape, meta = _saved_table(slide)
+    if table_shape is None and meta is None:
+        table_shape = _find_table(
+            slide,
+            header_tokens=("パーシャル", "分解能"),
+            exclude_tokens=("ピクセルサイズ", "転送時間"),
+        )
     if table_shape is None:
+        if meta is not None:
+            return
         raise ValueError("カメラ視野の表が見つかりません")
     table = table_shape.table
-    headers = [_header_text(table.cell(0, col)) for col in range(len(table.columns))]
-    _ensure_table_rows(table, max(len(items) + 1, 2))
-    for row_index, item in enumerate(items, start=1):
+    if meta and meta.get("source_headers"):
+        headers = list(meta["source_headers"])
+    else:
+        headers = [table.cell(0, col).text.strip() for col in range(len(table.columns))]
+
+    # 対応する入力項目のない列は、既存の値を保持する。
+    unknown: dict[tuple[int, int], str] = {}
+    if meta:
+        for page in [slide, *_continuations(presentation, "Slide_FOV")]:
+            page_shape, page_meta = _saved_table(page)
+            if page_shape is None or not page_meta:
+                continue
+            offset = page_meta.get("row_offset", 0)
+            for c, key in enumerate(page_meta.get("columns", [])):
+                if key.startswith("unknown:"):
+                    col = int(key.split(":")[1])
+                    for r in range(1, len(page_shape.table.rows)):
+                        if c < len(page_shape.table.columns):
+                            unknown[(offset + r - 1, col)] = page_shape.table.cell(r, c).text
+    else:
+        for col, header in enumerate(headers):
+            if _fov_column_key(header) is None:
+                for r in range(1, len(table.rows)):
+                    unknown[(r - 1, col)] = table.cell(r, col).text
+
+    column_keys = []
+    for col, header in enumerate(headers):
+        key = _fov_column_key(header)
+        column_keys.append(key if key is not None else f"unknown:{col}")
+
+    body = []
+    for row_index, item in enumerate(items):
         mapping = {
             "st": item["chassis"],
             "筐体": item["chassis"],
-            "no": str(row_index),
+            "no": str(row_index + 1),
             "cam": item["cam"],
             "カメラ": item["camera"],
             "パーシャル": item["partial"],
@@ -352,16 +479,33 @@ def _fill_fov_slide(presentation: Presentation, items: list[dict[str, str]]) -> 
             "分解能": item["resolution"],
             "シャッター": item["shutter"],
         }
-        for col, header in enumerate(headers):
-            key = _fov_column_key(header)
-            if key is None:
-                continue
-            _set_cell_text(table.cell(row_index, col), mapping.get(key, ""))
-    for row_index in range(len(items) + 1, len(table.rows)):
-        for col in range(len(table.columns)):
-            _set_cell_text(table.cell(row_index, col), "")
-    _refit_table(presentation, table_shape, _fov_weight, _fov_min_pt, slide)
-    _contain_overflowing_tables(presentation, slide)
+        row = []
+        for col, key in enumerate(column_keys):
+            if key.startswith("unknown:"):
+                row.append(unknown.get((row_index, col), ""))
+            else:
+                row.append(mapping.get(key, ""))
+        body.append(row)
+
+    options = []
+    for names in (("st", "筐体", "no", "カメラ"), ("no", "カメラ"), ("no",), ("st", "筐体")):
+        option = [index for index, key in enumerate(column_keys) if key in names]
+        if option and option not in options:
+            options.append(option)
+    if not options:
+        options = [[0]] if len(headers) > 1 else [[]]
+
+    write_paginated_table(
+        presentation, slide, table_shape,
+        kind="Slide_FOV",
+        headers=headers,
+        body=body,
+        column_keys=_unique_keys(column_keys),
+        anchor_options=options,
+        fallback_top_pt=64,
+    )
+    _contain_other_tables(presentation, slide)
+    _separate_fov_reference(presentation, slide)
 
 
 def _slide_margin(presentation: Presentation) -> int:
@@ -419,117 +563,6 @@ def _allocate_widths(total: int, weights: list[float], minimums: list[int]) -> l
     return integers
 
 
-def _char_em(char: str) -> float:
-    if char.isspace():
-        return 0.35
-    kind = unicodedata.east_asian_width(char)
-    if kind in {"F", "W"}:
-        return 1.0
-    if kind == "A":
-        return 0.9
-    return 0.55
-
-
-def _text_width_pt(text: str, font_pt: float) -> float:
-    return sum(font_pt * _char_em(char) for char in text)
-
-
-def _lines_needed(text: str, width_pt: float, font_pt: float) -> int:
-    usable = max(4.0, width_pt - 2.0)
-    total = 0
-    for part in text.split("\n") if text else [""]:
-        if not part:
-            total += 1
-            continue
-        total += max(1, math.ceil((_text_width_pt(part, font_pt) / usable) - 1e-9))
-    return total
-
-
-def _choose_font_pt(
-    header_lines: list[list[str]],
-    body: list[list[str]],
-    widths_pt: list[float],
-    no_wrap_columns: set[int] | None = None,
-    *,
-    available_height: int | None = None,
-) -> float:
-    no_wrap = no_wrap_columns or set()
-
-    def fits_wrap(font_pt: float, body_lines: int) -> bool:
-        for index, (lines, width) in enumerate(zip(header_lines, widths_pt)):
-            allowed = 1 if index in no_wrap else max(2, len([line for line in lines if line]))
-            if _lines_needed("\n".join(lines), width, font_pt) > allowed:
-                return False
-        for row in body:
-            for index, (text, width) in enumerate(zip(row, widths_pt)):
-                allowed = 1 if index in no_wrap else body_lines
-                if _lines_needed(text, width, font_pt) > allowed:
-                    return False
-        return True
-
-    # PowerPoint は行高を「最小」扱いして文字で伸ばす。行高見積もりに PPT 分を織り込む。
-    candidates = (9, 8, 7, 6, 5)
-    for font_pt in candidates:
-        size = float(font_pt)
-        if not fits_wrap(size, 2):
-            continue
-        if available_height is None:
-            return size
-        heights = _forced_heights(header_lines, body, widths_pt, size, available_height)
-        if sum(heights) <= available_height:
-            return size
-    return 5.0
-
-
-def _row_height(text: str, width_pt: float, font_pt: float) -> int:
-    lines = max(1, _lines_needed(text, width_pt, font_pt))
-    # PowerPoint が日本語フォントで伸ばしても収まるよう、文字より一段高い行にする
-    return int(Pt(max(font_pt + 5.0, lines * (font_pt + 4.0) + 2.0)))
-
-
-def _natural_heights(
-    header_lines: list[list[str]],
-    body: list[list[str]],
-    widths_pt: list[float],
-    font_pt: float,
-) -> list[int]:
-    heights = [
-        max(_row_height("\n".join(lines), column_width, font_pt) for lines, column_width in zip(header_lines, widths_pt))
-    ]
-    for row in body:
-        heights.append(max(_row_height(text, column_width, font_pt) for text, column_width in zip(row, widths_pt)))
-    return heights
-
-
-def _forced_heights(
-    header_lines: list[list[str]],
-    body: list[list[str]],
-    widths_pt: list[float],
-    font_pt: float,
-    available_height: int,
-) -> list[int]:
-    """本文に合わせて行高を決め、スライド内に必ず収まるよう上限を掛ける。"""
-    heights = _natural_heights(header_lines, body, widths_pt, font_pt)
-    total = sum(heights)
-    if total <= available_height:
-        return heights
-    # 均等に圧縮(ヘッダも本文も同じ比率)。下限は PPT でも文字が切れない程度。
-    min_body = int(Pt(max(11.0, font_pt + 4.0)))
-    min_head = int(Pt(max(13.0, font_pt + 6.0)))
-    mins = [min_head] + [min_body] * (len(heights) - 1)
-    factor = available_height / total
-    scaled = [max(mins[i], int(h * factor)) for i, h in enumerate(heights)]
-    overflow = sum(scaled) - available_height
-    index = len(scaled) - 1
-    while overflow > 0 and index >= 0:
-        cut = min(overflow, scaled[index] - mins[index])
-        if cut > 0:
-            scaled[index] -= cut
-            overflow -= cut
-        index -= 1
-    return scaled
-
-
 def _table_bottom_limit(presentation: Presentation, slide=None) -> int:
     """表の下端上限(EMU)。本文プレースホルダがあればその下端、なければフッター余白を残す。"""
     footer = max(_slide_margin(presentation), int(Pt(40)))
@@ -550,131 +583,7 @@ def _table_bottom_limit(presentation: Presentation, slide=None) -> int:
     return limit
 
 
-def _cap_heights(presentation: Presentation, top: int, heights: list[int], slide=None) -> list[int]:
-    available = _table_bottom_limit(presentation, slide) - top
-    if not heights or sum(heights) <= available or available <= 0:
-        return heights
-    factor = available / sum(heights)
-    min_h = int(Pt(9))
-    scaled = [max(min_h, int(height * factor)) for height in heights]
-    overflow = sum(scaled) - available
-    index = len(scaled) - 1
-    while overflow > 0 and index >= 0:
-        reducible = scaled[index] - min_h
-        if reducible > 0:
-            cut = min(reducible, overflow)
-            scaled[index] -= cut
-            overflow -= cut
-        index -= 1
-    return scaled
-
-
-def _write_fitted_table(
-    presentation: Presentation,
-    slide,
-    shape,
-    header_lines: list[list[str]],
-    body: list[list[str]],
-    weights: list[float],
-    minimums_pt: list[float],
-    fallback_top_pt: float,
-    no_wrap_columns: set[int] | None = None,
-):
-    column_count = len(header_lines)
-    row_count = max(2, len(body) + 1)
-    left, top, width = _fitted_origin(presentation, shape, fallback_top_pt)
-    widths = _allocate_widths(width, weights, [int(Pt(value)) for value in minimums_pt])
-    width_pt = [value / 12700 for value in widths]
-    available = max(1, _table_bottom_limit(presentation, slide) - top)
-    font_pt = _choose_font_pt(
-        header_lines, body, width_pt, no_wrap_columns=no_wrap_columns, available_height=available,
-    )
-    heights = _forced_heights(header_lines, body, width_pt, font_pt, available)
-    while len(heights) < row_count:
-        heights.append(heights[-1] if heights else int(Pt(12)))
-    heights = _cap_heights(presentation, top, heights, slide)
-    height = min(sum(heights), available)
-    if shape is None:
-        shape = slide.shapes.add_table(row_count, column_count, left, top, width, height)
-    shape.left = left
-    shape.top = top
-    shape.width = sum(widths)
-    shape.height = height
-    table = shape.table
-    _ensure_table_rows(table, row_count)
-    _match_cell_count(table, column_count)
-    _set_grid(table, widths)
-    for column, lines in enumerate(header_lines):
-        _set_cell_lines(table.cell(0, column), lines, font_pt, bold=True)
-    for row_index, row in enumerate(body, start=1):
-        for column, text in enumerate(row):
-            _set_cell_lines(table.cell(row_index, column), [text], font_pt)
-    for row_index in range(len(body) + 1, row_count):
-        for column in range(column_count):
-            _set_cell_lines(table.cell(row_index, column), [""], font_pt)
-    _set_row_heights(table, heights)
-    return shape
-
-
-def _refit_table(presentation: Presentation, shape, weight_of, minimum_of, slide=None) -> None:
-    table = shape.table
-    column_count = len(table.columns)
-    row_count = len(table.rows)
-    if column_count == 0 or row_count == 0:
-        return
-    texts = [
-        [_header_text(table.cell(row, column)) for column in range(column_count)]
-        for row in range(row_count)
-    ]
-    headers = [[text] for text in texts[0]]
-    body = texts[1:]
-    weights = [weight_of(text) for text in texts[0]]
-    minimums = [int(Pt(minimum_of(text))) for text in texts[0]]
-    left, top, width = _fitted_origin(presentation, shape, 64)
-    widths = _allocate_widths(width, weights, minimums)
-    width_pt = [value / 12700 for value in widths]
-    available = max(1, _table_bottom_limit(presentation, slide) - top)
-    font_pt = _choose_font_pt(headers, body, width_pt, available_height=available)
-    heights = _forced_heights(headers, body, width_pt, font_pt, available)
-    heights = _cap_heights(presentation, top, heights, slide)
-    shape.left = left
-    shape.top = top
-    shape.width = sum(widths)
-    shape.height = min(sum(heights), available)
-    _set_grid(table, widths)
-    _resize_fonts(table, font_pt)
-    _set_row_heights(table, heights)
-
-
-def _fov_weight(header: str) -> float:
-    key = _fov_column_key(header) or ""
-    return {
-        "st": 0.7,
-        "no": 0.7,
-        "cam": 1.3,
-        "カメラ": 3.6,
-        "パーシャル": 1.5,
-        "倍率": 1.4,
-        "視野": 2.3,
-        "分解能": 1.7,
-        "シャッター": 2.0,
-    }.get(key, 1.2)
-
-
-def _fov_min_pt(header: str) -> float:
-    key = _fov_column_key(header) or ""
-    if key in {"st", "no"}:
-        return 22
-    if key == "カメラ":
-        return 78
-    if key == "視野":
-        return 72
-    if key == "シャッター":
-        return 58
-    return 42
-
-
-def _contain_overflowing_tables(presentation: Presentation, slide) -> None:
+def _contain_overflowing_tables(presentation: Presentation, slide, protected=None) -> None:
     """スライドの外にはみ出した表を、空いている範囲へ縮めて戻す。"""
     margin = _slide_margin(presentation)
     slide_width = int(presentation.slide_width)
@@ -688,7 +597,9 @@ def _contain_overflowing_tables(presentation: Presentation, slide) -> None:
         bottom = int(shape.top) + int(shape.height)
         horizontal_ok = int(shape.left) >= margin - 4000 and right <= slide_width - margin + 4000
         vertical_ok = bottom <= bottom_limit + 4000
-        if horizontal_ok and vertical_ok:
+        if (horizontal_ok and vertical_ok) or (
+            protected is not None and shape.shape_id == protected.shape_id
+        ):
             fitting.append(shape)
         else:
             overflowing.append(shape)
@@ -732,20 +643,6 @@ def _scale_grid(table, total: int) -> None:
     if not columns or current <= 0:
         return
     _set_grid(table, _allocate_widths(total, [int(column.get("w") or 1) for column in columns], [1] * len(columns)))
-
-
-def _match_cell_count(table, column_count: int) -> None:
-    for row in table._tbl.findall(qn("a:tr")):
-        cells = row.findall(qn("a:tc"))
-        if not cells:
-            continue
-        while len(cells) < column_count:
-            cloned = deepcopy(cells[-1])
-            row.append(cloned)
-            cells.append(cloned)
-        while len(cells) > column_count:
-            row.remove(cells[-1])
-            cells.pop()
 
 
 def _set_row_heights(table, heights: list[int]) -> None:
@@ -819,26 +716,6 @@ def _table_matches(table, tokens: tuple[str, ...]) -> bool:
     header = " ".join(_header_text(cell) for cell in table.rows[0].cells)
     compact = _compact(header)
     return all(_compact(token) in compact for token in tokens)
-
-
-def _ensure_table_rows(table, row_count: int) -> None:
-    tbl = table._tbl
-    rows = tbl.findall(qn("a:tr"))
-    if not rows:
-        raise ValueError("表に行がありません")
-    while len(rows) < row_count:
-        cloned = deepcopy(rows[-1])
-        for text in cloned.findall(".//" + qn("a:t")):
-            text.text = ""
-        tbl.append(cloned)
-        rows = tbl.findall(qn("a:tr"))
-    while len(rows) > row_count:
-        tbl.remove(rows[-1])
-        rows = tbl.findall(qn("a:tr"))
-
-
-def _set_cell_text(cell, text: str) -> None:
-    _set_cell_lines(cell, ["" if text is None else str(text)], _TABLE_FONT_PT)
 
 
 def _remove_content_placeholders(slide) -> None:

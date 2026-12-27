@@ -234,6 +234,66 @@ def _draw_slide_body(img: Image.Image, slide, slide_w: float, slide_h: float, px
         if "マスター" in txt or "大見出し" in txt:
             continue
         color = _shape_rgb(shp)
+        camera_title = txt.strip().startswith("カメラレイアウト")
+        title_size = None
+        if camera_title:
+            # 縦向きの題名はテーマ色 bg1 を使う。プレビューでも PowerPoint と同じ色にする。
+            try:
+                from pptx.oxml.ns import qn
+                from smart_report_builder.imaging_template import _theme_colors
+
+                master = slide.slide_layout.slide_master
+                theme = _theme_colors(master)
+                mapping = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
+                clr_map = master._element.find(qn("p:clrMap"))
+                if clr_map is not None:
+                    for key in list(mapping):
+                        mapping[key] = clr_map.get(key, mapping[key])
+                for p in shp.text_frame.paragraphs:
+                    for r in p.runs:
+                        rpr = r._r.find(qn("a:rPr"))
+                        scheme = rpr.find(qn("a:solidFill") + "/" + qn("a:schemeClr")) if rpr is not None else None
+                        if scheme is not None:
+                            key = scheme.get("val")
+                            resolved = theme.get(mapping.get(key, key))
+                            if resolved is not None:
+                                color = resolved
+                        break
+                    break
+                if not any(r.font.size for p in shp.text_frame.paragraphs for r in p.runs):
+                    # サイズ指定のない題名は、レイアウトまたはマスターから継承する。
+                    for source in (slide.slide_layout, master):
+                        for candidate in source.shapes:
+                            if candidate.has_text_frame and candidate.is_placeholder and candidate.placeholder_format.idx == 0:
+                                inherited = candidate.text_frame._txBody.find(
+                                    qn("a:lstStyle") + "/" + qn("a:lvl1pPr") + "/" + qn("a:defRPr")
+                                )
+                                if inherited is not None and inherited.get("sz"):
+                                    title_size = int(inherited.get("sz")) / 100
+                                    break
+                                for p in candidate.text_frame.paragraphs:
+                                    for r in p.runs:
+                                        if r.font.size:
+                                            title_size = r.font.size.pt
+                                            break
+                                    if title_size is None:
+                                        ppr = p._p.find(qn("a:pPr"))
+                                        default = ppr.find(qn("a:defRPr")) if ppr is not None else None
+                                        if default is not None and default.get("sz"):
+                                            title_size = int(default.get("sz")) / 100
+                                    if title_size is not None:
+                                        break
+                        if title_size is not None:
+                            break
+                    if title_size is None:
+                        styles = master._element.find(qn("p:txStyles"))
+                        if styles is not None:
+                            style = styles.find(qn("p:titleStyle") if shp.is_placeholder else qn("p:otherStyle"))
+                            default = style.find(".//" + qn("a:defRPr")) if style is not None else None
+                            if default is not None and default.get("sz"):
+                                title_size = int(default.get("sz")) / 100
+            except Exception:
+                title_size = None
         # タイトルは白文字(ヘッダー上)
         try:
             if shp.is_placeholder and shp.placeholder_format.idx == 0:
@@ -241,13 +301,19 @@ def _draw_slide_body(img: Image.Image, slide, slide_w: float, slide_h: float, px
         except Exception:
             pass
         y = y0 * k
+        title_x = x0 * k + 2
+        if camera_title and not shp.is_placeholder:
+            left_margin = shp.text_frame.margin_left
+            top_margin = shp.text_frame.margin_top
+            title_x = (x0 + (7.2 if left_margin is None else left_margin / 12700)) * k
+            y = (y0 + (3.6 if top_margin is None else top_margin / 12700)) * k
         for p in shp.text_frame.paragraphs:
             line = "".join(r.text for r in p.runs)
             text = line if line else (p.text or "")
             if not text and not p.text:
                 y += _run_size(p) * 1.25 * k
                 continue
-            size = max(6, round(_run_size(p) * k))
+            size = max(6, round((title_size or _run_size(p)) * k))
             # タイトルプレースホルダは大きめ白
             try:
                 if shp.is_placeholder and shp.placeholder_format.idx == 0:
@@ -268,7 +334,23 @@ def _draw_slide_body(img: Image.Image, slide, slide_w: float, slide_h: float, px
                 d.text((x0 * k + 2, y), label, font=font, fill=color)
                 d.text((x0 * k + 2 + int(tab.get("pos")) / 12700 * k, y), value, font=font, fill=color)
             else:
-                d.text((x0 * k + 2, y), text, font=_font(size), fill=color)
+                draw_font = _font(size)
+                if camera_title:
+                    from smart_report_builder.text_format import _font as text_font
+
+                    bold = any(r.font.bold for r in p.runs)
+                    base_font = text_font("Yu Gothic", bold)
+                    if base_font is not None:
+                        from PIL import ImageFont
+                        import os
+
+                        filename = "YuGothB.ttc" if bold else "YuGothR.ttc"
+                        path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", filename)
+                        try:
+                            draw_font = ImageFont.truetype(path, size)
+                        except OSError:
+                            pass
+                d.text((title_x, y), text, font=draw_font, fill=color)
             y += size * 1.25
 
 
@@ -290,7 +372,8 @@ _CHROME_CACHE: dict[tuple, Image.Image] = {}
 def template_background(template_pptx: str | Path, stage_slide_name: str | None,
                         slide_w: float, slide_h: float, px_per_pt: float = 2.0,
                         *, allow_powerpoint: bool = True,
-                        info_text: str | None = None) -> Image.Image | None:
+                        info_text: str | None = None,
+                        stage_title: tuple | None = None) -> Image.Image | None:
     """評価レポートの対象スライドを背景にする(配置図を載せる前の見た目)。
 
     同じテンプレートはキャッシュする(対話プレビューのたびに PPTX を開き直さない)。
@@ -316,6 +399,7 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
         allow_powerpoint,
         mtime,
         info_text or "",
+        stage_title[0] if stage_title is not None else None,
     )
     cached = _CHROME_CACHE.get(cache_key)
     if cached is not None:
@@ -327,6 +411,19 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
     slides = layout_slides(prs)
     target = find_slide(prs, stage_slide_name) if stage_slide_name else None
     target = target or (slides[0] if slides else None)
+    title_changed = False
+    if stage_title is not None:
+        from .render_pptx import set_stage_title
+
+        _key, select, number = stage_title
+        target = select(prs) or target
+        if target is not None:
+            before = [sh.text_frame.text for sh in target.shapes if sh.has_text_frame]
+            set_stage_title(target, number)
+            after = [sh.text_frame.text for sh in target.shapes if sh.has_text_frame]
+            title_changed = before != after or target != (
+                find_slide(prs, stage_slide_name) if stage_slide_name else (slides[0] if slides else None)
+            )
     if target is None:
         return None
     if info_text:
@@ -338,7 +435,7 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
             break
     W, H = round(slide_w * px_per_pt), round(slide_h * px_per_pt)
     background: Image.Image | None = None
-    if allow_powerpoint and index is not None and not info_text:
+    if allow_powerpoint and index is not None and not info_text and not title_changed:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "slide.png"
             if export_slide_via_powerpoint(path, index, out, W, H):

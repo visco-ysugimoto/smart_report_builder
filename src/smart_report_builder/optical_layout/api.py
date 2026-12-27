@@ -21,7 +21,7 @@ from .library import PartLibrary
 from .model import LayoutSpec, SpecError
 from .topview import top_items
 from .render_pptx import (PREFIX, _SvgParts, layout_region, right_angle_region, duplicate_slide, find_slide, layout_slides,
-                          set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
+                          set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, stage_number, unique_layout_name,
                           write_scene)
 from .scene import Scene, build_scene
 from .spec_reader import read_layout_spec
@@ -136,6 +136,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         raise SpecError("カメラのあるステージがありません")
     lib = library(spec, svg_root)
     fov_by_cam = load_fov_by_cam(xlsm_path)
+    title_numbers = _stage_title_numbers(spec, xlsm_path)
     prs = open_presentation(src)
     sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
     names = slide_names or {}
@@ -169,7 +170,11 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
                 pool.append(slide)
             if not (slide_c_name(slide) or "").startswith("Slide_CAM_Layout"):
                 set_slide_c_name(slide, unique_layout_name(prs, idx))
-            set_stage_title(slide, idx)
+        set_stage_title(
+            slide,
+            title_numbers.get(st_name, idx),
+            duplicated=created,
+        )
         used.add(slide.slide_id)
         info = format_camera_info_text(spec.cameras_of(st_name), fov_by_cam)
         if info:
@@ -194,6 +199,92 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         save_presentation(prs, temporary)
         os.replace(temporary, dst)
     return results
+
+
+_stage_cache: dict[str, tuple] = {}
+
+
+def _workbook_stages(xlsm_path: str | Path | None) -> dict[str, str]:
+    """現在の機器リストから、カメラ ID ごとの ST 番号を読む。"""
+    if not xlsm_path:
+        return {}
+    path = Path(xlsm_path)
+    if not path.is_file():
+        return {}
+    try:
+        stat = path.stat()
+        key = str(path.resolve())
+        signature = (stat.st_mtime_ns, stat.st_size)
+        cached = _stage_cache.get(key)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        import openpyxl
+
+        from .spec_reader import read_equipment_columns
+
+        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True, keep_vba=False)
+        try:
+            cols, _notes = read_equipment_columns(wb)
+        finally:
+            wb.close()
+        mapping = {c["id"].lower(): c["stage"] for c in cols}
+    except Exception:
+        # 読めない機器リストでは、保存済みの配置仕様にある ST を使う。
+        return {}
+    if len(_stage_cache) >= 8:
+        _stage_cache.clear()
+    _stage_cache[key] = (signature, mapping)
+    return mapping
+
+
+def _stage_title_numbers(spec: LayoutSpec, xlsm_path: str | Path | None = None) -> dict[str, str]:
+    mapping = _workbook_stages(xlsm_path)
+    result: dict[str, str] = {}
+    for index, st in enumerate(spec.stages, 1):
+        cameras = spec.cameras_of(st.name)
+        actual = [mapping.get(c.id.lower()) for c in cameras]
+        if cameras and all(value for value in actual):
+            numbers = list(dict.fromkeys(stage_number(value) for value in actual))
+            if all(number is not None for number in numbers):
+                result[st.name] = "・".join(numbers)
+                continue
+        number = stage_number(st.name)
+        result[st.name] = number if number is not None else (st.name or str(index))
+    return result
+
+
+def _preview_layout_slide(prs, spec: LayoutSpec, stage: str):
+    st = spec.stage(stage)
+    if st.slide_name:
+        target = find_slide(prs, st.slide_name)
+        if target is not None:
+            return target
+    previous = slide_with_group(prs, f"{PREFIX}layout_{stage}")
+    if previous is not None:
+        return previous
+    slides = layout_slides(prs)
+    active = [s.name for s in spec.stages if spec.cameras_of(s.name)]
+    if stage in active:
+        # 他のステージが描画済みのスライドを避け、書き出しと同じ順で選ぶ。
+        layouts = {name: None for name in active}
+        used = set()
+        for name in active:
+            other = spec.stage(name)
+            chosen = find_slide(prs, other.slide_name) if other.slide_name else None
+            if chosen is None:
+                chosen = slide_with_group(prs, f"{PREFIX}layout_{name}")
+                if chosen is not None and chosen.slide_id in used:
+                    chosen = None
+            if chosen is None:
+                chosen = next(
+                    (s for s in slides if s.slide_id not in used and not _drawn_for_other(s, name, layouts)),
+                    None,
+                )
+            if name == stage:
+                return chosen or (slides[-1] if slides else None)
+            if chosen is not None:
+                used.add(chosen.slide_id)
+    return slides[0] if slides else None
 
 
 def _drawn_for_other(slide, stage: str, layouts) -> bool:
@@ -318,6 +409,7 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         spec, stage, template_pptx, svg_root, info_text=info_text, layout=lay,
     )
     data = layout_to_dict({stage: lay})["stages"][0]
+    data["stage_number"] = _stage_title_numbers(spec, xlsm_path)[stage]
     tops = {item.owner: item for item in top_items(lib, lay, []) if item.name.endswith("_発光面")}
     origin = lay.stage.light_xy_origin if lay.stage.light_xy_origin in ("work", "camera") else "work"
     placed = {light.id: light for light in lay.lights}
@@ -371,9 +463,16 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         background = None
         if template_pptx:
             st = spec.stage(stage)
+            number = _stage_title_numbers(spec, xlsm_path)[stage]
+            selection = (
+                stage,
+                number,
+                tuple((s.name, s.slide_name, bool(spec.cameras_of(s.name))) for s in spec.stages),
+            )
             background = template_background(
                 template_pptx, st.slide_name, scene.slide_w, scene.slide_h, px_per_pt,
                 allow_powerpoint=False, info_text=info_text,
+                stage_title=(selection, lambda prs: _preview_layout_slide(prs, spec, stage), number),
             )
         render_scene_png(scene, out_png, px_per_pt, background=background)
         data["png"] = str(out_png)
