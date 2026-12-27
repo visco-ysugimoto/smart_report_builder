@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
@@ -294,7 +296,6 @@ class _SharedTokenPanelState extends State<SharedTokenPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final l10n = AppLocalizations.of(context);
     final japanese = Localizations.localeOf(context).languageCode == 'ja';
     final target = _current;
     final extras = target == null
@@ -318,6 +319,7 @@ class _SharedTokenPanelState extends State<SharedTokenPanel> {
       ),
     );
 
+    final extraChips = [for (final name in extras) target!._chip(name)];
     return Card(
       child: _SharedTokenScope(
         panel: this,
@@ -337,76 +339,62 @@ class _SharedTokenPanelState extends State<SharedTokenPanel> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      height: 28,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _targets.length > 1
-                                ? PopupMenuButton<_TokenChipsState>(
-                                    tooltip: japanese
-                                        ? '差し込み先を選ぶ'
-                                        : 'Choose insertion field',
-                                    padding: EdgeInsets.zero,
-                                    onSelected: (value) {
-                                      if (!_targets.contains(value)) return;
-                                      _activate(value);
-                                      _showContent?.call();
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                            if (_targets.contains(value)) {
-                                              value.focusNode.requestFocus();
-                                            }
-                                          });
-                                    },
-                                    itemBuilder: (_) => [
-                                      for (final item in _targets)
-                                        PopupMenuItem(
-                                          value: item,
-                                          child: Text(item.widget.label),
-                                        ),
-                                    ],
-                                    child: Row(
-                                      children: [
-                                        Flexible(child: title),
-                                        const Icon(
-                                          Icons.arrow_drop_down,
-                                          size: 18,
-                                        ),
+                    LayoutBuilder(
+                      builder: (context, constraints) => SizedBox(
+                        height: 30,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _targets.length > 1
+                                  ? PopupMenuButton<_TokenChipsState>(
+                                      tooltip: japanese
+                                          ? '差し込み先を選ぶ'
+                                          : 'Choose insertion field',
+                                      padding: EdgeInsets.zero,
+                                      onSelected: (value) {
+                                        if (!_targets.contains(value)) return;
+                                        _activate(value);
+                                        _showContent?.call();
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                              if (_targets.contains(value)) {
+                                                value.focusNode.requestFocus();
+                                              }
+                                            });
+                                      },
+                                      itemBuilder: (_) => [
+                                        for (final item in _targets)
+                                          PopupMenuItem(
+                                            value: item,
+                                            child: Text(item.widget.label),
+                                          ),
                                       ],
+                                      child: Row(
+                                        children: [
+                                          Flexible(child: title),
+                                          const Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 18,
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: title,
                                     ),
-                                  )
-                                : Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: title,
-                                  ),
-                          ),
-                          for (final name in extras)
-                            SizedBox(
-                              width: 58,
-                              height: 28,
-                              child: Tooltip(
-                                message:
-                                    tokenHelpByName(l10n)[name] ?? '{$name}',
-                                child: ActionChip(
-                                  key: Key('token-chip:$name'),
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  padding: EdgeInsets.zero,
-                                  labelPadding: EdgeInsets.zero,
-                                  label: Text(
-                                    '{$name}',
-                                    style: TextStyle(
-                                      fontSize: AppTheme.badgeSize,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  onPressed: () => target?._insert(name),
-                                ),
-                              ),
                             ),
-                        ],
+                            for (final chip in extraChips)
+                              SizedBox(
+                                width: math.max(
+                                  0.0,
+                                  (constraints.maxWidth - 8) / 3,
+                                ),
+                                height: 30,
+                                child: chip,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     _TokenGrid(target: target),

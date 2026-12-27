@@ -134,13 +134,16 @@ class MasterSlideScreen extends StatelessWidget {
                       children: [
                         const Expanded(child: FindingEditor()),
                         const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          key: const Key('master-add-text'),
-                          onPressed: state.busy
-                              ? null
-                              : () => service.addFreeText(),
-                          icon: const Icon(Icons.text_fields, size: 16),
-                          label: Text(AppLocalizations.of(context).addText),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            key: const Key('master-add-text'),
+                            onPressed: state.busy
+                                ? null
+                                : () => service.addFreeText(),
+                            icon: const Icon(Icons.text_fields, size: 16),
+                            label: Text(AppLocalizations.of(context).addText),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         _ExpandButton(

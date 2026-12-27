@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
@@ -16,6 +15,8 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
+import 'package:smart_report_preview/widgets/image_border.dart';
+import 'package:smart_report_preview/widgets/stable_slide_image.dart';
 import 'package:smart_report_preview/widgets/image_facts.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 
@@ -531,6 +532,7 @@ class _SlideBoardState extends State<_SlideBoard> {
   }
 
   Widget _buildBoard(BuildContext context) {
+    _renderingKeys.clear();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -559,11 +561,9 @@ class _SlideBoardState extends State<_SlideBoard> {
                       256,
                       2048,
                     );
-                    return Image.file(
-                      File(result.chromeImage!),
-                      fit: BoxFit.fill,
+                    return StableSlideImage(
+                      path: result.chromeImage!,
                       cacheWidth: cacheW,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     );
                   },
                 ),
@@ -591,7 +591,7 @@ class _SlideBoardState extends State<_SlideBoard> {
                 ),
               ),
             for (final element in result.elements)
-              ..._renderElement(context, element),
+              ..._renderKeyedElement(context, element),
           ],
         ),
       ),
@@ -734,15 +734,18 @@ class _SlideBoardState extends State<_SlideBoard> {
 
   Widget _picture(BuildContext context, PlacedElement element, bool selected) {
     final scheme = Theme.of(context).colorScheme;
+    final imageBorder = element.imageBorder;
     final box = Container(
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: selected
-              ? scheme.primary
-              : scheme.outline.withValues(alpha: 0.45),
-          width: selected ? 2 : 1,
-        ),
-      ),
+      decoration: imageBorder != null
+          ? null
+          : BoxDecoration(
+              border: Border.all(
+                color: selected
+                    ? scheme.primary
+                    : scheme.outline.withValues(alpha: 0.45),
+                width: selected ? 2 : 1,
+              ),
+            ),
       child: element.fitMode == 'roi' && _shownCrop(element) != null
           ? _CroppedImage(path: element.assetPath!, crop: _shownCrop(element)!)
           : LayoutBuilder(
@@ -752,11 +755,9 @@ class _SlideBoardState extends State<_SlideBoard> {
                   400,
                   1600,
                 );
-                return Image.file(
-                  File(element.assetPath!),
-                  fit: BoxFit.fill,
+                return StableSlideImage(
+                  path: element.assetPath!,
                   cacheWidth: cacheW,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 );
               },
             ),
@@ -783,6 +784,35 @@ class _SlideBoardState extends State<_SlideBoard> {
             ),
           ),
         ),
+        if (imageBorder != null) ...[
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                key: Key('image-border:${element.elementId}'),
+                painter: ImageBorderPainter(border: imageBorder, scale: scale),
+              ),
+            ),
+          ),
+          if (selected)
+            for (final offset in [
+              imageBorder['mode'] == 'solid'
+                  ? 3 + ((imageBorder['width'] as num?)?.toDouble() ?? 1) * scale
+                  : 3.0,
+            ])
+              Positioned(
+                left: -offset,
+                top: -offset,
+                right: -offset,
+                bottom: -offset,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: scheme.primary, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+        ],
         Positioned.fill(child: ImageMarkOverlay(element: element)),
         if (selected && element.groupFrame != null)
           for (final handle in const [
@@ -808,19 +838,20 @@ class _SlideBoardState extends State<_SlideBoard> {
             },
             builder: (context, candidate, rejected) {
               final isHovering = candidate.isNotEmpty;
-              if (!isHovering) return picture;
               return Stack(
                 fit: StackFit.expand,
+                clipBehavior: Clip.none,
                 children: [
                   picture,
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: scheme.primaryContainer.withValues(alpha: 0.3),
-                        border: Border.all(color: scheme.primary, width: 2),
+                  if (isHovering)
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(alpha: 0.3),
+                          border: Border.all(color: scheme.primary, width: 2),
+                        ),
                       ),
                     ),
-                  ),
                 ],
               );
             },
@@ -1546,8 +1577,32 @@ class _SlideBoardState extends State<_SlideBoard> {
   static const double _minTextWidth = 48;
   static const double _minTextHeight = 24;
 
-  Widget _positioned(SlideRect rect, {required Widget child}) {
+  String? _renderingKey;
+  int _renderingPart = 0;
+  final Set<String> _renderingKeys = {};
+
+  List<Widget> _renderKeyedElement(BuildContext context, PlacedElement element) {
+    _renderingKey = '${element.kind}:${element.elementId}';
+    _renderingPart = 0;
+    try {
+      return _renderElement(context, element);
+    } finally {
+      _renderingKey = null;
+    }
+  }
+
+  Widget _positioned(SlideRect rect, {required Widget child, Key? key}) {
+    final rendering = _renderingKey;
+    Key? elementKey = key;
+    if (elementKey == null && rendering != null) {
+      var id = 'slide-element:$rendering:${_renderingPart++}';
+      while (!_renderingKeys.add(id)) {
+        id = '$id#';
+      }
+      elementKey = ValueKey(id);
+    }
     return Positioned(
+      key: elementKey,
       left: rect.x * scale,
       top: rect.y * scale,
       width: rect.width * scale,
@@ -1592,14 +1647,12 @@ class _CroppedImage extends StatelessWidget {
             maxHeight: fullHeight,
             child: Transform.translate(
               offset: Offset(-crop.x * fullWidth, -crop.y * fullHeight),
-              child: Image.file(
-                File(path),
+              child: StableSlideImage(
+                path: path,
                 width: fullWidth,
                 height: fullHeight,
-                fit: BoxFit.fill,
                 cacheWidth: cacheW,
                 cacheHeight: cacheH,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),
           );
@@ -1706,6 +1759,14 @@ class SelectedFrameProperties extends StatelessWidget {
               service.splitFrame(frameId: id, arrangement: arrangement),
           onMergeFrames: (ids) => service.mergeFrames(frameIds: ids),
           onClose: () => state.selectFrame(null),
+          borderControls: part == SelectedPart.frame
+              ? ImageBorderControls(
+                  key: ValueKey(
+                    'image-border-controls:${state.projectPath}:${state.selectedSlideId}:${frame.elementId}',
+                  ),
+                  image: frame,
+                )
+              : null,
         ),
         if (part == SelectedPart.frame && fact != null) ...[
           const SizedBox(height: 6),
@@ -1735,8 +1796,10 @@ class FramePropertyPanel extends StatelessWidget {
     required this.onSplitFrame,
     required this.onMergeFrames,
     required this.onClose,
+    this.borderControls,
   });
 
+  final Widget? borderControls;
   final PlacedElement frame;
   final List<PlacedElement> sourceFrames;
   final PlacedElement? linkedRoi;
@@ -1832,6 +1895,7 @@ class FramePropertyPanel extends StatelessWidget {
                 }
               },
             ),
+            ?borderControls,
             if (currentRole == 'image') ...[
               const SizedBox(height: 8),
               if (selectedFrameIds.length > 1)

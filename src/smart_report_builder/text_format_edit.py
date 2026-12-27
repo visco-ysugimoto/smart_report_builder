@@ -53,7 +53,7 @@ def _exists(master, key: str) -> bool:
             continue
         if kind == "text" and isinstance(node, TextNode):
             return True
-        if kind in {"heading", "image"} and isinstance(node, ImageFrameNode):
+        if kind in {"heading", "image", "border"} and isinstance(node, ImageFrameNode):
             return True
     return False
 
@@ -101,6 +101,9 @@ def edit(project: Project, request: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(key, str) or not _exists(current[3], key):
         raise ValueError("対象の枠が見つかりません")
     changes = validate_format(request.get("changes", {}))
+    from smart_report_builder.text_format import validate_border_target
+
+    validate_border_target(key, changes)
     if action == "set" and not changes:
         raise ValueError("変更する項目がありません")
     if key.startswith("image:") and set(changes) - {"rect"}:
@@ -137,14 +140,26 @@ def edit(project: Project, request: dict[str, Any]) -> dict[str, Any]:
                 local = p[2].text_formats.setdefault(key, {})
                 for name, value in legacy.items():
                     local.setdefault(name, value)
-            if local and (action == "reset" or set(local) & set(changes)):
+            whole_border = key.startswith("border:") and bool(local)
+            if local and (
+                whole_border or action == "reset" or set(local) & set(changes)
+            ):
                 protected.append(numbers[p[0]])
-            if action == "reset" or set(changes) - set(local):
+            if whole_border:
+                # 個別に設定した画像の枠線は、色・太さ・種類をまとめて保持する。
+                p[2].text_formats[key] = _complete_border(shared, local)
+            elif action == "reset" or set(changes) - set(local):
                 applied.append(numbers[p[0]])
     else:
         slide = current[2]
         if action == "reset":
             slide.text_formats.pop(key, None)
+        elif key.startswith("border:"):
+            slide.text_formats[key] = _complete_border(
+                current[3].text_formats.get(key, {}),
+                slide.text_formats.get(key, {}),
+                changes,
+            )
         else:
             slide.text_formats[key] = _merge(
                 copy.deepcopy(slide.text_formats.get(key, {})), changes
@@ -156,6 +171,18 @@ def edit(project: Project, request: dict[str, Any]) -> dict[str, Any]:
         "protected": protected,
         "targets": [p[0] for p in targets],
     }
+
+
+def _complete_border(*values: dict[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "borderMode": "default",
+        "borderColor": "#000000",
+        "borderWidth": 1.0,
+        "borderStyle": "solid",
+    }
+    for value in values:
+        result.update(copy.deepcopy(value))
+    return result
 
 
 def _legacy_protected(slide, key: str, changes: dict[str, Any]) -> dict[str, Any]:

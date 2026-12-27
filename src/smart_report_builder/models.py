@@ -454,6 +454,8 @@ class PlacedElement:
     verdict: str | None = None
     # プレビューと PPTX が共有する確定した文字書式・改行。
     text_format: dict[str, Any] | None = None
+    # 利用者が指定した画像の枠線。未指定は従来の表示。
+    image_border: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -617,6 +619,8 @@ def _placed_to_dict(element: PlacedElement) -> dict[str, Any]:
         payload["verdict"] = element.verdict
     if element.text_format is not None:
         payload["textFormat"] = element.text_format
+    if element.image_border is not None:
+        payload["imageBorder"] = element.image_border
     return payload
 
 
@@ -653,6 +657,7 @@ def _placed_from_dict(data: dict[str, Any]) -> PlacedElement:
         font_color=_optional_str(data, "fontColor"),
         verdict=data.get("verdict") if data.get("verdict") in {"OK", "NG", "hold"} else None,
         text_format=data.get("textFormat"),
+        image_border=data.get("imageBorder"),
     )
 
 

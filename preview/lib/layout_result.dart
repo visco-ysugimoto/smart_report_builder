@@ -193,6 +193,7 @@ class PlacedElement {
     this.fontColor,
     this.verdict,
     this.textFormat,
+    this.imageBorder,
   });
 
   final String elementId;
@@ -225,6 +226,7 @@ class PlacedElement {
   /// 画像の判定。`OK` / `NG` / `hold`。
   final String? verdict;
   final Map<String, dynamic>? textFormat;
+  final Map<String, dynamic>? imageBorder;
 
   PlacedElement copyWith({
     SlideRect? frame,
@@ -257,6 +259,7 @@ class PlacedElement {
       fontColor: fontColor,
       verdict: verdict,
       textFormat: textFormat,
+      imageBorder: imageBorder,
     );
   }
 
@@ -301,6 +304,9 @@ class PlacedElement {
       verdict: json['verdict'] as String?,
       textFormat: json['textFormat'] is Map
           ? Map<String, dynamic>.from(json['textFormat'] as Map)
+          : null,
+      imageBorder: json['imageBorder'] is Map
+          ? Map<String, dynamic>.from(json['imageBorder'] as Map)
           : null,
     );
   }

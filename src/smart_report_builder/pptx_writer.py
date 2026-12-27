@@ -219,6 +219,17 @@ def _add_picture(slide, element: PlacedElement, prefix: str) -> None:
         picture.crop_top = element.crop.y
         picture.crop_right = 1 - element.crop.x - element.crop.width
         picture.crop_bottom = 1 - element.crop.y - element.crop.height
+    border = element.image_border
+    if border is not None:
+        if border["mode"] == "none":
+            picture.line.fill.background()
+        elif border["mode"] == "solid":
+            picture.line.color.rgb = RGBColor.from_string(border["color"].lstrip("#"))
+            picture.line.width = Pt(border["width"])
+            line = picture._element.spPr.find(qn("a:ln"))
+            # PowerPoint は画像の外側に枠線を描く。画像の位置と寸法は変えない。
+            dash = etree.SubElement(line, qn("a:prstDash"))
+            dash.set("val", {"solid": "solid", "dash": "dash", "dot": "sysDot"}[border.get("style", "solid")])
     _add_image_marks(slide, element, prefix)
 
 

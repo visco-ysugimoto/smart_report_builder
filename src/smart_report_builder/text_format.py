@@ -88,6 +88,20 @@ def validate_format(value: Any) -> dict[str, Any]:
                 "width": _number(item["width"], 4, 3000, "幅"),
                 "height": _number(item["height"], 4, 3000, "高さ"),
             }
+        elif key == "borderMode":
+            if item not in ("default", "none", "solid"):
+                raise ValueError("画像の枠線の指定が正しくありません")
+            result[key] = item
+        elif key == "borderColor":
+            if not isinstance(item, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", item):
+                raise ValueError("枠線の色は #RRGGBB で指定してください")
+            result[key] = item.upper()
+        elif key == "borderWidth":
+            result[key] = _number(item, 0.25, 20, "枠線の太さ")
+        elif key == "borderStyle":
+            if item not in ("solid", "dash", "dot"):
+                raise ValueError("枠線の種類が正しくありません")
+            result[key] = item
         elif key == "adjustImages":
             if not isinstance(item, bool):
                 raise ValueError("画像調整の指定が正しくありません")
@@ -103,11 +117,50 @@ def validate_formats(value: Any) -> dict[str, dict[str, Any]]:
     result = {}
     for key, item in value.items():
         if not isinstance(key, str) or not (
-            key == "title" or re.fullmatch(r"(text|heading|image):.+", key)
+            key == "title" or re.fullmatch(r"(text|heading|image|border):.+", key)
         ):
             raise ValueError("文字書式の対象が正しくありません")
         result[key] = validate_format(item)
+        validate_border_target(key, result[key])
     return result
+
+
+BORDER_KEYS = {"borderMode", "borderColor", "borderWidth", "borderStyle"}
+
+
+def validate_border_target(key: str, value: dict[str, Any]) -> None:
+    if key.startswith("border:"):
+        if set(value) - BORDER_KEYS:
+            raise ValueError("画像の枠線では、有無・色・太さ・種類だけを変更できます")
+    elif set(value) & BORDER_KEYS:
+        raise ValueError("画像の枠線の対象が正しくありません")
+
+
+def add_image_borders(project, result):
+    """画像の表示範囲に枠線の設定を付ける。画像の位置と寸法は変えない。"""
+    shared = project.content_master.text_formats
+    local = project.slide.text_formats
+    elements = None
+    for i, element in enumerate(result.elements):
+        if element.kind != "image_frame":
+            continue
+        key = f"border:{element.element_id}"
+        if key not in shared and key not in local:
+            continue
+        merged = {**shared.get(key, {}), **local.get(key, {})}
+        mode = merged.get("borderMode", "default")
+        if mode == "default":
+            continue
+        border = {
+            "mode": mode,
+            "color": merged.get("borderColor", "#000000"),
+            "width": merged.get("borderWidth", 1.0),
+            "style": merged.get("borderStyle", "solid"),
+        }
+        if elements is None:
+            elements = list(result.elements)
+        elements[i] = replace(element, image_border=border)
+    return result if elements is None else replace(result, elements=elements)
 
 
 @lru_cache(maxsize=64)

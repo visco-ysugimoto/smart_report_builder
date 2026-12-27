@@ -7,6 +7,7 @@ import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
+import 'package:smart_report_preview/widgets/image_border.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_project.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
@@ -598,135 +599,145 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
     final state = AppScope.stateOf(context);
     final scheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    return Theme(
-      data: theme.copyWith(
-        visualDensity: VisualDensity.compact,
-        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 10,
+    return ImageBorderScope(
+      master: widget.master,
+      child: Theme(
+        data: theme.copyWith(
+          visualDensity: VisualDensity.compact,
+          inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
           ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              for (final (index, id, label) in const [
-                (0, 'content', '内容'),
-                (1, 'format', '書式'),
-                (2, 'placement', '配置'),
-              ])
-                Expanded(
-                  child: InkWell(
-                    key: Key('right-pane-tab:$id'),
-                    onTap: () async {
-                      if (_tab == index) return;
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      try {
-                        await state.flushSlideEdit();
-                      } catch (_) {
-                        return;
-                      }
-                      if (mounted) {
-                        setState(() {
-                          _tab = index;
-                          _error = null;
-                        });
-                      }
-                    },
-                    child: Container(
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                for (final (index, id, label) in const [
+                  (0, 'content', '内容'),
+                  (1, 'format', '書式'),
+                  (2, 'placement', '配置'),
+                ])
+                  Expanded(
+                    child: InkWell(
+                      key: Key('right-pane-tab:$id'),
+                      onTap: () async {
+                        if (_tab == index) return;
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        try {
+                          await state.flushSlideEdit();
+                        } catch (_) {
+                          return;
+                        }
+                        if (mounted) {
+                          setState(() {
+                            _tab = index;
+                            _error = null;
+                          });
+                        }
+                      },
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: _tab == index
+                                  ? scheme.primary
+                                  : scheme.outlineVariant,
+                              width: _tab == index ? 2 : 1,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontWeight: _tab == index
+                                ? FontWeight.w700
+                                : FontWeight.w400,
                             color: _tab == index
                                 ? scheme.primary
-                                : scheme.outlineVariant,
-                            width: _tab == index ? 2 : 1,
+                                : scheme.onSurfaceVariant,
                           ),
                         ),
                       ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontWeight: _tab == index
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                          color: _tab == index
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Offstage(
-                    offstage: _tab != 0,
-                    child: ExcludeFocus(
-                      excluding: _tab != 0,
-                      child: SingleChildScrollView(
-                        key: const Key('right-pane-content'),
-                        primary: false,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            widget.child,
-                            if (state.result != null) ..._contentExtras(state),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (_tab != 0)
-                  Positioned.fill(
-                    child: SingleChildScrollView(
-                      key: Key('right-pane-scroll:$_tab'),
-                      primary: false,
-                      child: _settingsPanel(state),
                     ),
                   ),
               ],
             ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                _error!,
-                key: const Key('format-error'),
-                style: TextStyle(color: scheme.error, fontSize: 12),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Offstage(
+                      offstage: _tab != 0,
+                      child: ExcludeFocus(
+                        excluding: _tab != 0,
+                        child: SingleChildScrollView(
+                          key: const Key('right-pane-content'),
+                          primary: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              widget.child,
+                              if (state.result != null)
+                                ..._contentExtras(state),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_tab != 0)
+                    Positioned.fill(
+                      child: SingleChildScrollView(
+                        key: Key('right-pane-scroll:$_tab'),
+                        primary: false,
+                        child: AbsorbPointer(
+                          absorbing: state.busy || _working,
+                          child: ExcludeFocus(
+                            excluding: state.busy || _working,
+                            child: _settingsPanel(state),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          const SizedBox(height: 4),
-          OutlinedButton.icon(
-            key: const Key('format-check-all'),
-            onPressed: state.hasOpenProject && !state.busy && !_working
-                ? _check
-                : null,
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _error!,
+                  key: const Key('format-error'),
+                  style: TextStyle(color: scheme.error, fontSize: 12),
+                ),
+              ),
+            const SizedBox(height: 4),
+            OutlinedButton.icon(
+              key: const Key('format-check-all'),
+              onPressed: state.hasOpenProject && !state.busy && !_working
+                  ? _check
+                  : null,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              icon: const Icon(Icons.fact_check_outlined, size: 16),
+              label: const Text(
+                '全ページの収まりを確認',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            icon: const Icon(Icons.fact_check_outlined, size: 16),
-            label: const Text(
-              '全ページの収まりを確認',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -847,7 +858,9 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
     final local = _map(settings.slide[target.key]);
     final shared = _map(settings.master[target.key]);
     final effective = {...shared, ...local};
-    final enabled = state.hasOpenProject && !state.busy && !_working;
+    // 短い更新のたびに入力欄を灰色にすると点滅して見えるため、
+    // 表示は保ったまま操作だけを止める。
+    final enabled = state.hasOpenProject;
     final scheme = Theme.of(context).colorScheme;
     final identity = '${_slideId(state)}:${target.key}:$scope';
 
@@ -864,13 +877,11 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
           id: 'format-target',
           value: target.key,
           items: [for (final t in targets) (t.key, t.name)],
-          onChanged: _working
-              ? null
-              : (value) => setState(() {
-                  _target = value;
-                  _message = null;
-                  _error = null;
-                }),
+          onChanged: (value) => setState(() {
+            _target = value;
+            _message = null;
+            _error = null;
+          }),
         ),
         _label('適用範囲'),
         _dropdown<String>(
@@ -880,12 +891,10 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
             ('slide', 'このページだけ'),
             ('layout', '同じ型の全ページ（${settings.count}）'),
           ],
-          onChanged: _working
-              ? null
-              : (value) => setState(() {
-                  _scope = value;
-                  _message = null;
-                }),
+          onChanged: (value) => setState(() {
+            _scope = value;
+            _message = null;
+          }),
         ),
         if (local.isNotEmpty)
           Padding(
@@ -1184,6 +1193,13 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
             '画像の表示寸法：${_num(image.width)} × ${_num(image.height)} pt\n'
             '画像は縦横比を保って枠内に表示します。',
             style: const TextStyle(fontSize: 12),
+          ),
+          ImageBorderControls(
+            key: ValueKey(
+              'placement-border:${state.projectPath}:${_slideId(state)}:$id:$_scope',
+            ),
+            image: e,
+            initialScope: _currentScope(state),
           ),
         ];
       }

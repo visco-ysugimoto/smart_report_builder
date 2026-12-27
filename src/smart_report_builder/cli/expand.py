@@ -618,7 +618,7 @@ def _snapshot_formats(project, full, keeper_ids, layout) -> list[dict]:
         contain = {frame.id for frame in _contain_frames(master.root)}
         for key, value in formats.items():
             kind, _, element_id = key.partition(":")
-            specific = kind in {"heading", "image"} and element_id in contain and bound.get(element_id)
+            specific = kind in {"heading", "image", "border"} and element_id in contain and bound.get(element_id)
             saved.append({
                 "page": page,
                 "slideId": report.id,

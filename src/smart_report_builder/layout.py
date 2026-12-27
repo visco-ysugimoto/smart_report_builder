@@ -50,11 +50,22 @@ class UnsupportedFitModeError(ValueError):
 
 def layout_slide(project: Project) -> LayoutResult:
     result = _layout_slide(project)
-    from smart_report_builder.text_format import add_default_formats, apply_formats
+    from smart_report_builder.text_format import (
+        add_default_formats,
+        add_image_borders,
+        apply_formats,
+    )
 
-    if project.content_master.text_formats or project.slide.text_formats:
+    keys = (
+        project.content_master.text_formats.keys()
+        | project.slide.text_formats.keys()
+    )
+    if any(not key.startswith("border:") for key in keys):
         result = apply_formats(project, result)
-    return add_default_formats(project, result)
+    result = add_default_formats(project, result)
+    if any(key.startswith("border:") for key in keys):
+        result = add_image_borders(project, result)
+    return result
 
 
 def _layout_slide(project: Project) -> LayoutResult:
