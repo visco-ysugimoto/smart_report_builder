@@ -429,8 +429,12 @@ def layout_region(slide, slide_w: float, slide_h: float):
 
 def uses_portrait_right_angle(stage, slide_w: float, slide_h: float) -> bool:
     views = list(stage.views or ["front"])
-    return (slide_h > slide_w and stage.pattern == "直角" and "front" in views
-            and ("top" in views or "rear" in views))
+    if slide_h <= slide_w:
+        return False
+    if stage.pattern == "直角":
+        return "front" in views and ("top" in views or "rear" in views)
+    return ((stage.pattern or "並列") in ("並列", "対向(上下)", "対向(左右)", "V字")
+            and any(v in views for v in ("front", "top", "rear")))
 
 
 def move_portrait_template_samples(slide, slide_w: float, slide_h: float, stage) -> bool:

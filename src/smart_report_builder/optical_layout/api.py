@@ -325,7 +325,7 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
             key = (
                 str(path.resolve()), file_signature(path),
                 slide_name or st.slide_name, info_text, st.pattern == "直角",
-                tuple(st.views or ["front"]) if st.pattern == "直角" else (),
+                tuple(st.views or ["front"]), st.pattern,
             )
         with _region_lock:
             cached = _region_cache.get(key) if key is not None else None

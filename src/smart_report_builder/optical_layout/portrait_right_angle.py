@@ -149,6 +149,9 @@ def portrait_right_angle(ctx):
     from . import scene as S
 
     ctx = _normalized(ctx)
+    if not ctx.do_front:
+        return _without_front(ctx)
+    other_pattern = (ctx.layout.stage.pattern or "並列") != "直角"
     P = ctx.P
     original_area = ctx.area
     L, T, W, H = ctx.area
@@ -203,6 +206,8 @@ def portrait_right_angle(ctx):
         _separate_front_annotations(tmp.items, ctx)
         if len(ctx.layout.lights) > 1:
             _restore_dimension_proximity(tmp.items, ctx)
+        if other_pattern:
+            _resolve_remaining_annotations(tmp.items)
         result["front"] = block("front", caption(tmp.items, "front", "正面図(横から)"), rectangle=False)
 
         if ctx.do_top:
@@ -211,6 +216,8 @@ def portrait_right_angle(ctx):
             S._top(tmp, ctx.layout, ctx.tops, s, 0.0, 0.0,
                    TagPlacer(s * tx0 - 12.0, s * tx1 + 12.0, -5000, 5000), P)
             _clear_labels(tmp.items)
+            if other_pattern:
+                _bring_top_labels_closer(tmp.items, ctx)
             result["top"] = block("top", caption(tmp.items, "top", "平面図(上から)"))
 
         rears = []
@@ -460,6 +467,8 @@ def portrait_right_angle(ctx):
         if key in ("front", "top", "rear"):
             setattr(sc, key + "_origin", (b.origin[0] + x, b.origin[1] + y))
             sc.regions[{"front": "front", "top": "left", "rear": "rear"}[key]] = (x, y, b.w, b.h)
+    if other_pattern:
+        _final_spacing(sc, ctx, placed)
     return sc
 
 
@@ -1143,3 +1152,523 @@ def _restore_dimension_proximity(items, ctx) -> None:
                 break
             for t, tx, ty in saved:
                 t.x, t.y = tx, ty
+
+def _resolve_remaining_annotations(items) -> None:
+    """残っている寸法値・ラベルの重なりを、近くの空いている位置へ移して解消する。"""
+    from . import scene as S
+
+    offsets = []
+    for dx in range(-36, 37, 3):
+        for dy in range(-36, 37, 3):
+            d = math.hypot(dx, dy)
+            if 0 < d <= 36:
+                offsets.append((d, float(dx), float(dy)))
+    offsets.sort()
+
+    for label in [it for it in items if isinstance(it, S.Text) and it.kind in ("dim", "label")]:
+        current = S._item_box(label)
+        others = [it for it in items if it is not label]
+        actual = [b for it in others for b in _segments(it)]
+        initial = sum(_overlap(current, b) for b in actual)
+        obstacles = _annotation_obstacles(label, others)
+        if initial <= 0.1:
+            continue
+        anchor = _anchor(label, items)
+        bounds = S._ra_union(S._ra_boxes(items))
+        limit = max(24.0 if label.kind == "dim" else 40.0,
+                    (_distance(current, anchor) + 4.0) if anchor is not None else 0.0)
+
+        candidates = [(d, current[0] + dx, current[1] + dy, False) for d, dx, dy in offsets]
+        if anchor is not None:
+            for x, y, horizontal in _annotation_candidates(label, anchor, allow_horizontal=label.kind == "dim"):
+                candidates.append((math.hypot(x - current[0], y - current[1]), x, y, horizontal))
+
+        def cost(b, distance, horizontal=False):
+            value = 30.0 * sum(_overlap(b, o) for o in actual)
+            value += 4.0 * _clearance_penalty(b, obstacles)
+            value += distance
+            outside = (max(0.0, bounds[0] - b[0]) + max(0.0, bounds[1] - b[1])
+                       + max(0.0, b[2] - bounds[2]) + max(0.0, b[3] - bounds[3]))
+            value += 8.0 * outside
+            if anchor is not None:
+                value += 0.6 * _distance(b, anchor)
+            if horizontal:
+                value += 3.0
+            return value
+
+        best_cost = cost(current, 0.0)
+        best = None
+        for distance, x, y, horizontal in candidates:
+            if distance >= best_cost:
+                continue
+            w, h = (label.w, label.h) if horizontal else (
+                current[2] - current[0], current[3] - current[1])
+            b = (x, y, x + w, y + h)
+            if anchor is not None and _distance(b, anchor) > limit:
+                continue
+            if (b[0] < bounds[0] - 0.01 or b[1] < bounds[1] - 0.01
+                    or b[2] > bounds[2] + 0.01 or b[3] > bounds[3] + 0.01):
+                continue
+            if any(_overlap(b, o) > 0.1 for o in actual):
+                continue
+            value = cost(b, distance, horizontal)
+            if value < best_cost - 0.5:
+                best_cost = value
+                best = (x, y, horizontal)
+        if best is not None:
+            if best[2]:
+                label.rot = 0.0
+            _move_text_to(label, best[0], best[1])
+
+
+def _bring_top_labels_closer(items, ctx) -> None:
+    """平面図のカメラ名が図から離れているときは、そのカメラの下へ近づける。"""
+    from . import scene as S
+
+    for cam in ctx.layout.cameras:
+        label = next((it for it in items if isinstance(it, S.Text)
+                      and it.name == f"{ctx.P}平面_{cam.id}_ラベル"), None)
+        if label is None:
+            continue
+        parts = [
+            S._item_box(it) for it in items
+            if isinstance(it, (S.Pic, S.Box)) and it.name.startswith(f"{ctx.P}平面_{cam.id}_")
+        ]
+        if not parts:
+            continue
+        current = S._item_box(label)
+        part = S._ra_union(parts)
+        if _distance(current, part) <= 12.0:
+            continue
+        obstacles = _obstacle_list([it for it in items if it is not label])
+        y = part[3] + 4.0
+        while y < current[1]:
+            b = (current[0], y, current[2], y + current[3] - current[1])
+            if not any(_overlap(b, o) > 0.0 for o in obstacles):
+                label.y += y - current[1]
+                break
+            y += 2.0
+
+
+def _without_front(ctx):
+    """側面図を表示しない縦型スライド。背面図と平面図を同じ縮尺で置く。"""
+    from . import scene as S
+
+    P = ctx.P
+    original_area = ctx.area
+    L, T, W, H = ctx.area
+    H = max(1.0, H - min(BOTTOM_EXTRA_GAP, H * 0.1))
+    ctx.area = (L, T, W, H)
+    grid = _Grid(ctx.area)
+    obstacles = [tuple(o) for o in ctx.obstacles]
+    base = grid.mask(obstacles, L, T, pad=3.0, clip=True)
+
+    def block(key, items, origin=(0.0, 0.0)):
+        boxes = S._ra_boxes(items)
+        if not boxes:
+            return None
+        u = S._ra_union(boxes)
+        dx, dy = -u[0], -u[1]
+        S._nudge_items(items, dx, dy)
+        w, h = u[2] - u[0], u[3] - u[1]
+        mask = grid.mask([(0.0, 0.0, w, h)], -grid.c, -grid.c, pad=3.0)
+        return _Block(key, items, w, h, mask, (origin[0] + dx, origin[1] + dy), 1)
+
+    def caption(items, key, text):
+        u = S._ra_union(S._ra_boxes(items))
+        cap = S.Text(P + "caption_" + key, text, u[0], u[1] - S.CAPTION_H - 2.0,
+                     text_width(text, 9) + 6.0, S.CAPTION_H, 9, S._caption(), kind="caption")
+        return [cap, *items]
+
+    settings_blocks = _settings_blocks(ctx, block)
+    info = [o for o in obstacles if (o[2] - o[0]) >= 120 and o[1] < T + H * 0.4 and o[3] > T + 10]
+    info_bottom = max((o[3] for o in info), default=T)
+    info_right = max((o[2] for o in info), default=L)
+
+    def positions(b, occupied, score, limit=8):
+        mx, my = grid.limits(b)
+        if mx < 0 or my < 0:
+            return []
+        xs = list(range(0, mx + 1, 2))
+        ys = list(range(0, my + 1, 2))
+        if xs[-1] != mx:
+            xs.append(mx)
+        if ys[-1] != my:
+            ys.append(my)
+        candidates = []
+        for y in ys:
+            for x in xs:
+                value = score(grid.rect(b, x, y))
+                if value < 1e8:
+                    candidates.append((value, x, y))
+        candidates.sort(key=lambda v: v[0])
+        found = []
+        for _, x, y in candidates:
+            m = grid.shift(b, x, y)
+            if m & occupied:
+                continue
+            if any(abs(x - a[0]) * grid.c < 45 and abs(y - a[1]) * grid.c < 35 for a in found):
+                continue
+            found.append((x, y, m))
+            if len(found) >= limit:
+                break
+        return found
+
+    def settings_score(r):
+        if info and r[0] >= info_right and r[3] <= info_bottom + 8.0:
+            return (r[1] - T) * 0.5 + (r[0] - info_right) * 0.25
+        return 180.0 + (r[1] - T) + 0.25 * (r[0] - L)
+
+    def find_settings(occupied):
+        if not ctx.settings:
+            return []
+        for sb in settings_blocks:
+            found = positions(sb, occupied, settings_score, limit=1)
+            if found:
+                return [("settings", sb, found[0])]
+        return None
+
+    cache = {}
+
+    def draw(s):
+        if s in cache:
+            return cache[s]
+        top = None
+        if ctx.do_top:
+            tmp = S.Scene("", 0, 0, (0, 0, 0, 0), s, [])
+            tx0, tx1, _ = ctx.tbox
+            S._top(tmp, ctx.layout, ctx.tops, s, 0.0, 0.0,
+                   TagPlacer(s * tx0 - 12.0, s * tx1 + 12.0, -5000, 5000), P)
+            _clear_labels(tmp.items)
+            _bring_top_labels_closer(tmp.items, ctx)
+            if tmp.items:
+                top = block("top", caption(tmp.items, "top", "平面図(上から)"))
+        rears = []
+        if ctx.do_rear and ctx.rears:
+            for stacked in (False, True):
+                tmp = S.Scene("", 0, 0, (0, 0, 0, 0), s, [])
+                slots = []
+                for t in ctx.rears:
+                    lo, hi, _ = t.extent()
+                    slots.append(max(s * (hi - lo), text_width(S._rear_label(t), S.REAR_LABEL_SIZE) + 4.0))
+                width = max(slots) if stacked else sum(slots) + max(s * S.REAR_GAP, 8.0) * (len(slots) - 1)
+                S._place_rear(tmp, ctx, s, 0.0, width, 0.0, stack=stacked)
+                rears.append(block("rear", caption(tmp.items, "rear", "背面図(後ろから)"),
+                                   tmp.rear_origin or (0.0, 0.0)))
+                if len(ctx.rears) < 2:
+                    break
+        cache[s] = top, rears
+        return cache[s]
+
+    def attempt(s):
+        top, rears = draw(s)
+        if top is None and not rears:
+            return None
+        if top is not None and min(grid.limits(top)) < 0:
+            return None
+
+        def start_score(r):
+            return (r[0] - L) * 0.6 + (r[1] - T) * 0.8
+
+        for rear in (rears if rears else [None]):
+            rear_positions = positions(rear, base, start_score, limit=6) if rear is not None else [None]
+            for rp in rear_positions:
+                occupied = base | (rp[2] if rp else 0)
+                if top is None:
+                    top_positions = [None]
+                else:
+                    rr = grid.rect(rear, rp[0], rp[1]) if rear is not None else None
+
+                    def top_score(r, rr=rr):
+                        if rr is None:
+                            return start_score(r)
+                        if r[0] < rr[2] - 1.0 and r[1] < rr[3] - 1.0:
+                            return 1e9
+                        if r[0] >= rr[2] - 1.0:
+                            return abs(r[1] - rr[1]) * 1.5 + (r[0] - rr[2]) * 0.5
+                        return 30.0 + abs(r[0] - rr[0]) * 0.5 + abs(r[1] - rr[3])
+
+                    top_positions = positions(top, occupied, top_score, limit=4)
+                for tp in top_positions:
+                    placed_settings = find_settings(occupied | (tp[2] if tp else 0))
+                    if placed_settings is not None:
+                        placed = []
+                        if rear is not None:
+                            placed.append(("rear", rear, rp))
+                        if top is not None:
+                            placed.append(("top", top, tp))
+                        return placed + placed_settings
+        return None
+
+    if ctx.fixed:
+        result = attempt(ctx.fixed)
+        chosen = (ctx.fixed, result) if result is not None else None
+    else:
+        result = attempt(1.0)
+        chosen = (1.0, result) if result is not None else None
+        if chosen is None:
+            lo, hi = 0.02, 1.0
+            for _ in range(10):
+                mid = (lo + hi) / 2.0
+                result = attempt(mid)
+                if result is not None:
+                    lo, chosen = mid, (mid, result)
+                else:
+                    hi = mid
+                if hi - lo < 0.004:
+                    break
+    if chosen is None:
+        return None
+
+    s, placed = chosen
+    sc = ctx.new_scene(s, "stack")
+    sc.area = original_area
+    for key, b, pos in placed:
+        x, y = L + pos[0] * grid.c, T + pos[1] * grid.c
+        S._nudge_items(b.items, x, y)
+        sc.items.extend(b.items)
+        if key in ("top", "rear"):
+            setattr(sc, key + "_origin", (b.origin[0] + x, b.origin[1] + y))
+            sc.regions[{"top": "left", "rear": "rear"}[key]] = (x, y, b.w, b.h)
+    _final_spacing(sc, ctx, placed)
+    return sc
+
+
+def _final_spacing(sc, ctx, placed) -> None:
+    """配置を決めた後、縮尺を変えずに、線や別の図に接している文字の間隔を広げる。"""
+    from . import scene as S
+
+    L, T, W, H = ctx.area
+    R, B = L + W, T + H
+    template = [tuple(o) for o in ctx.obstacles]
+
+    def inside(b):
+        return (b[0] >= L - 0.01 and b[1] >= T - 0.01 and b[2] <= R + 0.01 and b[3] <= B + 0.01
+                and not any(_overlap(b, o) > 0 for o in template))
+
+    # 背面図のカメラ名と、その下の平面図の見出しが近いときは、平面図を少し下げる。
+    blocks = {key: b for key, b, _ in placed}
+    rear, top = blocks.get("rear"), blocks.get("top")
+    if rear is not None and top is not None:
+        rb = S._ra_union(S._ra_boxes(rear.items))
+        tb = S._ra_union(S._ra_boxes(top.items))
+        gap = tb[1] - rb[3]
+        if rb[0] < tb[2] and tb[0] < rb[2] and 0 <= gap < 5.0:
+            dy = 5.0 - gap
+            moved = (tb[0], tb[1] + dy, tb[2], tb[3] + dy)
+            others = [it for it in sc.items if all(it is not t for t in top.items)]
+            if inside(moved) and not any(
+                _overlap(moved, seg, pad=2.0) > 0 for it in others for seg in _segments(it)
+            ):
+                S._nudge_items(top.items, 0.0, dy)
+                if sc.top_origin is not None:
+                    sc.top_origin = (sc.top_origin[0], sc.top_origin[1] + dy)
+                x, y, w, h = sc.regions["left"]
+                sc.regions["left"] = (x, y + dy, w, h)
+
+    offsets = []
+    for dx in range(-24, 25, 2):
+        for dy in range(-24, 25, 2):
+            d = math.hypot(dx, dy)
+            if 0 < d <= 24:
+                offsets.append((d, float(dx), float(dy)))
+    offsets.sort()
+
+    for key, blk, _ in placed:
+        if key == "settings":
+            continue
+        for label in [it for it in blk.items if isinstance(it, S.Text) and it.kind in ("dim", "label")]:
+            current = S._item_box(label)
+            own = label.name.replace("寸法値", "寸法線") if label.kind == "dim" and "寸法値" in label.name else None
+            lines = [it for it in blk.items if isinstance(it, S.Line) and it.name != own]
+
+            def line_gap(b):
+                return min(( _distance(b, seg) for ln in lines for seg in _segments(ln)), default=100.0)
+
+            if line_gap(current) >= 1.0:
+                continue
+            anchor = _anchor(label, blk.items)
+            if anchor is None:
+                continue
+            nearby = []
+            for it in sc.items:
+                if it is label:
+                    continue
+                ob = S._item_box(it)
+                if ob is None:
+                    continue
+                if _distance(current, ob) > 28.0:
+                    continue
+                for seg in _segments(it):
+                    nearby.append((it, seg))
+
+            def penalty(b):
+                value = 0.0
+                for it, seg in nearby:
+                    d = _distance(b, seg)
+                    if isinstance(it, S.Line):
+                        want = 1.0 if it.name == own else 2.0
+                    elif isinstance(it, S.Text):
+                        want = 2.5
+                    else:
+                        want = 1.0
+                    if d < want:
+                        value += (want - d) * 4.0
+                    value += 20.0 * _overlap(b, seg)
+                return value
+
+            initial = penalty(current)
+            best_cost = initial
+            best = None
+            limit = max(18.0 if label.kind == "dim" else 36.0, _distance(current, anchor) + 2.0)
+            for d, dx, dy in offsets:
+                if d >= best_cost:
+                    break
+                b = (current[0] + dx, current[1] + dy, current[2] + dx, current[3] + dy)
+                if _distance(b, anchor) > limit or not inside(b):
+                    continue
+                if any(_overlap(b, seg) > 0.1 for _, seg in nearby):
+                    continue
+                value = penalty(b) + d + 0.3 * max(0.0, _distance(b, anchor) - _distance(current, anchor))
+                if value < best_cost - 0.5:
+                    best_cost = value
+                    best = (dx, dy)
+            if best is not None:
+                label.x += best[0]
+                label.y += best[1]
+            if _crosses_lines(label, blk.items):
+                _relocate_crossed_label(sc, ctx, blk, label, inside)
+
+    # 移動後の文字も含めて、各図の範囲を更新する。
+    for key, blk, _ in placed:
+        if key not in ("front", "top", "rear"):
+            continue
+        region = {"front": "front", "top": "left", "rear": "rear"}[key]
+        x, y, w, h = sc.regions[region]
+        u = S._ra_union([(x, y, x + w, y + h), *S._ra_boxes(blk.items)])
+        sc.regions[region] = (u[0], u[1], u[2] - u[0], u[3] - u[1])
+
+def _crosses_lines(label, items) -> bool:
+    from . import scene as S
+
+    b = S._item_box(label)
+    b = (b[0] + 0.3, b[1] + 0.3, b[2] - 0.3, b[3] - 0.3)
+    for it in items:
+        if isinstance(it, S.Line):
+            for seg in _segments(it):
+                if _distance(b, seg) <= 0.0:
+                    return True
+    return False
+
+
+def _relocate_crossed_label(sc, ctx, blk, label, inside) -> None:
+    """線が文字を横切る場合は、より広い範囲から空き位置を探す。"""
+    from . import scene as S
+
+    anchor = _anchor(label, blk.items)
+    if anchor is None:
+        return
+    obstacles = []
+    for it in sc.items:
+        if it is label:
+            continue
+        for seg in _segments(it):
+            obstacles.append((it, seg))
+
+    def clear(b, ignore=None, gap=1.5):
+        if not inside(b):
+            return False
+        for it, seg in obstacles:
+            if it is ignore:
+                continue
+            if (b[0] > seg[2] + gap or seg[0] > b[2] + gap
+                    or b[1] > seg[3] + gap or seg[1] > b[3] + gap):
+                continue
+            if _distance(b, seg) < gap:
+                return False
+        return True
+
+    def candidates(text, target, radius):
+        cur = S._item_box(text)
+        out = []
+        variants = [(cur[2] - cur[0], cur[3] - cur[1], False)]
+        if text.kind == "dim" and abs(text.rot % 180.0) > 1.0:
+            variants.append((text.w, text.h, True))
+        for w, h, horizontal in variants:
+            cx, cy = (cur[0] + cur[2]) / 2, (cur[1] + cur[3]) / 2
+            step = 2.0
+            n = int(radius / step)
+            for i in range(-n, n + 1):
+                for j in range(-n, n + 1):
+                    dx, dy = i * step, j * step
+                    d = math.hypot(dx, dy)
+                    if d > radius:
+                        continue
+                    b = (cx + dx - w / 2, cy + dy - h / 2, cx + dx + w / 2, cy + dy + h / 2)
+                    dist = _distance(b, target)
+                    if dist > (20.0 if text.kind == "dim" else 65.0):
+                        continue
+                    out.append((d + 1.5 * dist + (3.0 if horizontal else 0.0), b, horizontal))
+        out.sort(key=lambda c: c[0])
+        return out
+
+    radius = 40.0 if label.kind == "dim" else 60.0
+    options = candidates(label, anchor, radius)
+    for _, b, horizontal in options:
+        if clear(b):
+            if horizontal:
+                label.rot = 0.0
+            _move_text_to(label, b[0], b[1])
+            return
+
+    # 空いている位置がなければ、近くの文字を一つ動かして場所を作る。
+    tried = 0
+    for _, b, horizontal in options:
+        if not inside(b):
+            continue
+        blocking = []
+        hard = False
+        for it, seg in obstacles:
+            if (b[0] > seg[2] + 1.5 or seg[0] > b[2] + 1.5
+                    or b[1] > seg[3] + 1.5 or seg[1] > b[3] + 1.5):
+                continue
+            if _distance(b, seg) < 1.5:
+                if isinstance(it, S.Text) and it.kind in ("dim", "label") and any(it is x for x in blk.items):
+                    if not any(it is x for x in blocking):
+                        blocking.append(it)
+                else:
+                    hard = True
+                    break
+        if hard or len(blocking) != 1:
+            continue
+        tried += 1
+        if tried > 30:
+            break
+        other = blocking[0]
+        other_anchor = _anchor(other, blk.items)
+        if other_anchor is None:
+            continue
+        saved = (label.x, label.y, label.rot, other.x, other.y, other.rot)
+        if horizontal:
+            label.rot = 0.0
+        _move_text_to(label, b[0], b[1])
+        lb = S._item_box(label)
+        for _, ob, oh in candidates(other, other_anchor, 24.0):
+            if _distance(ob, lb) < 2.0 or not inside(ob):
+                continue
+            free = True
+            for it, seg in obstacles:
+                if it is other:
+                    continue
+                if (ob[0] > seg[2] + 1.5 or seg[0] > ob[2] + 1.5
+                        or ob[1] > seg[3] + 1.5 or seg[1] > ob[3] + 1.5):
+                    continue
+                if _distance(ob, seg) < 1.5:
+                    free = False
+                    break
+            if free:
+                if oh:
+                    other.rot = 0.0
+                _move_text_to(other, ob[0], ob[1])
+                return
+        label.x, label.y, label.rot, other.x, other.y, other.rot = saved

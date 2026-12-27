@@ -856,8 +856,12 @@ def _portrait(ctx: _Ctx) -> Scene:
     (b) 題名の下〜注釈の上の全体に正面図を置き、視野情報・「側面図」などの文字と左下の設定一覧には重ねない
         (縦長の図は視野情報の右横から下へ伸ばせる)。平面図ありは (a) のみ。"""
     ctx.right_angle_fitted = False
-    if ((ctx.layout.stage.pattern or "") == "直角" and ctx.do_front
-            and (ctx.do_top or ctx.do_rear) and ctx.slide_h > ctx.slide_w):
+    pattern = ctx.layout.stage.pattern or "並列"
+    if ((pattern == "直角" and ctx.do_front
+            and (ctx.do_top or ctx.do_rear) and ctx.slide_h > ctx.slide_w)
+            or (pattern in ("並列", "対向(上下)", "対向(左右)", "V字")
+                and (ctx.do_front or ctx.do_top or ctx.do_rear)
+                and ctx.slide_h > ctx.slide_w)):
         from .portrait_right_angle import portrait_right_angle
 
         custom = portrait_right_angle(ctx)
