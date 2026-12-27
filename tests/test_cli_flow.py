@@ -779,6 +779,44 @@ def _placed_slide(project, ordinal: int):
     return {element.element_id: element for element in layout_slide(project).elements}
 
 
+def test_added_text_placeholders_follow_each_slide(tmp_path: Path):
+    from pptx import Presentation
+    from smart_report_builder.pptx_writer import write_pptx
+
+    project_path = _save_initial_project(tmp_path)
+    assert pick_layout.run([str(project_path), "--preset", "horizontal-2"]) == 0
+    images = [_png(tmp_path / f"img_{i}.png") for i in range(1, 5)]
+    records = [
+        {
+            "path": str(image),
+            "source": "folder",
+            "listIndex": i + 1,
+            "fileName": image.name,
+            "listComment": f"コメント{i + 1}",
+            "group": "G",
+            "task": "T",
+        }
+        for i, image in enumerate(images)
+    ]
+    records_path = tmp_path / "records.json"
+    records_path.write_text(json.dumps(records), encoding="utf-8")
+    assert add_source.run([str(project_path), "--records", str(records_path)]) == 0
+    template = "{page}|{index}|{n}|{group}|{task}|{comment}|{unknown}"
+    assert update_slide.run([str(project_path), "--add-text", "--text", template]) == 0
+    assert expand.run([str(project_path)]) == 0
+
+    project = load_project(project_path)
+    assert len(project.report_slides) == 2
+    for ordinal, (index, comment) in enumerate([(1, "コメント1"), (3, "コメント3")]):
+        note = _placed_slide(project, ordinal)["text-free-1"]
+        assert note.text == template
+        assert note.rendered_text == f"{ordinal + 1}|{index}|{index}|G|T|{comment}|{{unknown}}"
+        out = tmp_path / f"note-{ordinal}.pptx"
+        write_pptx(layout_slide(project), out)
+        texts = [shape.text for shape in Presentation(out).slides[0].shapes if shape.has_text_frame]
+        assert note.rendered_text in texts
+
+
 def test_added_text_can_be_resized_and_deleted(tmp_path: Path):
     project_path = _save_initial_project(tmp_path)
     assert pick_layout.run([str(project_path), "--preset", "horizontal-2"]) == 0

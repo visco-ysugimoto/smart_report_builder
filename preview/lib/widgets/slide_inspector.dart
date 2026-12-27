@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
+import 'package:smart_report_preview/widgets/right_pane_tabs.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
@@ -104,8 +105,9 @@ class _SlideInspectorState extends State<SlideInspector> {
         focus == InspectorFocus.template || focus == InspectorFocus.caption;
     final busy = state.busy;
     final layoutScope = _layoutScopeCounts(state, slideId);
-    final lockedManual =
-        layoutScope == null ? 0 : _lockedManualCount(state.projectJson, layoutScope.layoutId);
+    final lockedManual = layoutScope == null
+        ? 0
+        : _lockedManualCount(state.projectJson, layoutScope.layoutId);
     final allFieldBorder = allSlides
         ? OutlineInputBorder(
             borderSide: BorderSide(color: scheme.primary, width: 2),
@@ -116,9 +118,11 @@ class _SlideInspectorState extends State<SlideInspector> {
       focusedBorder: allFieldBorder,
     );
     final suffixAll = allSlides ? ' ${l10n.labelAllPages}' : '';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+    return SharedTokenPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      selection: (slideId, state.selectedFrameId, focus),
+      child: RightPaneTabs(
+        master: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -126,9 +130,7 @@ class _SlideInspectorState extends State<SlideInspector> {
               SegmentedButton<bool>(
                 key: const Key('inspector-scope'),
                 showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.standard,
-                ),
+                style: const ButtonStyle(visualDensity: VisualDensity.standard),
                 segments: [
                   ButtonSegment(
                     value: false,
@@ -160,11 +162,16 @@ class _SlideInspectorState extends State<SlideInspector> {
               const SizedBox(height: 10),
               Container(
                 key: const Key('inspector-all-banner'),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: scheme.primaryContainer.withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,6 +220,7 @@ class _SlideInspectorState extends State<SlideInspector> {
                 controller: _title,
                 focusNode: _titleFocus,
                 tokens: titleTemplateTokens,
+                label: l10n.pageTitle,
                 onInserted: () => _schedule(slideId),
                 l10n: l10n,
               ),
@@ -242,22 +250,21 @@ class _SlideInspectorState extends State<SlideInspector> {
                       ),
               ),
               const SizedBox(height: 4),
-              Expanded(
-                child: TextField(
-                  key: const Key('inspector-finding'),
-                  controller: _finding,
-                  focusNode: _findingFocus,
-                  onChanged: (_) => _schedule(slideId),
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: fieldDecoration,
-                ),
+              TextField(
+                key: const Key('inspector-finding'),
+                controller: _finding,
+                focusNode: _findingFocus,
+                onChanged: (_) => _schedule(slideId),
+                minLines: 3,
+                maxLines: 8,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: fieldDecoration,
               ),
               TokenChips(
                 controller: _finding,
                 focusNode: _findingFocus,
                 tokens: captionTemplateTokens,
+                label: l10n.findingBody,
                 onInserted: () => _schedule(slideId),
                 l10n: l10n,
               ),
@@ -272,36 +279,6 @@ class _SlideInspectorState extends State<SlideInspector> {
                     ),
                   ),
                 ),
-            ],
-            if (focus == InspectorFocus.image ||
-                focus == InspectorFocus.heading)
-              Expanded(
-                child: ListView(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    SelectedFrameProperties(
-                      part: focus == InspectorFocus.heading
-                          ? SelectedPart.heading
-                          : SelectedPart.frame,
-                    ),
-                  ],
-                ),
-              ),
-            if (focus == InspectorFocus.text)
-              const Expanded(
-                child: SingleChildScrollView(child: SelectedTextProperties()),
-              ),
-            if (showTemplate) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('inspector-add-text'),
-                onPressed: state.busy
-                    ? null
-                    : () => service.addFreeText(slideId: slideId),
-                icon: const Icon(Icons.text_fields, size: 16),
-                label: Text(l10n.addText),
-              ),
             ],
             if (focus == InspectorFocus.heading &&
                 !allSlides &&
@@ -336,6 +313,25 @@ class _SlideInspectorState extends State<SlideInspector> {
                         slideId: slideId,
                         target: 'zoom:$frameId',
                       ),
+              ),
+            ],
+            if (focus == InspectorFocus.image ||
+                focus == InspectorFocus.heading)
+              SelectedFrameProperties(
+                part: focus == InspectorFocus.heading
+                    ? SelectedPart.heading
+                    : SelectedPart.frame,
+              ),
+            if (focus == InspectorFocus.text) const SelectedTextProperties(),
+            if (showTemplate) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('inspector-add-text'),
+                onPressed: state.busy
+                    ? null
+                    : () => service.addFreeText(slideId: slideId),
+                icon: const Icon(Icons.text_fields, size: 16),
+                label: Text(l10n.addText),
               ),
             ],
             if (showTemplate) ...[
@@ -436,7 +432,9 @@ class _SlideInspectorState extends State<SlideInspector> {
         }
       }
       if (page == null) return null;
-      final count = parsed.pages.where((p) => p.layoutId == page.layoutId).length;
+      final count = parsed.pages
+          .where((p) => p.layoutId == page.layoutId)
+          .length;
       return (layoutId: page.layoutId, sameLayoutCount: count);
     } on FormatException {
       return null;
@@ -453,7 +451,7 @@ class _SlideInspectorState extends State<SlideInspector> {
           .where((p) => p.layoutId == layoutId)
           .map((p) => p.id)
           .toSet();
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is Map && decoded['slides'] is List) {
         for (final raw in decoded['slides']) {
           if (raw is! Map) continue;
@@ -487,7 +485,7 @@ class _SlideInspectorState extends State<SlideInspector> {
   String? _firstSlideId(String? json) {
     if (json == null) return null;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       final slides = decoded['slides'];
       if (slides is List && slides.isNotEmpty) {
@@ -502,7 +500,7 @@ class _SlideInspectorState extends State<SlideInspector> {
   _SlideInfo? _findSlide(String? json, String? slideId) {
     if (json == null || slideId == null) return null;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       final slides = decoded['slides'];
       Map<String, Object?>? slide;

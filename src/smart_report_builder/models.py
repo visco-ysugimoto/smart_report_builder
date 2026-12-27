@@ -83,6 +83,10 @@ class ImageFrameNode:
     # 親の並びの中での位置と大きさ。未指定のときは等分のまま。
     free_rect: Rect | None = None
     kind: Literal["image_frame"] = "image_frame"
+    # 新しい手動配置では free_rect は画像側の枠だけを表し、見出しは外側に置く。
+    free_rect_image_only: bool = False
+    # 同じ並びの他の画像が手動配置でも、この画像は自動配置に従う。
+    auto_placement: bool = False
 
 
 @dataclass
@@ -226,6 +230,8 @@ class ContentMaster:
     schema_version: int = SCHEMA_VERSION
     master_rois: list[MasterRoi] = field(default_factory=list)
     assignment_rule: AssignmentRule | None = None
+    # 同じ型のスライドで共有する文字書式と配置。未設定の既存案件は従来どおり。
+    text_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -350,6 +356,8 @@ class SlideInstance:
     title: str = ""
     # タイトルを手で書いた印。True のとき再展開のテンプレートで書き直さない。
     title_locked: bool = False
+    # このスライドだけの文字書式と配置。一括変更では上書きしない。
+    text_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -393,6 +401,8 @@ class Project:
     asset_relations: list[AssetRelation] = field(default_factory=list)
     active_slide_id: str | None = None
     schema_version: int = SCHEMA_VERSION
+    # 画像ソース一覧。未使用画像や空の分類も含む。旧プロジェクトには存在しない。
+    image_library: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -444,6 +454,10 @@ class PlacedElement:
     font_color: str | None = None
     # 画像に載せる判定。素材の属性を配置結果へ写したもの。
     verdict: str | None = None
+    # プレビューと PPTX が共有する確定した文字書式・改行。
+    text_format: dict[str, Any] | None = None
+    # 利用者が指定した画像の枠線。未指定は従来の表示。
+    image_border: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -462,6 +476,7 @@ class LayoutResult:
     title_font_pt: float | None = None
     title_color: str | None = None
     title_shape_name: str | None = None
+    title_format: dict[str, Any] | None = None
 
 
 def project_to_dict(project: Project) -> dict[str, Any]:
@@ -472,6 +487,8 @@ def project_to_dict(project: Project) -> dict[str, Any]:
         "assets": [_asset_to_dict(asset) for asset in project.assets],
         "slide": _slide_to_dict(project.slide),
     }
+    if project.image_library is not None:
+        payload["imageLibrary"] = project.image_library
     if project.datasets:
         payload["datasets"] = [_dataset_to_dict(item) for item in project.datasets]
     if project.asset_relations:
@@ -511,6 +528,8 @@ def layout_result_to_dict(result: LayoutResult) -> dict[str, Any]:
         payload["titleFontPt"] = result.title_font_pt
     _put_optional(payload, "titleColor", result.title_color)
     _put_optional(payload, "titleShapeName", result.title_shape_name)
+    if result.title_format is not None:
+        payload["titleFormat"] = result.title_format
     return payload
 
 
@@ -545,6 +564,7 @@ def layout_result_from_dict(data: dict[str, Any]) -> LayoutResult:
         title_font_pt=None if data.get("titleFontPt") is None else float(data["titleFontPt"]),
         title_color=_optional_str(data, "titleColor"),
         title_shape_name=_optional_str(data, "titleShapeName"),
+        title_format=data.get("titleFormat"),
     )
 
 
@@ -599,6 +619,10 @@ def _placed_to_dict(element: PlacedElement) -> dict[str, Any]:
         payload["fontColor"] = element.font_color
     if element.verdict in {"OK", "NG", "hold"}:
         payload["verdict"] = element.verdict
+    if element.text_format is not None:
+        payload["textFormat"] = element.text_format
+    if element.image_border is not None:
+        payload["imageBorder"] = element.image_border
     return payload
 
 
@@ -634,6 +658,8 @@ def _placed_from_dict(data: dict[str, Any]) -> PlacedElement:
         stroke_color=_optional_str(data, "strokeColor"),
         font_color=_optional_str(data, "fontColor"),
         verdict=data.get("verdict") if data.get("verdict") in {"OK", "NG", "hold"} else None,
+        text_format=data.get("textFormat"),
+        image_border=data.get("imageBorder"),
     )
 
 
@@ -676,7 +702,51 @@ def project_from_dict(data: dict[str, Any]) -> Project:
             _asset_relation_from_dict(item) for item in data.get("assetRelations", [])
         ],
         active_slide_id=active_slide_id,
+        image_library=_image_library_from_dict(data.get("imageLibrary")),
     )
+
+
+def _image_library_from_dict(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    error = "画像ソースの保存データが正しくありません"
+    if not isinstance(value, dict) or value.get("version") != 1:
+        raise ValueError(error)
+    sources = value.get("sources")
+    if not isinstance(sources, list):
+        raise ValueError(error)
+    source_ids: set[str] = set()
+    for source in sources:
+        if not isinstance(source, dict) or not isinstance(source.get("id"), str):
+            raise ValueError(error)
+        if source["id"] in source_ids or source.get("kind") not in {"folder", "files", "vtv", "taskFile"}:
+            raise ValueError(error)
+        source_ids.add(source["id"])
+        if not isinstance(source.get("label"), str) or not isinstance(source.get("origin"), str):
+            raise ValueError(error)
+        groups = source.get("groups")
+        if not isinstance(groups, list):
+            raise ValueError(error)
+        group_ids: set[str] = set()
+        for group in groups:
+            if (
+                not isinstance(group, dict)
+                or not isinstance(group.get("id"), str)
+                or not isinstance(group.get("label"), str)
+                or not isinstance(group.get("images"), list)
+            ):
+                raise ValueError(error)
+            if group["id"] in group_ids:
+                raise ValueError(error)
+            group_ids.add(group["id"])
+            for image in group["images"]:
+                if (
+                    not isinstance(image, dict)
+                    or not isinstance(image.get("id"), str)
+                    or not isinstance(image.get("name"), str)
+                ):
+                    raise ValueError(error)
+    return value
 
 
 def _layout_to_dict(layout: LayoutDefinition) -> dict[str, Any]:
@@ -909,6 +979,8 @@ def _content_to_dict(master: ContentMaster) -> dict[str, Any]:
         payload["masterRois"] = [_master_roi_to_dict(item) for item in master.master_rois]
     if master.assignment_rule is not None:
         payload["assignmentRule"] = _rule_to_dict(master.assignment_rule)
+    if master.text_formats:
+        payload["textFormats"] = master.text_formats
     return payload
 
 
@@ -923,7 +995,16 @@ def _content_from_dict(data: dict[str, Any]) -> ContentMaster:
         root=_element_from_dict(_required(data, "root")),
         master_rois=[_master_roi_from_dict(item) for item in masters],
         assignment_rule=_rule_from_dict(data.get("assignmentRule")),
+        text_formats=_text_formats_from_dict(data.get("textFormats")),
     )
+
+
+def _text_formats_from_dict(value: Any) -> dict[str, dict[str, Any]]:
+    if value is None:
+        return {}
+    from smart_report_builder.text_format import validate_formats
+
+    return validate_formats(value)
 
 
 def _asset_to_dict(asset: Asset) -> dict[str, Any]:
@@ -1004,6 +1085,8 @@ def _slide_to_dict(slide: SlideInstance) -> dict[str, Any]:
         payload["title"] = slide.title
     if slide.title_locked:
         payload["titleLocked"] = True
+    if slide.text_formats:
+        payload["textFormats"] = slide.text_formats
     return payload
 
 
@@ -1033,6 +1116,7 @@ def _slide_from_dict(data: dict[str, Any]) -> SlideInstance:
         rois=rois,
         title=str(data.get("title") or ""),
         title_locked=data.get("titleLocked") is True,
+        text_formats=_text_formats_from_dict(data.get("textFormats")),
     )
 
 
@@ -1175,6 +1259,10 @@ def _element_to_dict(element: Element) -> dict[str, Any]:
         }
         if element.free_rect is not None:
             payload["freeRect"] = element.free_rect.to_dict()
+            if element.free_rect_image_only:
+                payload["freeRectImageOnly"] = True
+            if element.auto_placement:
+                payload["autoPlacement"] = True
         return payload
     if isinstance(element, TextNode):
         payload = {
@@ -1237,6 +1325,8 @@ def _element_from_dict(data: dict[str, Any]) -> Element:
             display_name=str(_required(data, "displayName")),
             fit_mode=FitMode(str(_required(data, "fitMode"))),
             free_rect=None if free is None else Rect.from_dict(free),
+            free_rect_image_only=bool(data.get("freeRectImageOnly", False)),
+            auto_placement=bool(data.get("autoPlacement", False)),
         )
     if kind == "text":
         free = data.get("freeRect")

@@ -21,6 +21,7 @@ deepcopy は使わない。失敗時・undo/redo はそのバイト列の JSON �
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -35,7 +36,9 @@ import smart_report_builder.roi_edit as roi_edit
 from smart_report_builder.layout import layout_slide
 from smart_report_builder.models import Project, layout_result_to_dict, project_to_dict
 from smart_report_builder.project_store import (
+    convert_library_paths,
     project_from_stored_dict,
+    reuse_opening_paths,
     _to_stored_path,
     load_project,
     save_layout_result,
@@ -84,12 +87,14 @@ def _shared_fingerprint(project) -> str:
     """全スライドの配置に効く入力（デザインと素材）。"""
     from smart_report_builder.models import _asset_to_dict, _design_to_dict
 
-    return json.dumps(
+    # 全スライドのキーに全素材の JSON を複製しない。
+    encoded = json.dumps(
         [_design_to_dict(project.design_master), [_asset_to_dict(a) for a in project.assets]],
         sort_keys=True,
         ensure_ascii=False,
         default=str,
     )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _slide_fingerprint(shared: str, master, item, index: int) -> str:
@@ -101,6 +106,19 @@ def _slide_fingerprint(shared: str, master, item, index: int) -> str:
         ensure_ascii=False,
         default=str,
     )
+
+
+def _reuse_save_data(function):
+    from functools import wraps
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        from smart_report_builder.pptx_io import reuse_export_data
+
+        with reuse_export_data():
+            return function(*args, **kwargs)
+
+    return wrapper
 
 
 class EditSession:
@@ -119,11 +137,35 @@ class EditSession:
         # slide_id → (入力の指紋, LayoutResult)。save / check-export で配置の再計算を避ける。
         # 共有の型やデザインを変えた編集でも古い配置を返さないよう、指紋が一致したときだけ使う。
         self._layout_cache: dict[str, tuple[str, Any]] = {}
+        # 編集のたびに全素材の実パスを問い合わせない。開くときと保存するときに解決し直す。
+        self._stored_paths: dict[tuple[Path, str], str] = {}
+        self._loaded_paths: dict[tuple[Path, str], str] = {}
 
     def open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> None:
+        with reuse_opening_paths():
+            self._open(project_path, layout_path, pptx_path)
+
+    def open_reply(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> dict[str, Any]:
+        with reuse_opening_paths():
+            payload = self._open(project_path, layout_path, pptx_path)
+        # 開いた直後の応答は、保存済み状態として作った同じデータを返す。
+        return {
+            "ok": True,
+            "code": 0,
+            "stdout": "opened\n",
+            "stderr": "",
+            "dirty": False,
+            "canUndo": bool(self.undo),
+            "canRedo": bool(self.redo),
+            "project": payload,
+            "layout": self._layout_payload(),
+        }
+
+    def _open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> dict[str, Any] | None:
         self._bind()
         self.active = False
         self._layout_cache.clear()
+        self._clear_path_caches()
         self.project_path = Path(project_path).resolve()
         self.layout_path = Path(layout_path).resolve() if layout_path else None
         self.pptx_path = Path(pptx_path).resolve() if pptx_path else None
@@ -137,8 +179,10 @@ class EditSession:
         self.redo = [roi_edit._decode(item) for item in history["redo"]]
         self.result = layout_slide(self.project)
         self._store_active_layout(self.result)
-        self.saved_token = self._token()
+        payload = self._project_payload()
+        self.saved_token = b"" if payload is None else _encode_payload(payload)
         self.active = True
+        return payload
 
     def dirty(self) -> bool:
         if not self.active or self.project is None:
@@ -175,7 +219,26 @@ class EditSession:
         stdout, stderr = io.StringIO(), io.StringIO()
         try:
             with redirect_stdout(stdout), redirect_stderr(stderr):
-                if argv[0] == "edit-slide":
+                if argv[0] == "reset-image-placement":
+                    import argparse
+                    from smart_report_builder.image_reset import reset_image_placement
+                    from smart_report_builder.models import project_to_dict
+
+                    parser = argparse.ArgumentParser(description="Reset one image to automatic placement")
+                    parser.add_argument("project")
+                    parser.add_argument("element_id")
+                    parser.add_argument("--slide")
+                    args = parser.parse_args(argv[1:])
+                    if not self.accepts(args.project):
+                        raise ValueError("Project path differs from the open session")
+                    original = project_to_dict(self.project)
+                    reset_image_placement(self.project, args.element_id, args.slide)
+                    if project_to_dict(self.project) != original:
+                        self._layout_cache.clear()
+                        self.note_save(self.project, record_undo=True)
+                    print(f"reset {args.element_id}")
+                    code = 0
+                elif argv[0] == "edit-slide":
                     from smart_report_builder.cli import update_slide
 
                     args = update_slide.parse_args(argv[1:])
@@ -209,13 +272,13 @@ class EditSession:
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1
         except Exception as exc:
-            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
+            self.project = self._restore(before_bytes)
             self.result = previous_result
             self._layout_cache = previous_cache
             self._saved_this_run = False
             return self._error(str(exc))
         if code != 0:
-            self.project = _project_from_bytes(before_bytes, self.project_path.parent)
+            self.project = self._restore(before_bytes)
             self.result = previous_result
             self._layout_cache = previous_cache
             self._saved_this_run = False
@@ -231,6 +294,161 @@ class EditSession:
             stderr.getvalue(),
             include_project=not omit_project,
         )
+
+    def update_library(self, request: dict[str, Any]) -> dict[str, Any]:
+        """画像ソース一覧を、スライドの再計算をせずに編集セッションへ記録する。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        try:
+            from smart_report_builder.models import _image_library_from_dict
+
+            if not self.accepts(str(request.get("project") or "")):
+                raise ValueError("Project path differs from the open session")
+            library = _image_library_from_dict(request.get("library"))
+            if library is None:
+                raise ValueError("画像ソースの保存データが正しくありません")
+            unbind = request.get("unbind") or []
+            targets = []
+            for slide_id, frame_id, asset_id in unbind:
+                slides = (
+                    [item.slide for item in self.project.report_slides if item.id == slide_id]
+                    if self.project.report_slides
+                    else ([self.project.slide] if self.project.slide.id == slide_id else [])
+                )
+                binding = next(
+                    (item for slide in slides for item in slide.bindings if item.element_id == frame_id),
+                    None,
+                )
+                if binding is None or binding.asset_id != asset_id:
+                    raise ValueError("画像枠の割当が変更されています")
+                targets.append(binding)
+
+            previous = self.project.image_library
+            if request.get("metadataOnly"):
+                if previous is not None:
+                    self.project.image_library = library
+                return self._library_reply()
+            before = self._token()
+            if previous == library and not targets:
+                return self._library_reply()
+
+            if previous is None:
+                legacy = request.get("before")
+                if legacy is None:
+                    legacy = getattr(self.project, "_legacy_library", None)
+                if legacy is not None:
+                    legacy = _image_library_from_dict(legacy)
+                    payload = json.loads(before.decode("utf-8"))
+                    payload["imageLibraryRestore"] = convert_library_paths(
+                        legacy, self.project_path.parent, store=True
+                    )
+                    before = _encode_payload(payload)
+
+            self.project.image_library = library
+            try:
+                if targets:
+                    for binding in targets:
+                        binding.asset_id = None
+                    self.note_save(self.project, record_undo=True)
+            except Exception:
+                self.project = self._restore(before)
+                raise
+            self.undo.append(before)
+            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
+            self.redo.clear()
+            if targets:
+                return self.reply(0, "library updated\n", "")
+            return self._library_reply()
+        except Exception as exc:
+            return self._error(str(exc))
+
+    def _library_reply(self) -> dict[str, Any]:
+        assert self.project is not None and self.project_path is not None
+        return {
+            "ok": True,
+            "code": 0,
+            "stdout": "",
+            "stderr": "",
+            "dirty": self.dirty(),
+            "canUndo": bool(self.undo),
+            "canRedo": bool(self.redo),
+            "project": None,
+            "layout": None,
+            "imageLibrary": convert_library_paths(
+                self.project.image_library, self.project_path.parent, store=True
+            ),
+        }
+
+    def text_format(self, request: dict[str, Any]) -> dict[str, Any]:
+        """書式変更を確認して適用する。画像へ影響する場合は承認まで変更しない。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        from smart_report_builder import text_format_edit as formatting
+
+        project = self.project
+        if request.get("action") == "check":
+            try:
+                if not self.accepts(str(request.get("project") or "")):
+                    raise ValueError("Project path differs from the open session")
+                data = formatting.check_pages(project, self.layouts_for_pptx_cached())
+                return self.reply(
+                    0, json.dumps(data, ensure_ascii=False), "",
+                    include_project=False, include_layout=False,
+                )
+            except Exception as exc:
+                return self._error(str(exc))
+
+        before_bytes = self._token()
+        previous_result = self.result
+        previous_cache = dict(self._layout_cache)
+        saved = formatting.snapshot(project)
+        try:
+            if not self.accepts(str(request.get("project") or "")):
+                raise ValueError("Project path differs from the open session")
+            all_pages = list(formatting.pages(project))
+            cached = self.layouts_for_pptx_cached()
+            current = next((p for p in all_pages if p[0] == str(request.get("slide") or "")), None)
+            if current is None:
+                raise ValueError("対象のスライドが見つかりません")
+            before = {
+                p[0]: cached[i]
+                for i, p in enumerate(all_pages)
+                if p[0] == current[0]
+                or (request.get("scope") == "layout" and p[1] == current[1])
+            }
+            data = formatting.edit(project, request)
+            affected = formatting.impacts(project, before)
+            signature = hashlib.sha256(
+                json.dumps(affected, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            data["impacts"] = affected
+            data["signature"] = signature
+            if request.get("dryRun") or (
+                affected and request.get("approved") != signature
+            ):
+                formatting.restore(saved)
+                data["needsConfirmation"] = bool(affected)
+                return self.reply(
+                    0, json.dumps(data, ensure_ascii=False), "",
+                    include_project=False, include_layout=False,
+                )
+            changed = any(
+                obj.text_formats != value for obj, value in saved
+            )
+            if not changed:
+                return self.reply(0, json.dumps(data, ensure_ascii=False), "")
+            self.note_save(project, record_undo=True)
+            self.undo.append(before_bytes)
+            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
+            self.redo.clear()
+            return self.reply(0, json.dumps(data, ensure_ascii=False), "")
+        except Exception as exc:
+            self.project = self._restore(before_bytes)
+            self.result = previous_result
+            self._layout_cache = previous_cache
+            return self._error(str(exc))
 
     def check_export(self) -> dict[str, Any]:
         """メモリ上の配置から出力前チェック。フル project/layout は返さない。"""
@@ -301,6 +519,7 @@ class EditSession:
             results.append(computed)
         return results
 
+    @_reuse_save_data
     def save(self, export_path: str | None = None, base_path: str | None = None) -> dict[str, Any]:
         self._bind()
         if not self.active or self.project is None or self.project_path is None:
@@ -311,6 +530,7 @@ class EditSession:
             export = Path(export_path).resolve() if export_path else None
             if export and export.suffix.lower() != ".pptx":
                 raise ValueError("Export requires a .pptx destination")
+            self._clear_path_caches()
             token = self._token()
             with ExitStack() as cleanup:
                 files: dict[Path, Path] = {}
@@ -398,38 +618,75 @@ class EditSession:
     def _history(self, operation: str) -> dict[str, Any]:
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
-        if operation == "undo":
-            if not self.undo:
-                return self._error("戻せる操作がありません")
-            current = self._token()
-            previous = self.undo.pop()
-            self.redo.append(current)
-            self.redo = self.redo[-roi_edit._HISTORY_LIMIT :]
-            self.project = _project_from_bytes(previous, self.project_path.parent)
-            label = "undone\n"
-        else:
-            if not self.redo:
-                return self._error("やり直せる操作がありません")
-            current = self._token()
-            nxt = self.redo.pop()
-            self.undo.append(current)
-            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
-            self.project = _project_from_bytes(nxt, self.project_path.parent)
-            label = "redone\n"
+        old_project = self.project
+        source_stack = self.undo if operation == "undo" else self.redo
+        target_stack = self.redo if operation == "undo" else self.undo
+        if not source_stack:
+            return self._error(
+                "戻せる操作がありません" if operation == "undo" else "やり直せる操作がありません"
+            )
+        current = self._token()
+        legacy_current = getattr(old_project, "_legacy_library", None)
+        if old_project.image_library is None and legacy_current is not None:
+            payload = json.loads(current.decode("utf-8"))
+            payload["imageLibraryRestore"] = convert_library_paths(
+                legacy_current, self.project_path.parent, store=True
+            )
+            current = _encode_payload(payload)
+        target = source_stack[-1]
+        restored = self._restore(target)
+        source_stack.pop()
+        target_stack.append(current)
+        target_stack[:] = target_stack[-roi_edit._HISTORY_LIMIT :]
+        self.project = restored
+        label = "undone\n" if operation == "undo" else "redone\n"
         self._layout_cache.clear()
         self.result = layout_slide(self.project)
         self._store_active_layout(self.result)
-        return self.reply(0, label, "")
+        reply = self.reply(0, label, "")
+        old_library = old_project.image_library
+        new_library = restored.image_library
+        if old_library != new_library:
+            reply["imageLibraryChanged"] = True
+            if new_library is not None:
+                reply["imageLibrary"] = new_library
+            else:
+                reply["imageLibrary"] = getattr(restored, "_legacy_library", None)
+            reply["imageLibraryAbsolute"] = True
+        return reply
 
     def _token(self) -> bytes:
         if self.project is None or self.project_path is None:
             return b""
-        return _project_bytes(self.project, self.project_path.parent)
+        return _encode_payload(self._project_payload())
+
+    def _clear_path_caches(self) -> None:
+        self._stored_paths.clear()
+        self._loaded_paths.clear()
+
+    def _restore(self, payload: bytes):
+        assert self.project_path is not None
+        if len(self._loaded_paths) > 10000:
+            self._loaded_paths.clear()
+        data = json.loads(payload.decode("utf-8"))
+        legacy = data.pop("imageLibraryRestore", None)
+        project = project_from_stored_dict(
+            data,
+            self.project_path.parent,
+            self._loaded_paths,
+        )
+        if legacy is not None:
+            project._legacy_library = convert_library_paths(
+                legacy, self.project_path.parent, store=False
+            )
+        return project
 
     def _project_payload(self) -> dict[str, Any] | None:
         if self.project is None or self.project_path is None:
             return None
-        return _stored_payload(self.project, self.project_path.parent)
+        if len(self._stored_paths) > 10000:
+            self._stored_paths.clear()
+        return _stored_payload(self.project, self.project_path.parent, self._stored_paths)
 
     def _layout_payload(self) -> dict[str, Any] | None:
         if self.result is None:
@@ -503,17 +760,20 @@ def serve() -> int:
 def _dispatch(session: EditSession, request: dict[str, Any]) -> dict[str, Any]:
     operation = request.get("op")
     if operation == "open":
-        session.open(
+        return session.open_reply(
             str(request["project"]),
             request.get("layout"),
             request.get("pptx"),
         )
-        return session.reply(0, "opened\n", "")
     if operation == "run":
         args = request.get("args") or []
         return session.run([str(item) for item in args])
     if operation == "save":
         return session.save(request.get("export"), request.get("base"))
+    if operation == "library":
+        return session.update_library(request)
+    if operation == "text-format":
+        return session.text_format(request)
     return session._error("不明な操作です")
 
 
@@ -582,24 +842,29 @@ def _commit_files(files: dict[Path, Path]) -> None:
         raise
 
 
-def _stored_payload(project, directory: Path) -> dict[str, Any]:
+def _stored_payload(
+    project,
+    directory: Path,
+    path_cache: dict[tuple[Path, str], str] | None = None,
+) -> dict[str, Any]:
     payload = project_to_dict(project)
+    if project.image_library is not None:
+        payload["imageLibrary"] = convert_library_paths(project.image_library, directory, store=True)
     assets = payload.get("assets")
     if isinstance(assets, list):
         for stored, asset in zip(assets, project.assets, strict=True):
             if isinstance(stored, dict) and stored.get("path") is not None:
-                stored["path"] = _to_stored_path(asset.path, directory)
+                if path_cache is None:
+                    stored["path"] = _to_stored_path(asset.path, directory)
+                else:
+                    key = (directory, asset.path)
+                    converted = path_cache.get(key)
+                    if converted is None:
+                        converted = _to_stored_path(asset.path, directory)
+                        path_cache[key] = converted
+                    stored["path"] = converted
     return payload
-
-
-def _project_bytes(project, directory: Path) -> bytes:
-    return _encode_payload(_stored_payload(project, directory))
 
 
 def _encode_payload(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-
-
-def _project_from_bytes(payload: bytes, directory: Path):
-    data = json.loads(payload.decode("utf-8"))
-    return project_from_stored_dict(data, directory)

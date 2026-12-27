@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import replace
 
@@ -48,6 +49,30 @@ class UnsupportedFitModeError(ValueError):
 
 
 def layout_slide(project: Project) -> LayoutResult:
+    result = _layout_slide(project)
+    from smart_report_builder.text_format import (
+        add_default_formats,
+        add_image_borders,
+        apply_formats,
+    )
+
+    keys = (
+        project.content_master.text_formats.keys()
+        | project.slide.text_formats.keys()
+    )
+    if any(not key.startswith("border:") for key in keys):
+        result = apply_formats(project, result)
+    result = add_default_formats(project, result)
+    if any(key.startswith("border:") for key in keys):
+        result = add_image_borders(project, result)
+    if project.design_master.template_path:
+        from smart_report_builder.template_title import finalize_title
+
+        result = finalize_title(project, result)
+    return result
+
+
+def _layout_slide(project: Project) -> LayoutResult:
     if project.schema_version != SCHEMA_VERSION:
         raise ValueError(f"unsupported schemaVersion: {project.schema_version}")
 
@@ -85,7 +110,60 @@ def layout_slide(project: Project) -> LayoutResult:
         image_assets,
     )
     note_bounds = bounds if design.body is not None else Rect(0, 0, design.slide_width_pt, design.slide_height_pt)
+    before_rois = list(elements)
+    violation_count = len(violations)
     _apply_rois(elements, project, image_assets, violations, note_bounds)
+    if _arrange_headings(project, elements, image_assets, violations):
+        # 画像の位置が変わった場合は、拡大範囲も新しい位置に合わせて作り直す。
+        adjusted = {
+            element.element_id: element
+            for element in elements
+            if element.kind == "image_frame"
+        }
+        elements[:] = [
+            adjusted.get(element.element_id, element)
+            for element in before_rois
+        ]
+        del violations[violation_count:]
+        _apply_rois(elements, project, image_assets, violations, note_bounds, preserve_zoom=True)
+    reset_groups = _reset_image_groups(project.content_master.root)
+    if reset_groups:
+        saved = [
+            (frame, frame.free_rect, frame.free_rect_image_only, frame.auto_placement)
+            for group in reset_groups
+            for frame in group.children
+            if isinstance(frame, ImageFrameNode)
+        ]
+        try:
+            for frame, _, _, _ in saved:
+                frame.free_rect = None
+                frame.free_rect_image_only = False
+                frame.auto_placement = False
+            automatic = _layout_slide(project)
+        finally:
+            for frame, rect, only, auto in saved:
+                frame.free_rect = rect
+                frame.free_rect_image_only = only
+                frame.auto_placement = auto
+        reset_ids = {
+            frame.id for frame, rect, _, auto in saved if auto and rect is not None
+        }
+        automatic_images = {
+            e.element_id: e
+            for e in automatic.elements
+            if e.kind == "image_frame" and e.element_id in reset_ids
+        }
+        elements[:] = [
+            automatic_images.get(e.element_id, e) if e.kind == "image_frame" else e
+            for e in elements
+            if e.kind not in _OVERLAY_KINDS
+        ]
+        # ROI の表示を、戻した画像の位置に合わせて作り直す。
+        del violations[violation_count:]
+        _apply_rois(
+            elements, project, image_assets, violations, note_bounds,
+            preserve_zoom=True,
+        )
     _render_heading_templates(project, elements)
     _annotate_geometry(elements, design, violations)
     title_text = project.slide.title.strip()
@@ -100,6 +178,20 @@ def layout_slide(project: Project) -> LayoutResult:
             y=8,
             width=max(0.0, design.slide_width_pt - (2 * design.margin_pt)),
             height=28,
+        )
+    if title_text and "{" in title_text:
+        by_id = {asset.id: asset for asset in project.assets}
+        bindings_by_id = {item.element_id: item for item in project.slide.bindings}
+        numbered: dict[int, Asset | None] = {}
+        for index, frame_id in enumerate(_contain_frame_ids(project.content_master.root)):
+            binding = bindings_by_id.get(frame_id)
+            numbered[index] = (
+                by_id.get(binding.asset_id)
+                if binding is not None and binding.asset_id
+                else None
+            )
+        title_text = _render_free_text(
+            title_text, numbered, _slide_number(project), project.assets
         )
     return LayoutResult(
         schema_version=LAYOUT_SCHEMA_VERSION,
@@ -137,7 +229,12 @@ def _render_heading_templates(project: Project, elements: list[PlacedElement]) -
     index_of = {frame_id: index for index, frame_id in enumerate(order)}
     for index, element in enumerate(elements):
         template = element.text or ""
-        if element.kind != "image_frame" or "{" not in template:
+        free_text = element.kind == "text" and element.role_id in {"note", "caption"}
+        if (element.kind != "image_frame" and not free_text) or "{" not in template:
+            continue
+        if free_text:
+            rendered = _render_free_text(template, numbered, slide_number, project.assets)
+            elements[index] = replace(element, rendered_text=rendered)
             continue
         focus = index_of.get(element.element_id)
         if focus is None and element.source_element_id:
@@ -150,6 +247,23 @@ def _render_heading_templates(project: Project, elements: list[PlacedElement]) -
             assets=project.assets,
         ).text
         elements[index] = replace(element, rendered_text=rendered)
+
+
+def _render_free_text(template: str, numbered, slide_number: int, assets) -> str:
+    """追加テキストの差し込み記号を、このスライドの値にする。保存する元の文は変えない。"""
+    from smart_report_builder.ordered_assignment import LABEL_VARIABLES, render_label
+
+    def replace_token(match: re.Match[str]) -> str:
+        key = match.group(1)
+        known = key in LABEL_VARIABLES or any(
+            key.startswith(name) and key[len(name):].isdigit()
+            for name in LABEL_VARIABLES
+        )
+        if not known:
+            return match.group(0)
+        return render_label(match.group(0), numbered, slide_number, assets=assets).text
+
+    return re.sub(r"\{([A-Za-z0-9_]+)\}", replace_token, template)
 
 
 def _contain_frame_ids(node: Element) -> list[str]:
@@ -481,6 +595,21 @@ def _place_grid(
     _place_overlays(overlays, rect, bindings, elements)
 
 
+def _reset_image_groups(node: Element) -> list[StackNode | GridNode]:
+    found: list[StackNode | GridNode] = []
+    if isinstance(node, (StackNode, GridNode)):
+        if _is_free_canvas(node) and any(
+            isinstance(child, ImageFrameNode)
+            and child.auto_placement
+            and child.free_rect is not None
+            for child in node.children
+        ):
+            found.append(node)
+        for child in node.children:
+            found.extend(_reset_image_groups(child))
+    return found
+
+
 def _is_free_canvas(node: StackNode | GridNode) -> bool:
     if not node.children or not all(isinstance(child, ImageFrameNode) for child in node.children):
         return False
@@ -680,12 +809,394 @@ _NOTE_GAP_PT = 12.0
 _OVERLAY_KINDS = {"roi", "roi_label", "connector"}
 
 
+def _automatic_image_ids(node: Element) -> set[str]:
+    if isinstance(node, ImageFrameNode):
+        return {node.id}
+    if isinstance(node, (StackNode, GridNode)) and _is_free_canvas(node):
+        return {
+            child.id
+            for child in node.children
+            if isinstance(child, ImageFrameNode) and child.free_rect_image_only
+        }
+    found: set[str] = set()
+    for child in getattr(node, "children", []) or []:
+        found.update(_automatic_image_ids(child))
+    return found
+
+
+def _shift_y(rect: Rect | None, dy: float) -> Rect | None:
+    if rect is None:
+        return None
+    return Rect(rect.x, rect.y + dy, rect.width, rect.height)
+
+
+def _manual_image_ids(node: Element) -> set[str]:
+    if isinstance(node, (StackNode, GridNode)) and _is_free_canvas(node):
+        return {
+            child.id
+            for child in node.children
+            if isinstance(child, ImageFrameNode) and child.free_rect_image_only
+        }
+    found: set[str] = set()
+    for child in getattr(node, "children", []) or []:
+        found.update(_manual_image_ids(child))
+    return found
+
+
+def _arrange_headings(
+    project: Project,
+    elements: list[PlacedElement],
+    image_assets: dict[str, Asset],
+    violations: list[LayoutViolation],
+) -> bool:
+    manual = _manual_image_ids(project.content_master.root)
+    if not manual:
+        return _arrange_heading_group(project, elements, image_assets, violations)
+    automatic = _automatic_image_ids(project.content_master.root) - manual
+    changed = _arrange_heading_group(
+        project, elements, image_assets, violations, selected=manual, fixed=True
+    )
+    if automatic:
+        changed = _arrange_heading_group(
+            project, elements, image_assets, violations, selected=automatic
+        ) or changed
+    return changed
+
+
+def _arrange_heading_group(
+    project: Project,
+    elements: list[PlacedElement],
+    image_assets: dict[str, Asset],
+    violations: list[LayoutViolation],
+    *,
+    selected: set[str] | None = None,
+    fixed: bool = False,
+) -> bool:
+    """見出しを画像の外へ置き、自動配置の画像は見出しがないときと同じ大きさにする。"""
+    automatic = _automatic_image_ids(project.content_master.root) if selected is None else selected
+    indexes = [
+        i for i, element in enumerate(elements)
+        if element.kind == "image_frame" and element.element_id in automatic
+    ]
+    if not any(elements[i].label_frame is not None for i in indexes):
+        return False
+
+    design = project.design_master
+    cells: dict[int, Rect] = {}
+    base: dict[int, PlacedElement] = {}
+
+    def with_heading(element: PlacedElement, cell: Rect, content: Rect | None, band: float) -> PlacedElement:
+        picture = content if content is not None else cell
+        if element.label_frame is None:
+            return replace(element, frame=cell, content_rect=content)
+        below = element.text_anchor == "below"
+        if below:
+            label = Rect(picture.x, picture.y + picture.height, picture.width, band)
+            top = min(cell.y, picture.y)
+            bottom = min(max(cell.y + cell.height, picture.y + picture.height), label.y)
+        else:
+            label = Rect(picture.x, picture.y - band, picture.width, band)
+            top = max(min(cell.y, picture.y), label.y + label.height)
+            bottom = max(cell.y + cell.height, picture.y + picture.height)
+        # 縦長で幅の狭い画像でも見出しを読めるよう、枠の幅まで広げる。
+        left = cell.x
+        right = cell.x + cell.width
+        if picture.width >= cell.width * 0.5:
+            left = picture.x
+            right = picture.x + picture.width
+        label = Rect(left, label.y, right - left, label.height)
+        frame = Rect(cell.x, top, cell.width, max(0.0, bottom - top))
+        return replace(element, frame=frame, content_rect=content, label_frame=label)
+
+    bands: dict[int, float] = {}
+    for i in indexes:
+        element = elements[i]
+        label = element.label_frame
+        if label is None:
+            cells[i] = element.frame
+            base[i] = element
+            continue
+        top = min(element.frame.y, label.y)
+        bottom = max(element.frame.y + element.frame.height, label.y + label.height)
+        cell = Rect(element.frame.x, top, element.frame.width, bottom - top)
+        cells[i] = cell
+        bands[i] = label.height
+        content = element.content_rect
+        if content is not None and content.width > 0 and content.height > 0:
+            content = contain_rect(cell, content.width, content.height)
+        if content is None:
+            # 画像が未割当の枠は、見出しを置ける範囲を残す。
+            base[i] = element
+        else:
+            base[i] = with_heading(element, cell, content, label.height)
+
+    if fixed:
+        # 手動配置では、保存された画像の位置と大きさをそのまま使う。
+        # 見出しだけを各画像の上下に付け、重なりを避けるための縮小や移動はしない。
+        changed = False
+        for i in indexes:
+            old = elements[i]
+            new = base[i]
+            elements[i] = new
+            if old.content_rect != new.content_rect:
+                changed = True
+        return changed
+
+    title_text = project.slide.title.strip()
+    if design.orientation:
+        title_text = title_text or design.page_title or "撮像画像"
+    title = design.title_frame
+    if title is None and title_text:
+        title = Rect(design.margin_pt, 8, max(0.0, design.slide_width_pt - 2 * design.margin_pt), 28)
+
+    top_limit = 4.0
+    if title is not None and (title_text or design.title_frame is not None):
+        top_limit = max(top_limit, title.y + title.height + 2.0)
+    bottom_limit = design.slide_height_pt - 4.0
+    if design.body is not None:
+        bottom_limit = min(bottom_limit, design.body.y + design.body.height)
+
+    image_top = min(cells[i].y for i in indexes)
+    image_bottom = max(cells[i].y + cells[i].height for i in indexes)
+    middle = (image_top + image_bottom) / 2
+    for element in elements:
+        if element.kind not in {"text", "table"} or element.role_id == "note":
+            continue
+        r = element.frame
+        if r.y + r.height / 2 < middle:
+            top_limit = max(top_limit, r.y + r.height)
+        else:
+            bottom_limit = min(bottom_limit, r.y)
+
+    top_limit = min(top_limit, image_top)
+    bottom_limit = max(bottom_limit, image_bottom)
+
+    def visible(element: PlacedElement) -> Rect:
+        return element.content_rect if element.content_rect is not None else element.frame
+
+    def valid(state: dict[int, PlacedElement]) -> bool:
+        for i in indexes:
+            element = state[i]
+            label = element.label_frame
+            if label is None:
+                continue
+            if label.y < top_limit - _EPS or label.y + label.height > bottom_limit + _EPS:
+                return False
+            picture = visible(element)
+            if picture.y < top_limit - _EPS or picture.y + picture.height > bottom_limit + _EPS:
+                return False
+            for j in indexes:
+                if i == j:
+                    continue
+                other = state[j]
+                if _overlap(label, visible(other)):
+                    return False
+                if other.label_frame is not None and _overlap(label, other.label_frame):
+                    return False
+                if _overlap(picture, visible(other)):
+                    return False
+            for j, other in enumerate(elements):
+                if j in state:
+                    continue
+                if other.kind == "image_frame":
+                    if _overlap(label, visible(other)) or _overlap(picture, visible(other)):
+                        return False
+                elif other.kind in {"text", "table"} and other.role_id not in {"note", "roi_note"}:
+                    if _overlap(label, other.frame):
+                        return False
+        return True
+
+    state = dict(base)
+    if not valid(state):
+        # 各枠の中の余白で見出しを置ける場合は、その画像だけを最小限ずらす。
+        for i in indexes:
+            element = state[i]
+            if element.label_frame is None or element.content_rect is None:
+                continue
+            cell = cells[i]
+            content = element.content_rect
+            label = element.label_frame
+            dy = 0.0
+            if element.text_anchor == "below":
+                dy = min(0.0, cell.y + cell.height - (label.y + label.height))
+            else:
+                dy = max(0.0, cell.y - label.y)
+            if abs(dy) > _EPS:
+                moved = _shift_y(content, dy)
+                assert moved is not None
+                if moved.y >= cell.y - _EPS and moved.y + moved.height <= cell.y + cell.height + _EPS:
+                    state[i] = with_heading(element, cell, moved, bands[i])
+
+    if not valid(state):
+        state = _shift_heading_rows(base, cells, bands, indexes, top_limit, bottom_limit, with_heading)
+
+    if state is None or not valid(state):
+        # 上下の見出しが混在する場合は、列ごとにずらして画像の大きさを保つ。
+        columns: list[list[int]] = []
+        for i in sorted(indexes, key=lambda k: cells[k].x):
+            matching = [
+                column for column in columns
+                if any(
+                    min(cells[i].x + cells[i].width, cells[j].x + cells[j].width)
+                    - max(cells[i].x, cells[j].x) > _EPS
+                    for j in column
+                )
+            ]
+            merged = [i]
+            for column in matching:
+                merged.extend(column)
+                columns.remove(column)
+            columns.append(merged)
+        by_column: dict[int, PlacedElement] = {}
+        for column in columns:
+            solved = _shift_heading_rows(base, cells, bands, column, top_limit, bottom_limit, with_heading)
+            if solved is None:
+                by_column = {}
+                break
+            for i in column:
+                by_column[i] = solved[i]
+        state = by_column or None
+
+    if state is None or not valid(state):
+        # 周囲にも余白がない場合だけ、同じ並びの全画像を同じ条件で配置する。
+        state = dict(base)
+        groups: dict[Rect, list[int]] = {}
+        for i in indexes:
+            key = elements[i].group_frame or cells[i]
+            groups.setdefault(key, []).append(i)
+        for members in groups.values():
+            headed = [i for i in members if i in bands]
+            if not headed:
+                continue
+            above = max((bands[i] for i in headed if elements[i].text_anchor != "below"), default=0.0)
+            below = max((bands[i] for i in headed if elements[i].text_anchor == "below"), default=0.0)
+            for i in members:
+                element = base[i]
+                cell = cells[i]
+                a = min(above, cell.height * 0.4)
+                b = min(below, cell.height * 0.4)
+                area = Rect(cell.x, cell.y + a, cell.width, max(0.0, cell.height - a - b))
+                content = element.content_rect
+                if content is not None:
+                    content = contain_rect(area, content.width, content.height)
+                if element.label_frame is not None and content is not None:
+                    state[i] = with_heading(element, area, content, bands[i])
+                elif content is not None:
+                    state[i] = replace(element, frame=area, content_rect=content)
+                else:
+                    state[i] = replace(element, frame=area)
+
+    changed = False
+    for i in indexes:
+        old = elements[i]
+        new = state[i]
+        elements[i] = new
+        if old.content_rect != new.content_rect:
+            changed = True
+    return changed
+
+
+def _shift_heading_rows(
+    base: dict[int, PlacedElement],
+    cells: dict[int, Rect],
+    bands: dict[int, float],
+    indexes: list[int],
+    top_limit: float,
+    bottom_limit: float,
+    with_heading,
+) -> dict[int, PlacedElement] | None:
+    """画像の大きさを保ったまま、行ごとに上下へずらして見出しの場所を作る。"""
+    rows: list[list[int]] = []
+    for i in sorted(indexes, key=lambda k: cells[k].y):
+        cell = cells[i]
+        if rows:
+            previous = cells[rows[-1][0]]
+            if abs(cell.y - previous.y) < 1.0 and abs(cell.height - previous.height) < 1.0:
+                rows[-1].append(i)
+                continue
+        rows.append([i])
+
+    upper: list[float] = []
+    lower: list[float] = []
+    for row in rows:
+        tops = []
+        bottoms = []
+        for i in row:
+            element = base[i]
+            picture = element.content_rect if element.content_rect is not None else element.frame
+            tops.append(picture.y)
+            bottoms.append(picture.y + picture.height)
+            if element.label_frame is not None:
+                tops.append(element.label_frame.y)
+                bottoms.append(element.label_frame.y + element.label_frame.height)
+        upper.append(min(tops))
+        lower.append(max(bottoms))
+
+    count = len(rows)
+
+    def forward(shifts: list[float]) -> None:
+        for r in range(count):
+            minimum = top_limit if r == 0 else lower[r - 1] + shifts[r - 1]
+            if upper[r] + shifts[r] < minimum:
+                shifts[r] = minimum - upper[r]
+
+    def backward(shifts: list[float]) -> None:
+        for r in range(count - 1, -1, -1):
+            maximum = bottom_limit if r == count - 1 else upper[r + 1] + shifts[r + 1]
+            if lower[r] + shifts[r] > maximum:
+                shifts[r] = maximum - lower[r]
+
+    first = [0.0] * count
+    forward(first)
+    backward(first)
+    second = [0.0] * count
+    backward(second)
+    forward(second)
+
+    def feasible(shifts: list[float]) -> bool:
+        if upper[0] + shifts[0] < top_limit - _EPS:
+            return False
+        if lower[-1] + shifts[-1] > bottom_limit + _EPS:
+            return False
+        return all(
+            lower[r] + shifts[r] <= upper[r + 1] + shifts[r + 1] + _EPS
+            for r in range(count - 1)
+        )
+
+    candidates = [s for s in (first, second) if feasible(s)]
+    if not candidates:
+        return None
+    if len(candidates) == 2:
+        candidates.append([(a + b) / 2 for a, b in zip(first, second)])
+    shifts = min(candidates, key=lambda s: sum(abs(v) for v in s))
+
+    result = dict(base)
+    for row, dy in zip(rows, shifts):
+        if abs(dy) <= _EPS:
+            continue
+        for i in row:
+            element = base[i]
+            content = _shift_y(element.content_rect, dy)
+            if element.label_frame is not None and content is not None:
+                result[i] = with_heading(element, cells[i], content, bands[i])
+            else:
+                result[i] = replace(
+                    element,
+                    frame=_shift_y(element.frame, dy),
+                    content_rect=content,
+                    label_frame=_shift_y(element.label_frame, dy),
+                )
+    return result
+
+
 def _apply_rois(
     elements: list[PlacedElement],
     project: Project,
     image_assets: dict[str, Asset],
     violations: list[LayoutViolation],
     bounds: Rect,
+    *,
+    preserve_zoom: bool = False,
 ) -> None:
     rois = project.slide.rois
     zoom_targets: dict[str, list[Roi]] = {}
@@ -748,6 +1259,8 @@ def _apply_rois(
                     message="ROI の拡大先が roi 表示の画像枠ではない",
                 )
             )
+            continue
+        if preserve_zoom:
             continue
         _replace_element(
             elements,
@@ -1028,7 +1541,7 @@ def _annotate_geometry(
             )
         if element.kind == "text" and _text_is_clipped(
             element.frame,
-            element.text or "",
+            (element.rendered_text if element.rendered_text is not None else element.text) or "",
             element.font_pt or _TEXT_FONT_PT,
         ):
             violations.append(

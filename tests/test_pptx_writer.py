@@ -12,6 +12,12 @@ from smart_report_builder.pptx_writer import write_pptx
 from smart_report_builder.units import pt_to_emu
 
 
+def _assert_caption(frame, element):
+    paragraphs = [paragraph.text.split("\v") for paragraph in frame.paragraphs]
+    assert paragraphs == element.text_format["paragraphs"]
+    assert "\n".join("".join(lines) for lines in paragraphs) == DEFAULT_CAPTION
+
+
 def test_assigned_slide_exports_separate_editable_objects(tmp_path):
     overall, comparison = _write_pair(tmp_path)
     before = {path: path.read_bytes() for path in (overall, comparison)}
@@ -28,20 +34,24 @@ def test_assigned_slide_exports_separate_editable_objects(tmp_path):
     assert presentation.slide_height == pt_to_emu(result.slide_height_pt)
     slide = presentation.slides[0]
     shapes = list(slide.shapes)
-    assert len(shapes) == 3
+    by_name = {shape.name: shape for shape in shapes}
+    titles = [shape for shape in shapes if shape.name == "タイトル"]
+    assert len(titles) == (1 if result.title_format is not None else 0)
+    if titles:
+        assert titles[0].text_frame.text.replace("\v", "") == result.title_text
+        _assert_emu(titles[0], result.title_frame)
+    assert len(shapes) == 3 + len(titles)
     assert _count(shapes, MSO_SHAPE_TYPE.PICTURE) == 2
     assert _count(shapes, MSO_SHAPE_TYPE.AUTO_SHAPE) == 0
-    assert _count(shapes, MSO_SHAPE_TYPE.TEXT_BOX) == 1
-
-    by_name = {shape.name: shape for shape in shapes}
+    assert _count(shapes, MSO_SHAPE_TYPE.TEXT_BOX) == 1 + len(titles)
     _assert_emu(by_name["全体画像（画像）"], result.elements[0].content_rect)
     _assert_emu(by_name["比較画像（画像）"], result.elements[1].content_rect)
     _assert_emu(by_name["説明"], result.elements[2].frame)
     assert by_name["全体画像（画像）"].top == pt_to_emu(106.5)
     assert by_name["全体画像（画像）"].height != pt_to_emu(result.elements[0].frame.height)
     assert by_name["比較画像（画像）"].width != pt_to_emu(result.elements[1].frame.width)
-    assert by_name["説明"].text_frame.text == DEFAULT_CAPTION
     caption_frame = by_name["説明"].text_frame
+    _assert_caption(caption_frame, result.elements[2])
     assert caption_frame.margin_left == 0
     assert caption_frame.margin_top == 0
     assert caption_frame.margin_right == 0
@@ -53,7 +63,11 @@ def test_assigned_slide_exports_separate_editable_objects(tmp_path):
     xml = slide._element.xml
     assert "<p:pic" in xml
     assert 'txBox="1"' in xml
-    assert DEFAULT_CAPTION in xml
+    assert all(
+        line in [node.text or "" for node in slide._element.iter(qn("a:t"))]
+        for paragraph in result.elements[2].text_format["paragraphs"]
+        for line in paragraph
+    )
     assert "p:sp" in xml
 
     with zipfile.ZipFile(destination) as archive:
@@ -75,10 +89,13 @@ def test_unassigned_master_exports_frames_and_text_without_pictures(tmp_path):
     shapes = list(slide.shapes)
     assert _count(shapes, MSO_SHAPE_TYPE.PICTURE) == 0
     assert _count(shapes, MSO_SHAPE_TYPE.AUTO_SHAPE) == 0
-    assert _count(shapes, MSO_SHAPE_TYPE.TEXT_BOX) == 1
-    assert len(shapes) == 1
-    text_box = next(shape for shape in shapes if shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX)
-    assert text_box.text_frame.text == DEFAULT_CAPTION
+    titles = [shape for shape in shapes if shape.name == "タイトル"]
+    assert len(titles) == (1 if result.title_format is not None else 0)
+    assert _count(shapes, MSO_SHAPE_TYPE.TEXT_BOX) == 1 + len(titles)
+    assert len(shapes) == 1 + len(titles)
+    text_box = next(shape for shape in shapes if shape.name == "説明")
+    caption = next(element for element in result.elements if element.kind == "text")
+    _assert_caption(text_box.text_frame, caption)
     assert "<p:pic" not in slide._element.xml
 
 
@@ -98,9 +115,10 @@ def test_overflowing_text_is_exported_in_full(tmp_path):
     text_box = next(
         shape
         for shape in Presentation(destination).slides[0].shapes
-        if shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX
+        if shape.name == "説明"
     )
-    assert text_box.text_frame.text == DEFAULT_CAPTION
+    caption = next(element for element in result.elements if element.kind == "text")
+    _assert_caption(text_box.text_frame, caption)
     assert text_box.height == pt_to_emu(1000)
 
 

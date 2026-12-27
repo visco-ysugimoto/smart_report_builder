@@ -3,7 +3,8 @@
 図の置き場所(svg_cache)の形:  <root>/<分類>/<型式>_<図番>.svg
   分類 = cam_svg(カメラ) / cable_svg(ケーブル) / led_svg(照明) / lens_svg(レンズ)
   旧名(*_svg13 / svg13_raymac / svg13 / svg13_extra)も読む(互換)。
-  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)
+  図番 1 = 側面(正面図に使う)、2 = 発光面・背面など(平面図に使う)。
+  照明の新しい並び: 1 = 側面、2 = 正面、3 = 上面。平面図の照明は light_top_part() で選ぶ。
 図の中の目印(グループ id):
   JOIN_MARK(マゼンタ, 結合) / TIP_MARK(シアン, レンズ先端) / LIGHT_MARK(緑, 発光面) / CABLE_MARK(オレンジ, ケーブル)
   目印 = 長方形(位置) + 三角(向き)。位置 = 長方形の中心、向き = 長方形の中心 → 三角の中心。
@@ -52,6 +53,14 @@ class Mark:
     dy: float
 
 
+@dataclass(frozen=True)
+class CameraCableSplit:
+    """元のカメラ図に分けて書かれた、カメラ本体とケーブルの寸法。"""
+    boundary: float                                  # JOIN から見たカメラ本体とケーブルの境界(u)
+    camera: tuple[tuple[float, float, float], ...]   # (後ろの u, 前の u, 寸法値)
+    cable: float
+
+
 @dataclass
 class Part:
     key: str
@@ -68,6 +77,7 @@ class Part:
     dim_texts: list[float] = field(default_factory=list)
     clean_svg: str = ""           # 目印・寸法・破線を消した SVG(スライドに貼る図)
     content: tuple[float, float, float, float] | None = None  # 消した後に残る図の範囲 (x0, y0, x1, y1) pt
+    cable_split: CameraCableSplit | None = None
 
     def content_box(self) -> tuple[float, float, float, float]:
         return self.content or (0.0, 0.0, self.w, self.h)
@@ -182,6 +192,8 @@ def parse_part(path: str | Path, key: str = "") -> Part:
     dims: list[float] = []
     remove: list[tuple[int, int]] = []
     dim_vertices: list[tuple[float, float]] = []
+    dim_arrows: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    dim_labels: list[tuple[str, tuple[float, float]]] = []
     ext_lines: list[tuple[int, int, float, float, float, float]] = []
     body: list[tuple[float, float]] = []
     pictures: list[tuple[float, float]] = []
@@ -243,6 +255,10 @@ def parse_part(path: str | Path, key: str = "") -> Part:
                 v = _dim_num(txt)
                 if v > 0:
                     dims.append(v)
+                if v > 0 or _CABLE_DIM_RE.match(txt):
+                    tm = _mul(stack[-1], parse_transform(_attr(tag, "transform")))
+                    tx, ty = _apply(tm, _val(_attr(tag, "x")), _val(_attr(tag, "y")))
+                    dim_labels.append((txt.strip(), (tx * PX2PT, ty * PX2PT)))
                 remove.append((i, k + 6))
                 pos = k + 7
         elif name == "path":
@@ -260,6 +276,7 @@ def parse_part(path: str | Path, key: str = "") -> Part:
                     elif zc == 3 and len(pts) == 10:
                         remove.append((i, j))          # 寸法の矢印(三角 3 つ)
                         dim_vertices.extend(pts)
+                        dim_arrows.append(tuple((x * PX2PT, y * PX2PT) for x, y in (pts[5], pts[8])))
                     elif _attr(tag, "fill") == "none":
                         open_paths.append((i, j, pts))
                         if len(pts) == 2 and (abs(pts[0][0] - pts[1][0]) < 0.01 or abs(pts[0][1] - pts[1][1]) < 0.01):
@@ -318,8 +335,92 @@ def parse_part(path: str | Path, key: str = "") -> Part:
         part.r_pos, part.r_neg = r_pos * PX2PT, r_neg * PX2PT
         part.u_min, part.u_max = u_min * PX2PT, u_max * PX2PT
         part.ax_mark = ax
+        if ax == JOIN:
+            part.cable_split = _camera_cable_split(part, dim_arrows, dim_labels, ext_lines)
     part.clean_svg = _remove_ranges(s, remove)
     return part
+
+
+_CABLE_DIM_RE = re.compile(r"^\s*[(（]\s*([0-9]+(?:\.[0-9]+)?)\s*[)）]\s*$")
+
+
+def _camera_cable_split(part, arrows, labels, ext_lines) -> CameraCableSplit | None:
+    """括弧付きのケーブル寸法と、その前にあるカメラ本体の寸法を元図から読む。"""
+    cables = [(t, p) for t, p in labels if _CABLE_DIM_RE.match(t)]
+    if len(cables) != 1 or len(arrows) < 2:
+        return None
+    mk = part.marks[JOIN]
+
+    def local(p):
+        x, y = p[0] - mk.px, p[1] - mk.py
+        return x * mk.dx + y * mk.dy, -x * mk.dy + y * mk.dx
+
+    def nearest(p):
+        return min(range(len(arrows)), key=lambda i: seg_dist(p[0], p[1], *arrows[i][0], *arrows[i][1]))
+
+    cable_text, cable_pos = cables[0]
+    ci = nearest(cable_pos)
+    cable_pts = [local(p) for p in arrows[ci]]
+    front_i = 0 if cable_pts[0][0] > cable_pts[1][0] else 1
+    cable_front = cable_pts[front_i][0]
+    cable_mid = sum(p[0] for p in cable_pts) / 2
+
+    cameras = []
+    used = {ci}
+    for text, pos in labels:
+        value = _dim_num(text)
+        if value <= 0:
+            continue
+        i = nearest(pos)
+        if i in used:
+            continue
+        a, b = (local(p)[0] for p in arrows[i])
+        back, front = min(a, b), max(a, b)
+        if (a + b) / 2 > cable_mid:
+            cameras.append((back, front, value))
+            used.add(i)
+    if not cameras:
+        return None
+    cameras.sort(key=lambda c: c[0])
+
+    # 斜めのカメラ図には、本体の長さと投影した長さが重なって書かれている。本体全体の長さを使う
+    overlapping = any(
+        min(a[1], b[1]) - max(a[0], b[0]) > 0.5 * min(a[1] - a[0], b[1] - b[0])
+        for n, a in enumerate(cameras) for b in cameras[n + 1:]
+    )
+    if overlapping:
+        cameras = [max(cameras, key=lambda c: c[2])]
+
+    cam_back = cameras[0][0]
+    boundary = cam_back
+    # ケーブル寸法の前端に最も近い補助線が、カメラ本体との境界
+    tip = arrows[ci][front_i]
+    best = None
+    for _, _, x1, y1, x2, y2 in ext_lines:
+        a, b = (x1 * PX2PT, y1 * PX2PT), (x2 * PX2PT, y2 * PX2PT)
+        dist = seg_dist(tip[0], tip[1], *a, *b)
+        if dist <= 5.0 and (best is None or dist < best[0]):
+            best = (dist, local(a), local(b))
+    if best is not None:
+        _, a, b = best
+        if abs(a[0] - b[0]) < 0.5:
+            boundary = (a[0] + b[0]) / 2
+        elif abs(b[1] - a[1]) > 1e-6:
+            # 斜めの図では、補助線と光軸の交点を境界にする
+            t = -a[1] / (b[1] - a[1])
+            boundary = a[0] + t * (b[0] - a[0])
+
+    if not (part.u_min + 0.5 < boundary < -0.5):
+        return None
+    segments = []
+    for n, (back, front, value) in enumerate(cameras):
+        start = boundary if n == 0 else (cameras[n - 1][1] + back) / 2
+        end = 0.0 if n == len(cameras) - 1 else (front + cameras[n + 1][0]) / 2
+        if end <= start:
+            return None
+        segments.append((start, end, value))
+    cable_value = float(_CABLE_DIM_RE.match(cable_text).group(1))
+    return CameraCableSplit(boundary, tuple(segments), cable_value)
 
 
 def _finish_mark(shapes) -> Mark | None:
@@ -400,14 +501,45 @@ class Resolved:
 
 
 class PartLibrary:
-    """svg_cache を読む。図は一度だけ読んでとっておく。"""
+    """svg_cache を読む。図は一度だけ読んでとっておく。
+
+    リスト同期は別プロセスで svg_cache を差し替えるため、sync_result.json の
+    更新時刻が変わったらキャッシュを捨てる。見つからなかった型式はキャッシュせず、
+    同期後の再試行で拾えるようにする。
+    """
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
         if not self.root.is_dir():
             raise FileNotFoundError(f"部品図のフォルダが見つかりません: {self.root}")
-        self._parts: dict[tuple[str, int], Part | None] = {}
+        self._parts: dict[tuple[str, int], Part] = {}
         self._index: dict[str, list[str]] | None = None
+        self._stamp: float | None = None
+
+    def _cache_stamp(self) -> float:
+        stamp = self.root / "sync_result.json"
+        try:
+            if stamp.is_file():
+                return stamp.stat().st_mtime
+        except OSError:
+            pass
+        return 0.0
+
+    def _refresh_if_stale(self) -> None:
+        stamp = self._cache_stamp()
+        if self._stamp is None:
+            self._stamp = stamp
+            return
+        if stamp != self._stamp:
+            self._parts.clear()
+            self._index = None
+            self._stamp = stamp
+
+    def invalidate(self) -> None:
+        """手動で部品図キャッシュを捨てる(テスト・明示リロード用)。"""
+        self._parts.clear()
+        self._index = None
+        self._stamp = None
 
     def find_svg(self, model: str, fig: int) -> Path | None:
         for sub in SUBFOLDERS:
@@ -417,11 +549,17 @@ class PartLibrary:
         return None
 
     def part(self, model: str, fig: int = 1) -> Part | None:
+        self._refresh_if_stale()
         key = (model, int(fig))
-        if key not in self._parts:
-            p = self.find_svg(model, int(fig)) if model else None
-            self._parts[key] = parse_part(p, f"{model}|{fig}") if p else None
-        return self._parts[key]
+        hit = self._parts.get(key)
+        if hit is not None:
+            return hit
+        path = self.find_svg(model, int(fig)) if model else None
+        if path is None:
+            return None
+        parsed = parse_part(path, f"{model}|{fig}")
+        self._parts[key] = parsed
+        return parsed
 
     def rear_part(self, model: str) -> Part | None:
         """カメラの背面図 = JOIN の目印がない、番号の最も大きい図(8→2)。"""
@@ -431,6 +569,28 @@ class PartLibrary:
                 return p
         return None
 
+    def light_top_part(self, model: str) -> tuple[Part | None, int]:
+        """平面図に使う照明の図。(図, 図番)。省略時は (None, 0)。
+
+        4〜8 図のセット品は従来どおり図 2(LIGHT 付きなら省略)。
+        1〜3 図は、図 3 が上面図(LIGHT 付き)なら図 3、
+        古い並びで図 2 に LIGHT が無ければ図 2。上面図が無ければ省略。
+        """
+        self._refresh_if_stale()
+        extra = any(self.find_svg(model, fig) is not None for fig in range(4, 9))
+        p2 = self.part(model, 2)
+        if extra:
+            if p2 is not None and not p2.has(LIGHT):
+                return p2, 2
+            return None, 0
+        p3 = self.part(model, 3)
+        fig2_open_for_top = p2 is None or p2.has(LIGHT)
+        if p3 is not None and p3.has(LIGHT) and fig2_open_for_top:
+            return p3, 3
+        if p2 is not None and not p2.has(LIGHT):
+            return p2, 2
+        return None, 0
+
     def side_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
         """正面図に使うカメラの図番。90° 回転のとき、図 2 も JOIN 付きの側面図ならそれを使う。"""
         if orientation == 90 and fig == 1:
@@ -439,8 +599,20 @@ class PartLibrary:
                 return 2
         return fig
 
+    def top_fig(self, model: str, fig: int = 1, orientation: int = 0) -> int:
+        """傾いたカメラの平面図に使う図番。側面図とは反対の面を見せる。
+        図 1 と図 2 がどちらも JOIN 付きなら、側面図が図 1 のときは図 2、図 2 のときは図 1。
+        反対の図が無ければ側面図と同じ図番。"""
+        side = self.side_fig(model, fig, orientation)
+        other = 1 if side == 2 else 2
+        p = self.part(model, other)
+        if other != side and p is not None and p.has(JOIN):
+            return other
+        return side
+
     # ---- 分類ごとの型式一覧(画面の候補リストにも使える)
     def models(self) -> dict[str, list[str]]:
+        self._refresh_if_stale()
         if self._index is None:
             cams = set(self._names("cam_svg")) | set(self._names("cam_svg13"))
             cables = set(self._names("cable_svg")) | set(self._names("cable_svg13"))

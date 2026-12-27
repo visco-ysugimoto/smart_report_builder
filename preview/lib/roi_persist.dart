@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/session_ipc.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -36,7 +37,7 @@ class _SessionWaiter {
 
   final int requestId;
   final int generation;
-  final Completer<String> completer;
+  final Completer<Map<String, dynamic>> completer;
 }
 
 class ReportSession {
@@ -53,6 +54,8 @@ class ReportSession {
   bool canUndo = false;
   bool canRedo = false;
   bool _opened = false;
+  bool imageLibraryChanged = false;
+  Map<String, dynamic>? restoredImageLibrary;
 
   String? get openedLayoutPath => _layoutPath;
 
@@ -186,11 +189,61 @@ class ReportSession {
       }
       final reply = await _request({'op': 'run', 'args': args});
       _takeDocuments(reply);
+      if (command == 'undo' || command == 'redo') {
+        imageLibraryChanged =
+            reply['code'] == 0 && reply['imageLibraryChanged'] == true;
+        final library = reply['imageLibrary'];
+        restoredImageLibrary = library is Map
+            ? Map<String, dynamic>.from(library)
+            : null;
+      }
       return ProcessResult(
         _process?.pid ?? 0,
         reply['code'] is int ? reply['code'] as int : 1,
         reply['stdout']?.toString() ?? '',
         reply['stderr']?.toString() ?? '',
+      );
+    });
+  }
+
+  Future<void> updateLibrary({
+    required String projectPath,
+    required Map<String, Object?> library,
+    Map<String, Object?>? before,
+    List<List<String>> unbind = const [],
+    bool metadataOnly = false,
+  }) {
+    return _enqueue(() async {
+      await _requireProcess();
+      final reply = await _request({
+        'op': 'library',
+        'project': projectPath,
+        'library': library,
+        if (metadataOnly) 'metadataOnly': true,
+        if (before != null) 'before': before,
+        if (unbind.isNotEmpty) 'unbind': unbind,
+      });
+      _takeDocuments(reply);
+      if (reply['code'] != 0) {
+        throw FormatException(_replyError(reply, _l.errSaveFailed));
+      }
+      if (reply.containsKey('imageLibrary') && projectDocument != null) {
+        projectDocument!['imageLibrary'] = reply['imageLibrary'];
+        _projectJson = null;
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>> textFormat(Map<String, Object?> request) {
+    return _enqueue(() async {
+      await _requireProcess();
+      final reply = await _request({...request, 'op': 'text-format'});
+      _takeDocuments(reply);
+      if (reply['code'] != 0) {
+        throw FormatException(_replyError(reply, '書式を変更できませんでした'));
+      }
+      return Map<String, dynamic>.from(
+        jsonDecode(reply['stdout'] as String) as Map,
       );
     });
   }
@@ -221,7 +274,16 @@ class ReportSession {
           if (waiter == null || waiter.completer.isCompleted || line.isEmpty) {
             return;
           }
-          final replyId = SessionReplyGate.replyIdFromLine(line);
+          // 大量画像の応答を ID 確認と本文取得で二度デコードしない。
+          Object? decoded;
+          try {
+            decoded = jsonDecode(line);
+          } on FormatException {
+            return;
+          }
+          if (decoded is! Map) return;
+          final id = decoded['id'];
+          final int? replyId = id is int ? id : (id is num ? id.toInt() : null);
           if (!_ipc.shouldAcceptReply(
             replyId: replyId,
             expectedRequestId: waiter.requestId,
@@ -229,7 +291,7 @@ class ReportSession {
           )) {
             return;
           }
-          waiter.completer.complete(line);
+          waiter.completer.complete(Map<String, dynamic>.from(decoded));
         });
     process.stderr.drain<void>();
     process.exitCode.then((_) {
@@ -257,7 +319,7 @@ class ReportSession {
       throw FormatException(_l.errEditorNotRunning);
     }
     final requestId = _ipc.allocateRequestId();
-    final waiter = Completer<String>();
+    final waiter = Completer<Map<String, dynamic>>();
     final pending = _SessionWaiter(
       requestId: requestId,
       generation: _ipc.generation,
@@ -277,18 +339,12 @@ class ReportSession {
       },
     );
     process.stdin.writeln(jsonEncode({...body, 'id': requestId}));
-    final String line;
     try {
       final results = await Future.wait<Object?>([response, process.stdin.flush()], eagerError: true);
-      line = results.first as String;
+      return results.first as Map<String, dynamic>;
     } finally {
       _waiter = null;
     }
-    final decoded = jsonDecode(line);
-    if (decoded is! Map) {
-      throw FormatException(_l.errEditorReply);
-    }
-    return Map<String, dynamic>.from(decoded);
   }
 
   void _takeDocuments(Map<String, dynamic> reply) {
@@ -845,7 +901,7 @@ class ReportPages {
 }
 
 ReportPages parseReportPages(String projectJson) {
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map<String, dynamic>) {
     throw FormatException(_l.errProjectFormat);
   }
@@ -2226,13 +2282,24 @@ Future<void> persistNormalizedRoi({
 
 /// 配置 JSON・カレント・実行ファイルの近くにある Python。
 /// 開発時はリポジトリの `.venv`、配布物は `app/` の親にある `.venv` か `python/` を使う。
-String? pythonExecutableNearLayout(String layoutPath) {
+String? pythonExecutableNearLayout(String layoutPath) => findPythonExecutable(
+  layoutPath,
+  currentDirectory: Directory.current,
+  executablePath: Platform.resolvedExecutable,
+);
+
+String? findPythonExecutable(
+  String layoutPath, {
+  required Directory currentDirectory,
+  required String executablePath,
+}) {
+  final executableDirectory = File(executablePath).parent;
   final roots = <Directory>[
     File(layoutPath).parent.parent,
-    Directory.current.parent,
-    Directory.current,
-    File(Platform.resolvedExecutable).parent.parent,
-    File(Platform.resolvedExecutable).parent,
+    currentDirectory.parent,
+    currentDirectory,
+    executableDirectory.parent,
+    executableDirectory,
   ];
   final seen = <String>{};
   for (final root in roots) {
@@ -2243,6 +2310,31 @@ String? pythonExecutableNearLayout(String layoutPath) {
     final found = _pythonInRoot(root);
     if (found != null) {
       return found;
+    }
+  }
+
+  // Flutter のビルド出力を直接起動した場合も、開発用リポジトリの .venv を使う。
+  // <repo>/preview/build/windows/<arch>/runner/<Debug|Profile|Release>/...
+  final parts = executableDirectory.absolute.path.split(RegExp(r'[\\/]'));
+  if (parts.length >= 7) {
+    final n = parts.length;
+    final mode = parts[n - 1].toLowerCase();
+    if (parts[n - 6].toLowerCase() == 'preview' &&
+        parts[n - 5].toLowerCase() == 'build' &&
+        parts[n - 4].toLowerCase() == 'windows' &&
+        parts[n - 2].toLowerCase() == 'runner' &&
+        const {'debug', 'profile', 'release'}.contains(mode)) {
+      final repository = Directory(
+        parts.sublist(0, n - 6).join(Platform.pathSeparator),
+      );
+      final source = Directory(
+        [repository.path, 'src', 'smart_report_builder'].join(
+          Platform.pathSeparator,
+        ),
+      );
+      if (source.existsSync()) {
+        return _pythonInRoot(repository);
+      }
     }
   }
   return null;

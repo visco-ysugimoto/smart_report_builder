@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/project_json.dart';
 
 AppLocalizations get _l => AppLocale.current;
 
@@ -39,6 +40,7 @@ class LibraryImage {
     this.assetId,
     this.filePath,
     this.archiveEntry,
+    this.importedPath,
     this.group = '',
     this.task = '',
     this.listName = '',
@@ -55,6 +57,7 @@ class LibraryImage {
   final String? assetId;
   final String? filePath;
   final String? archiveEntry;
+  final String? importedPath;
   final String group;
   final String task;
   final String listName;
@@ -77,6 +80,7 @@ class LibraryImage {
       assetId: assetId,
       filePath: filePath,
       archiveEntry: archiveEntry,
+      importedPath: importedPath,
       group: group,
       task: task,
       listName: listName,
@@ -109,6 +113,7 @@ class LibrarySource {
     required this.origin,
     required this.groups,
     this.zipCatalog,
+    this.zipPath,
     this.truncated = false,
   });
 
@@ -118,6 +123,7 @@ class LibrarySource {
   final String origin;
   final List<LibraryGroup> groups;
   final ZipCatalog? zipCatalog;
+  final String? zipPath;
   final bool truncated;
 
   int get imageCount =>
@@ -130,7 +136,7 @@ LibrarySource? librarySourceFromProject({
   required String projectDirectory,
   String sourceId = 'project-assets',
 }) {
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map) return null;
   final assets = decoded['assets'];
   if (assets is! List || assets.isEmpty) return null;
@@ -207,7 +213,7 @@ String? libraryImageIdForBoundFrame({
   required Iterable<LibrarySource> sources,
 }) {
   if (frameId.isEmpty || projectJson == null) return null;
-  final decoded = jsonDecode(projectJson);
+  final decoded = decodeProjectJson(projectJson);
   if (decoded is! Map) return null;
   final assetId = _boundAssetIdForFrame(
     decoded,
@@ -240,7 +246,7 @@ String? libraryImageIdForBoundFrame({
   for (final source in sources) {
     for (final group in source.groups) {
       for (final image in group.images) {
-        final path = image.filePath;
+        final path = image.filePath ?? image.importedPath;
         if (path != null && _normalizedPath(path) == resolved) {
           return image.id;
         }
@@ -328,6 +334,9 @@ String _projectAssetLabel(Map raw) {
   if (group.isNotEmpty || task.isNotEmpty) return '$group / $task';
   return '画像';
 }
+
+String resolveLibraryPath(String stored, String directory) =>
+    _resolveStoredPath(stored, directory);
 
 String _resolveStoredPath(String stored, String directory) {
   final normalized = stored.replaceAll('\\', '/');

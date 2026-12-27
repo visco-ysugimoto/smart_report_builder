@@ -50,20 +50,37 @@ class Placed:
     cx: float = 0.0
     cy: float = 0.0
     rot: float = 0.0
+    flip: bool = False       # 図の左右を反転してから rot する。180° の取り付けで使う
 
     @classmethod
     def new(cls, part: Part, role: str, label: str) -> "Placed":
         return cls(part, role, label, part.w / 2, part.h / 2, 0.0)
 
     def to_view(self, px: float, py: float) -> tuple[float, float]:
-        rx, ry = rot(px - self.part.w / 2, py - self.part.h / 2, self.rot)
+        lx, ly = px - self.part.w / 2, py - self.part.h / 2
+        if self.flip:
+            lx = -lx
+        rx, ry = rot(lx, ly, self.rot)
         return self.cx + rx, self.cy + ry
 
     def mark(self, mi: int) -> tuple[float, float, float, float]:
         m = self.part.marks[mi]
         x, y = self.to_view(m.px, m.py)
-        dx, dy = rot(m.dx, m.dy, self.rot)
+        dx, dy = (-m.dx, m.dy) if self.flip else (m.dx, m.dy)
+        dx, dy = rot(dx, dy, self.rot)
         return x, y, dx, dy
+
+    def mirror_across(self, ox: float, oy: float, ax: float, ay: float) -> None:
+        """光軸(原点 ox,oy、向き ax,ay)で図を反転する。目印の位置も反転後に合う。"""
+        vx, vy = self.cx - ox, self.cy - oy
+        dot = vx * ax + vy * ay
+        self.cx = ox + 2 * dot * ax - vx
+        self.cy = oy + 2 * dot * ay - vy
+        ux, uy = rot(1.0, 0.0, self.rot)
+        udot = ux * ax + uy * ay
+        mx, my = 2 * udot * ax - ux, 2 * udot * ay - uy
+        self.rot = norm_deg(ang(-mx, -my) - ang(1.0, 0.0))
+        self.flip = not self.flip
 
     def align(self, mi: int, tx: float, ty: float, tdx: float, tdy: float) -> None:
         """目印 mi の位置を (tx, ty) に、向きを (tdx, tdy) に合わせる。"""
@@ -321,6 +338,11 @@ def build_camera(lib: PartLibrary, cam: Camera, tilt: float, offx: float, placed
     for k in (kc, kl, kb):
         if k is not None:
             k.transform(dr, ox, oy)
+    if cam.orientation == 180:
+        # 180° は光軸まわりの反転。図と目印を光軸で折り返し、ピント位置は動かさない。
+        for k in (kc, kl, kb):
+            if k is not None:
+                k.mirror_across(offx, 0.0, dx, dy)
     if res.has_tip:
         x, y, adx, ady = kl.mark(TIP)
         res.tip, res.axis = (x, y), (adx, ady)
@@ -374,8 +396,17 @@ def light_defaults(light: Light, part: Part | None, wd: float) -> tuple[float, f
     return distance, angle, flags
 
 
+def light_xy_origin_point(origin: str, light: Light, cams: list[CameraResult]) -> tuple[float, float]:
+    """照明 XY の原点。camera のときは基準カメラのピント面中心(WD 地点)。置けないときはワーク中心。"""
+    if origin == "camera" and light.base != BASE_WORK:
+        base = next((c for c in cams if c.id == light.base and c.ok), None)
+        if base is not None:
+            return base.focus
+    return 0.0, 0.0
+
+
 def build_light(lib: PartLibrary, light: Light, cams: list[CameraResult], placed: list[Placed],
-                notes: list[str]) -> LightResult:
+                notes: list[str], xy_origin: str = "work") -> LightResult:
     res = LightResult(light, base=light.base)
     part = lib.part(light.model, light.fig)
     if part is None:
@@ -404,6 +435,18 @@ def build_light(lib: PartLibrary, light: Light, cams: list[CameraResult], placed
     k.align(LIGHT, res.face[0], res.face[1], -vx, -vy)
     _, _, ddx, ddy = k.mark(LIGHT)
     res.emit_dir = (ddx, ddy)
+    if light.x_mm is not None or light.y_mm is not None:
+        ox, oy = light_xy_origin_point(xy_origin, light, cams)
+        face_x, face_y = res.face
+        if light.x_mm is not None:
+            face_x = ox + float(light.x_mm)
+        if light.y_mm is not None:
+            face_y = oy + float(light.y_mm)
+        res.face = (face_x, face_y)
+        # 位置だけ動かす。角度と LWD は入力値（または既定）のまま。
+        k.align(LIGHT, face_x, face_y, -vx, -vy)
+        _, _, ddx, ddy = k.mark(LIGHT)
+        res.emit_dir = (ddx, ddy)
     res.placed = k
     placed.append(k)
     res.ok = True
@@ -427,7 +470,8 @@ def build_stage(lib: PartLibrary, spec: LayoutSpec, stage_name: str) -> StageLay
         if res.ok and res.wd_source and res.wd_source != "入力":
             res.flags.append(f"WD={res.wd_source} {res.wd_used:.1f}")
         results.append(res)
-    lres = [build_light(lib, light, results, placed, notes) for light in lights]
+    origin = stage.light_xy_origin if stage.light_xy_origin in ("work", "camera") else "work"
+    lres = [build_light(lib, light, results, placed, notes, origin) for light in lights]
     base_w = stage.work_width_mm or spec.work_width_mm
     mx = max((abs(c.offset_x) for c in results), default=0.0)
     work_w = base_w + 2 * mx if mx > 0 else base_w

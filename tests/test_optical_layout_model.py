@@ -55,6 +55,60 @@ def test_bad_json_message():
 def test_schema_lists_fields():
     s = json_schema()
     assert "stages" in s["properties"] and "cameras" in s["properties"]
+    lights = s["properties"]["lights"]["items"]["properties"]
+    assert "x_mm" in lights and "y_mm" in lights and "top_angle_deg" in lights
+    assert "light_xy_origin" in s["properties"]["stages"]["items"]["properties"]
+
+
+def test_missing_light_xy_origin_stays_work_center():
+    spec = _spec()
+    assert spec.stages[0].light_xy_origin == "work"
+    spec.stages[0].light_xy_origin = "camera"
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.stages[0].light_xy_origin == "camera"
+    data = _spec().to_dict()
+    data["stages"][0].pop("light_xy_origin", None)
+    assert LayoutSpec.from_dict(data).stages[0].light_xy_origin == "work"
+
+
+def test_light_xy_round_trip_and_blank_stays_automatic():
+    spec = _spec()
+    assert spec.lights[0].x_mm is None and spec.lights[0].y_mm is None
+    spec.lights[0].x_mm = -12.5
+    spec.lights[0].y_mm = 8
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.lights[0].x_mm == -12.5
+    assert again.lights[0].y_mm == 8.0
+    blank = LayoutSpec.from_dict(_spec().to_dict())
+    assert blank.lights[0].x_mm is None and blank.lights[0].y_mm is None
+
+
+def test_light_top_angle_round_trip_and_blank_stays_unset():
+    spec = _spec()
+    assert spec.lights[0].top_angle_deg is None
+    spec.lights[0].angle_deg = 15
+    spec.lights[0].top_angle_deg = -25
+    again = LayoutSpec.from_dict(spec.to_dict())
+    assert again.lights[0].angle_deg == 15
+    assert again.lights[0].top_angle_deg == -25
+    blank = LayoutSpec.from_dict(_spec().to_dict())
+    assert blank.lights[0].top_angle_deg is None
+
+
+def test_light_top_angle_rejects_non_finite():
+    data = _spec().to_dict()
+    data["lights"][0]["top_angle_deg"] = "斜め"
+    with pytest.raises(SpecError) as err:
+        LayoutSpec.from_dict(data)
+    assert "上面角度" in str(err.value)
+
+
+def test_light_xy_rejects_non_finite():
+    data = _spec().to_dict()
+    data["lights"][0]["x_mm"] = "横"
+    with pytest.raises(SpecError) as err:
+        LayoutSpec.from_dict(data)
+    assert "X" in str(err.value)
 
 
 def test_library_resolve_and_cable():
@@ -76,3 +130,27 @@ def test_parse_part_marks_and_wd():
     assert "JOIN_MARK" not in lens.clean_svg and "<text" not in lens.clean_svg
     x0, y0, x1, y1 = lens.content_box()
     assert 0 <= x0 < x1 <= lens.w and 0 <= y0 < y1 <= lens.h
+
+
+def test_library_retries_missing_part_after_sync(tmp_path):
+    """リスト同期前の「図なし」を、同期後の再試行で拾えること。"""
+    import os
+
+    root = tmp_path / "svg_cache"
+    cam = root / "cam_svg"
+    cam.mkdir(parents=True)
+    stamp = root / "sync_result.json"
+    stamp.write_text('{"ok":true}', encoding="utf-8")
+    os.utime(stamp, (1_700_000_000, 1_700_000_000))
+    lib = PartLibrary(root)
+    assert lib.part("CAM-NEW", 1) is None
+    assert lib.resolve("CAM-NEW", "camera").model == ""
+
+    src = next((SVG_ROOT / "cam_svg").glob("*_1.svg"))
+    (cam / "CAM-NEW_1.svg").write_bytes(src.read_bytes())
+    stamp.write_text('{"ok":true,"n":1}', encoding="utf-8")
+    os.utime(stamp, (1_700_000_100, 1_700_000_100))
+
+    assert lib.part("CAM-NEW", 1) is not None
+    assert "CAM-NEW" in lib.models()["camera"]
+    assert lib.resolve("CAM-NEW", "camera").model == "CAM-NEW"

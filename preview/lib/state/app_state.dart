@@ -5,7 +5,9 @@ import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/image_library.dart';
 import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/layout_result.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/state/error_text.dart';
+import 'package:smart_report_preview/state/library_selection.dart';
 
 /// レポートを作る順。先のタブは、手前が終わるまで開かない。
 enum WorkflowStep { start, documents, camera, master, expand }
@@ -20,6 +22,105 @@ enum SelectedPart { frame, heading }
 class AppState extends ChangeNotifier {
   AppState();
 
+  int _notificationBatchDepth = 0;
+  bool _notificationPending = false;
+
+  /// 読み込んだプロジェクトを反映する間は、途中の状態で画面を再描画しない。
+  void beginNotificationBatch() {
+    _notificationBatchDepth++;
+  }
+
+  void endNotificationBatch() {
+    assert(_notificationBatchDepth > 0);
+    _notificationBatchDepth--;
+    if (_notificationBatchDepth == 0 && _notificationPending) {
+      _notificationPending = false;
+      super.notifyListeners();
+    }
+  }
+
+  /// 画像一覧の変更を、編集セッションへ記録するための通知。
+  void Function(List<LibrarySource> previous)? onLibraryChanged;
+  List<LibrarySource> _observedLibrary = const [];
+  int _libraryChangeDepth = 0;
+  bool _libraryTrackingSuspended = false;
+
+  void _trackLibraryChange() {
+    if (_libraryChangeDepth > 0 ||
+        listEquals(_observedLibrary, _librarySources)) {
+      return;
+    }
+    final previous = _observedLibrary;
+    _observedLibrary = List<LibrarySource>.of(_librarySources);
+    if (!_libraryTrackingSuspended) onLibraryChanged?.call(previous);
+  }
+
+  /// 複数の変更を、1回で元に戻せる操作にまとめる。
+  T groupLibraryChanges<T>(T Function() action) {
+    _libraryChangeDepth++;
+    try {
+      return action();
+    } finally {
+      _libraryChangeDepth--;
+      if (_libraryChangeDepth == 0) _trackLibraryChange();
+    }
+  }
+
+  /// 保存データや履歴から戻すときは、新しい履歴を作らない。
+  void restoreLibrarySources(List<LibrarySource> sources) {
+    _librarySources
+      ..clear()
+      ..addAll(sources);
+    _observedLibrary = List<LibrarySource>.of(_librarySources);
+    final ids = <String>{
+      for (final source in sources)
+        for (final group in source.groups)
+          for (final image in group.images) image.id,
+    };
+    final remaining = librarySelection.ids.where(ids.contains).toSet();
+    if (_selectedLibraryImageId != null &&
+        !ids.contains(_selectedLibraryImageId)) {
+      _selectedLibraryImageId = remaining.isEmpty ? null : remaining.last;
+    }
+    librarySelection.set(remaining, anchor: _selectedLibraryImageId);
+    notifyListeners();
+  }
+
+  bool _calculatingLibrary = false;
+
+  /// 削除後の一覧を、画面や履歴を変えずに求める。
+  List<LibrarySource> calculateLibraryChange(void Function() action) {
+    final previous = List<LibrarySource>.of(_librarySources);
+    final selected = _selectedLibraryImageId;
+    final selection = Set<String>.of(librarySelection.ids);
+    final anchor = librarySelection.anchor;
+    _calculatingLibrary = true;
+    _libraryChangeDepth++;
+    try {
+      action();
+      return List<LibrarySource>.of(_librarySources);
+    } finally {
+      _librarySources
+        ..clear()
+        ..addAll(previous);
+      _selectedLibraryImageId = selected;
+      librarySelection.set(selection, anchor: anchor);
+      _libraryChangeDepth--;
+      _calculatingLibrary = false;
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_calculatingLibrary) return;
+    _trackLibraryChange();
+    if (_notificationBatchDepth > 0) {
+      _notificationPending = true;
+      return;
+    }
+    super.notifyListeners();
+  }
+
   Future<void> Function()? _pendingSlideEdit;
   Future<void> Function()? get pendingSlideEdit => _pendingSlideEdit;
   set pendingSlideEdit(Future<void> Function()? value) {
@@ -29,9 +130,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void>? _committingSlideEdit;
+  Future<void> Function()? _pendingTemplateEdit;
+
+  Future<void> Function()? get pendingTemplateEdit => _pendingTemplateEdit;
+  set pendingTemplateEdit(Future<void> Function()? value) {
+    final changed = (_pendingTemplateEdit == null) != (value == null);
+    _pendingTemplateEdit = value;
+    if (changed) notifyListeners();
+  }
 
   bool get hasPendingSlideEdit =>
-      pendingSlideEdit != null || _committingSlideEdit != null;
+      pendingSlideEdit != null ||
+      _pendingTemplateEdit != null ||
+      _committingSlideEdit != null;
 
   Future<void> flushSlideEdit() async {
     while (true) {
@@ -40,7 +151,7 @@ class AppState extends ChangeNotifier {
         await running;
         continue;
       }
-      final commit = pendingSlideEdit;
+      final commit = _pendingTemplateEdit ?? pendingSlideEdit;
       if (commit == null) return;
       final operation = commit();
       _committingSlideEdit = operation;
@@ -82,6 +193,7 @@ class AppState extends ChangeNotifier {
   String? _errorDetail;
   final List<LibrarySource> _librarySources = [];
   String? _selectedLibraryImageId;
+  final LibrarySelection librarySelection = LibrarySelection();
   String? _selectedFrameId;
   final List<String> _selectedFrameIds = [];
   SelectedPart _selectedPart = SelectedPart.frame;
@@ -346,6 +458,11 @@ class AppState extends ChangeNotifier {
     return next;
   }
 
+  /// 画像ソースだけを記録したとき、他の画面を再描画せず保存内容を合わせる。
+  void updateStoredLibraryDocument(String? projectJson) {
+    if (projectJson != null) _projectJson = projectJson;
+  }
+
   void updateDocuments({
     LayoutResult? layout,
     String? projectJson,
@@ -401,7 +518,7 @@ class AppState extends ChangeNotifier {
 
   (String, String)? _readTemplates(String json) {
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return null;
       return _templatesFromMap(Map<String, dynamic>.from(decoded));
     } on FormatException {
@@ -417,13 +534,17 @@ class AppState extends ChangeNotifier {
   }
 
   void closeProject() {
+    _libraryTrackingSuspended = true;
     _pendingSlideEdit = null;
+    _pendingTemplateEdit = null;
     _reached = WorkflowStep.start;
     _evaluationCase = null;
     _evaluationDirectory = null;
     _evaluationReportPath = null;
     _librarySources.clear();
+    _observedLibrary = const [];
     _selectedLibraryImageId = null;
+    librarySelection.clear();
     _slidePresets.clear();
     _titleTemplate = '';
     _captionTemplate = '';
@@ -449,6 +570,7 @@ class AppState extends ChangeNotifier {
     _issueTotal = 0;
     _exportIssues = const [];
     notifyListeners();
+    _libraryTrackingSuspended = false;
   }
 
   void addLibrarySource(LibrarySource source) {
@@ -481,6 +603,7 @@ class AppState extends ChangeNotifier {
       label: source.label,
       origin: source.origin,
       zipCatalog: source.zipCatalog,
+      zipPath: source.zipPath,
       truncated: source.truncated,
       groups: [
         for (final item in source.groups)
@@ -708,6 +831,7 @@ class AppState extends ChangeNotifier {
       label: source.label,
       origin: source.origin,
       zipCatalog: source.zipCatalog,
+      zipPath: source.zipPath,
       truncated: source.truncated,
       groups: groups,
     );
@@ -746,6 +870,7 @@ class AppState extends ChangeNotifier {
       label: source.label,
       origin: source.origin,
       zipCatalog: source.zipCatalog,
+      zipPath: source.zipPath,
       truncated: source.truncated,
       groups: [
         for (final group in source.groups)
@@ -764,6 +889,175 @@ class AppState extends ChangeNotifier {
       ],
     );
     notifyListeners();
+  }
+
+  /// 選んだ画像を、それぞれのソース内の指定分類へまとめて移す。
+  /// [newGroup] のときは、分類の作成と移動を1回の操作として行う。
+  String? moveLibraryImages({
+    required Set<String> imageIds,
+    String? sourceId,
+    String? groupId,
+    String? newGroup,
+    String? categoryName,
+  }) {
+    if (imageIds.isEmpty) return null;
+    final creating = newGroup != null;
+    final name = (newGroup ?? categoryName ?? '').trim();
+    if (creating && name.isEmpty) return AppLocale.current.errGroupNameRequired;
+
+    final affected = <int>[];
+    for (var i = 0; i < _librarySources.length; i++) {
+      final source = _librarySources[i];
+      if (source.groups.any(
+        (group) => group.images.any((image) => imageIds.contains(image.id)),
+      )) {
+        affected.add(i);
+      }
+    }
+    if (affected.isEmpty) return null;
+
+    final replacements = <int, LibrarySource>{};
+    for (final index in affected) {
+      final source = _librarySources[index];
+      LibraryGroup? target;
+      if (!creating) {
+        if (source.id == sourceId && groupId != null) {
+          for (final group in source.groups) {
+            if (group.id == groupId) target = group;
+          }
+        } else if (categoryName != null) {
+          for (final group in source.groups) {
+            if (_sameClassification(group, categoryName)) {
+              target = group;
+              break;
+            }
+          }
+        }
+        if (target == null && categoryName == null) {
+          return AppLocale.current.errLibraryMissing;
+        }
+      } else {
+        for (final group in source.groups) {
+          if (_sameClassification(group, name)) {
+            return AppLocale.current.errDuplicateGroup;
+          }
+        }
+      }
+
+      var groups = [...source.groups];
+      if (target == null) {
+        final label = name;
+        target = LibraryGroup(
+          id: _freshGroupId(source, label),
+          label: label == 'その他' ? _catchAllLabel(source) : label,
+          images: const [],
+        );
+        final otherAt = groups.indexWhere(isCatchAllGroup);
+        if (otherAt < 0 || isCatchAllGroup(target)) {
+          groups.add(target);
+        } else {
+          groups.insert(otherAt, target);
+        }
+      }
+      final destination = target;
+      final comment = _commentForGroup(destination);
+      final moved = <LibraryImage>[];
+      final changed = <String>{destination.id};
+      for (final group in source.groups) {
+        if (group.id == destination.id) continue;
+        for (final image in group.images) {
+          if (imageIds.contains(image.id)) {
+            moved.add(
+              image.copyWith(
+                listComment: comment,
+                clearComment: comment == null,
+              ),
+            );
+            changed.add(group.id);
+          }
+        }
+      }
+      if (moved.isEmpty) continue;
+      groups = [
+        for (final group in groups)
+          if (!changed.contains(group.id))
+            group
+          else
+            LibraryGroup(
+              id: group.id,
+              label: group.label,
+              images: _numbered(
+                group.id == destination.id
+                    ? [...group.images, ...moved]
+                    : [
+                        for (final image in group.images)
+                          if (!imageIds.contains(image.id)) image,
+                      ],
+              ),
+            ),
+      ];
+      replacements[index] = _copySource(source, groups);
+    }
+    if (replacements.isEmpty) return null;
+    replacements.forEach((index, source) => _librarySources[index] = source);
+    notifyListeners();
+    return null;
+  }
+
+  /// 複数画像を一覧から外した後の状態を作る。元の画像ファイルには触れない。
+  List<LibrarySource> libraryWithoutImages(Set<String> imageIds) {
+    final result = <LibrarySource>[];
+    for (final source in _librarySources) {
+      final contains = source.groups.any(
+        (group) => group.images.any((image) => imageIds.contains(image.id)),
+      );
+      if (!contains) {
+        result.add(source);
+        continue;
+      }
+      final keepEmpty = sourceGroupsByComment(source);
+      final groups = <LibraryGroup>[];
+      for (final group in source.groups) {
+        final images = [
+          for (final image in group.images)
+            if (!imageIds.contains(image.id)) image,
+        ];
+        if (images.isEmpty && !keepEmpty) continue;
+        groups.add(
+          images.length == group.images.length
+              ? group
+              : LibraryGroup(id: group.id, label: group.label, images: images),
+        );
+      }
+      if (groups.isNotEmpty) result.add(_copySource(source, groups));
+    }
+    return result;
+  }
+
+  void replaceLibrarySources(List<LibrarySource> sources) {
+    _librarySources
+      ..clear()
+      ..addAll(sources);
+    _pruneLibrarySelection();
+    notifyListeners();
+  }
+
+  void _pruneLibrarySelection() {
+    final ids = <String>{
+      for (final source in _librarySources)
+        for (final group in source.groups)
+          for (final image in group.images) image.id,
+    };
+    if (_selectedLibraryImageId != null &&
+        !ids.contains(_selectedLibraryImageId)) {
+      _selectedLibraryImageId = null;
+    }
+    if (librarySelection.ids.any((id) => !ids.contains(id))) {
+      librarySelection.set(
+        librarySelection.ids.where(ids.contains),
+        anchor: librarySelection.anchor,
+      );
+    }
   }
 
   String? _commentForGroup(LibraryGroup group) {
@@ -809,6 +1103,7 @@ class AppState extends ChangeNotifier {
           label: source.label,
           origin: source.origin,
           zipCatalog: source.zipCatalog,
+          zipPath: source.zipPath,
           truncated: source.truncated,
           groups: nextGroups,
         );
@@ -816,6 +1111,7 @@ class AppState extends ChangeNotifier {
       if (_selectedLibraryImageId == imageId) {
         _selectedLibraryImageId = null;
       }
+      _pruneLibrarySelection();
       notifyListeners();
       return;
     }
@@ -823,15 +1119,14 @@ class AppState extends ChangeNotifier {
 
   void removeLibrarySource(String id) {
     _librarySources.removeWhere((source) => source.id == id);
-    if (_selectedLibraryImageId != null && selectedLibraryImage == null) {
-      _selectedLibraryImageId = null;
-    }
+    _pruneLibrarySelection();
     notifyListeners();
   }
 
   void clearLibrary() {
     _librarySources.clear();
     _selectedLibraryImageId = null;
+    librarySelection.clear();
     notifyListeners();
   }
 
@@ -851,51 +1146,111 @@ class AppState extends ChangeNotifier {
     var changed = false;
     for (var index = 0; index < _librarySources.length; index++) {
       final source = _librarySources[index];
+      List<LibraryGroup>? groups;
+      for (var g = 0; g < source.groups.length; g++) {
+        final group = source.groups[g];
+        List<LibraryImage>? images;
+        for (var i = 0; i < group.images.length; i++) {
+          final image = group.images[i];
+          final hit = imageIds.contains(image.id);
+          final next = onlyThese ? hit : (hit ? included : image.included);
+          if (next == image.included) continue;
+          images ??= List<LibraryImage>.of(group.images);
+          images[i] = image.copyWith(included: next);
+        }
+        if (images != null) {
+          groups ??= List<LibraryGroup>.of(source.groups);
+          groups[g] = LibraryGroup(
+            id: group.id,
+            label: group.label,
+            images: images,
+          );
+        }
+      }
+      if (groups == null) continue;
+      changed = true;
       _librarySources[index] = LibrarySource(
         id: source.id,
         kind: source.kind,
         label: source.label,
         origin: source.origin,
         zipCatalog: source.zipCatalog,
+        zipPath: source.zipPath,
         truncated: source.truncated,
-        groups: [
-          for (final group in source.groups)
-            LibraryGroup(
-              id: group.id,
-              label: group.label,
-              images: [
-                for (final image in group.images)
-                  _withInclusion(
-                    image,
-                    imageIds.contains(image.id),
-                    included: included,
-                    onlyThese: onlyThese,
-                    changed: () => changed = true,
-                  ),
-              ],
-            ),
-        ],
+        groups: groups,
       );
     }
     if (changed) notifyListeners();
   }
 
-  LibraryImage _withInclusion(
-    LibraryImage image,
-    bool hit, {
-    required bool included,
-    required bool onlyThese,
-    required void Function() changed,
-  }) {
-    final next = onlyThese ? hit : (hit ? included : image.included);
-    if (next == image.included) return image;
-    changed();
-    return image.copyWith(included: next);
-  }
-
   void selectLibraryImage(String? id) {
+    final same =
+        _selectedLibraryImageId == id &&
+        (id == null
+            ? librarySelection.length == 0
+            : librarySelection.length == 1 && librarySelection.contains(id));
+    librarySelection.set(id == null ? const <String>[] : [id], anchor: id);
+    if (_selectedLibraryImageId == id) {
+      if (!same) notifyListeners();
+      return;
+    }
     _selectedLibraryImageId = id;
     notifyListeners();
+  }
+
+  /// 表示中の順序に従って、単一・追加・範囲選択を行う。
+  void clickLibraryImage(
+    String id,
+    List<String> visibleOrder, {
+    bool control = false,
+    bool shift = false,
+  }) {
+    if (!control && !shift) {
+      selectLibraryImage(id);
+      return;
+    }
+    final next = <String>{...librarySelection.ids};
+    var anchor = librarySelection.anchor;
+    if (shift) {
+      final end = visibleOrder.indexOf(id);
+      final start = anchor == null ? -1 : visibleOrder.indexOf(anchor);
+      if (!control) next.clear();
+      if (end >= 0 && start >= 0) {
+        final from = start < end ? start : end;
+        final to = start < end ? end : start;
+        next.addAll(visibleOrder.getRange(from, to + 1));
+      } else if (end >= 0) {
+        next.add(id);
+        anchor = id;
+      }
+    } else {
+      if (!next.remove(id)) next.add(id);
+      anchor = id;
+    }
+    setLibrarySelection(next, anchor: anchor, primary: id);
+  }
+
+  void setLibrarySelection(
+    Iterable<String> ids, {
+    String? anchor,
+    String? primary,
+  }) {
+    final next = Set<String>.of(ids);
+    final previousCount = librarySelection.length;
+    final previousPrimary = _selectedLibraryImageId;
+    librarySelection.set(next, anchor: anchor);
+    if (primary != null && next.contains(primary)) {
+      _selectedLibraryImageId = primary;
+    } else if (_selectedLibraryImageId == null ||
+        !next.contains(_selectedLibraryImageId)) {
+      _selectedLibraryImageId = next.isEmpty ? null : next.last;
+    }
+    // 複数選択の変更は画像ソース内だけで描画する。
+    // 1枚を枠へ配置するボタンの状態が変わる場合だけ全体へ知らせる。
+    final placementChanged =
+        (previousCount == 1) != (next.length == 1) ||
+        (next.length == 1 && previousPrimary != _selectedLibraryImageId);
+    if (placementChanged) notifyListeners();
   }
 
   void selectFrame(
@@ -970,7 +1325,7 @@ class AppState extends ChangeNotifier {
   int _parseSlideCount(String? json) {
     if (json == null) return 1;
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is Map && decoded['slides'] is List) {
         final count = (decoded['slides'] as List).length;
         if (count > 0) return count;

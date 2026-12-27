@@ -7,10 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 配布物に個人サイトや他人のアプリ ID を埋め込まない。
-# 呼び出し側で --site / --list-id を渡す。Interactive のときだけ --client-id。
-DEFAULT_LIST_SITE = ""
-DEFAULT_LIST_ID = ""
+# 既定はチームサイトの「レポートテンプレート図形」。個人サイトや他人のアプリ ID は埋め込まない。
+# 設定でサイト URL / リスト ID（またはリスト名）を変更できる。ID を優先し、空なら既定 ID。
+# Interactive のときだけ --client-id。
+DEFAULT_LIST_SITE = "https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate"
+DEFAULT_LIST_ID = "e453bf9b-2ca0-4e73-b2f1-c222bb69f132"
+DEFAULT_LIST_NAME = "レポートテンプレート図形"
 DEFAULT_CLIENT_ID = ""
 AUTH_MODE_WEBLOGIN = "WebLogin"
 AUTH_MODE_INTERACTIVE = "Interactive"
@@ -19,6 +21,17 @@ USE_WEBLOGIN_MESSAGE = (
     "もう一度リスト更新を押してください。"
 )
 CABLE_CARRY_PREFIX = "cable_svg/"
+
+
+def resolve_list_site(value: str | None) -> str:
+    text = str(value or "").strip()
+    return text or DEFAULT_LIST_SITE
+
+
+def resolve_list_id(value: str | None) -> str:
+    """空なら既定の List ID。GUID でもリスト名でも、指定があればそのまま使う。"""
+    text = str(value or "").strip()
+    return text or DEFAULT_LIST_ID
 
 
 def normalize_auth_mode(value: str | None) -> str:
@@ -192,7 +205,7 @@ def _run_script(
 
 
 def _missing_credentials(site: str, list_id: str, auth_mode: str, client_id: str) -> str | None:
-    if not str(site).strip() or not str(list_id).strip():
+    if not resolve_list_site(site) or not resolve_list_id(list_id):
         return "SharePoint の --site と --list-id を指定してください。"
     if normalize_auth_mode(auth_mode) == AUTH_MODE_INTERACTIVE and not str(client_id).strip():
         return "Interactive では --client-id を指定してください。WebLogin なら不要です。"
@@ -210,6 +223,8 @@ def sync_svg_list(
     approved_removed: list[str] | None = None,
 ) -> tuple[int, str]:
     """List を out_dir に同期する。(exit_code, 結合ログ)。"""
+    site = resolve_list_site(site)
+    list_id = resolve_list_id(list_id)
     missing = _missing_credentials(site, list_id, auth_mode, client_id)
     if missing:
         return 1, missing
@@ -236,6 +251,8 @@ def check_svg_list(
     timeout_sec: int = 600,
 ) -> tuple[int, dict[str, object] | None, str]:
     """差分だけ確認する。(exit_code, JSON dict or None, log)。"""
+    site = resolve_list_site(site)
+    list_id = resolve_list_id(list_id)
     missing = _missing_credentials(site, list_id, auth_mode, client_id)
     if missing:
         return 1, None, missing

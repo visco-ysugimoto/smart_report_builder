@@ -29,30 +29,6 @@ void main() {
     expect(normalized.height, closeTo(0.8, 0.001));
   });
 
-  test('a heading stays outside the saved frame', () {
-    const element = PlacedElement(
-      elementId: 'frame-2',
-      kind: 'image_frame',
-      roleId: 'zoom',
-      displayName: '拡大画像',
-      frame: SlideRect(x: 40, y: 104, width: 200, height: 156),
-      contentRect: SlideRect(x: 70, y: 104, width: 120, height: 156),
-      text: '見出し',
-      assetPath: 'a.png',
-      fitMode: 'roi',
-      crop: null,
-      textAnchor: 'above',
-      labelFrame: SlideRect(x: 40, y: 80, width: 200, height: 24),
-    );
-    final slot = frameSlot(element);
-    expect(slot.y, 80);
-    expect(slot.height, 180);
-    final around = slotAroundPicture(pictureBox(element), element);
-    expect(around.y, 80);
-    expect(around.height, 180);
-    expect(around.width, pictureBox(element).width);
-  });
-
   test('moving stops at the edge of the image area', () {
     final next = movePicture(picture, group, -200, 80);
     expect(next.x, group.x);

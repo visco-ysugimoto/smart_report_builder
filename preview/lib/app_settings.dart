@@ -10,9 +10,11 @@ import 'package:smart_report_preview/optical_layout.dart'
 const svgSourceOnline = 'online';
 const svgSourceOffline = 'offline';
 
-/// 配布物に個人の SharePoint を埋め込まない。設定画面で組織の URL / ID を入れる。
-const defaultSvgListSite = '';
-const defaultSvgListId = '';
+/// チームサイトの部品図 List。設定画面で URL / ID を確認・変更できる。
+const defaultSvgListSite =
+    'https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate';
+const defaultSvgListId = 'e453bf9b-2ca0-4e73-b2f1-c222bb69f132';
+const defaultSvgListName = 'レポートテンプレート図形';
 
 /// サインイン窓で接続する。アプリ登録は不要。
 const svgAuthModeWebLogin = 'WebLogin';
@@ -429,9 +431,10 @@ Future<void> rememberEvaluationDirectory({
 }) async {
   final directory = Directory(workspace);
   await directory.create(recursive: true);
-  await File(
-    '${directory.path}${Platform.pathSeparator}$evaluationDirectoryFileName',
-  ).writeAsString(evaluationDirectory);
+  await _writeIfChanged(
+    File('${directory.path}${Platform.pathSeparator}$evaluationDirectoryFileName'),
+    evaluationDirectory,
+  );
 }
 
 /// 作業フォルダに、表紙を書いた評価レポートを覚えておく。
@@ -441,9 +444,21 @@ Future<void> rememberEvaluationReport({
 }) async {
   final directory = Directory(workspace);
   await directory.create(recursive: true);
-  await File(
-    '${directory.path}${Platform.pathSeparator}$evaluationReportFileName',
-  ).writeAsString(reportPath);
+  await _writeIfChanged(
+    File('${directory.path}${Platform.pathSeparator}$evaluationReportFileName'),
+    reportPath,
+  );
+}
+
+Future<void> _writeIfChanged(File file, String content) async {
+  try {
+    if (await file.exists() && await file.readAsString() == content) return;
+  } on FileSystemException {
+    // 読めない場合は通常どおり書き込む。
+  } on FormatException {
+    // 文字コードが不正な場合も書き直す。
+  }
+  await file.writeAsString(content);
 }
 
 /// 作業フォルダに覚えた評価レポート。無い、または消えているときは null。

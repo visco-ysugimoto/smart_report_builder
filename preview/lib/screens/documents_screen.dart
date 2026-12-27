@@ -308,6 +308,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         : '${evaluation.reportDirectory}|$reportName';
     if (_formCase != caseKey) {
       _formCase = caseKey;
+      if (!_writing) {
+        _notice = null;
+        _noticeDetail = null;
+        _noticeIsError = false;
+      }
       _formKey = GlobalKey<CoverFormPanelState>();
       _coverValues = null;
       _originalCover = null;
@@ -329,10 +334,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           else ...[
             Text('${l10n.evalReportName}: $reportName'),
             const SizedBox(height: 2),
-            Text(
-              '${l10n.evalDestination}: ${evaluation.reportDirectory}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            Tooltip(
+              message: evaluation.reportDirectory,
+              child: Text(
+                '${l10n.evalDestination}: ${evaluation.reportDirectory}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -421,7 +429,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                       ),
                     ),
                     Text(
-                      l10n.documentsEquipmentTarget(xlsmName),
+                      xlsmSnapshot.connectionState != ConnectionState.done &&
+                              xlsmPath == null
+                          ? (Localizations.localeOf(context).languageCode == 'en'
+                                ? 'Loading equipment list…'
+                                : '機器リストを読み込んでいます…')
+                          : l10n.documentsEquipmentTarget(xlsmName),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontSize: 12,
                         color: xlsmMissing ? scheme.error : null,

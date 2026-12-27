@@ -7,7 +7,10 @@
 
 from __future__ import annotations
 
+import math
+import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from lxml import etree
@@ -47,6 +50,9 @@ def load_fov_by_cam(xlsm_path: str | Path | None) -> dict[str, dict[str, str]]:
         return {}
     try:
         items = read_camera_fov(path)
+    except ValueError:
+        # 対象シートのないブックも、ファイルが変わるまでは読み直さない。
+        items = []
     except Exception:
         return {}
     out: dict[str, dict[str, str]] = {}
@@ -171,13 +177,79 @@ def _delete_shape(shape) -> None:
         parent.remove(element)
 
 
+_INFO_LINE = re.compile(r"^(カメラ[^：\s]*|レンズ[^：\s]*|検査視野|分解能|検査項目)[ \t\u3000]*：(.*)$")
+
+
+@lru_cache(maxsize=4)
+def _info_font(path: str):
+    from PIL import ImageFont
+
+    try:
+        return ImageFont.truetype(path, 110)
+    except OSError:
+        return None
+
+
+def _label_width(label: str, font_pt: float) -> float:
+    """PPTX の游ゴシックとプレビューのフォントの、どちらでも重ならない幅。"""
+    from .labels import font_path, text_width
+
+    width = text_width(label, font_pt)
+    paths = [font_path()]
+    windir = os.environ.get("WINDIR")
+    if windir:
+        paths.append(str(Path(windir) / "Fonts" / "YuGothM.ttc"))
+    for path in paths:
+        if path and Path(path).is_file():
+            f = _info_font(path)
+            if f is not None:
+                width = max(width, f.getlength(label) / 110 * font_pt)
+    return width
+
+
+def info_layout_text(text: str) -> str:
+    """タブで揃えた視野情報を、配置計算で従来使っていた文字列に戻す。"""
+    if "\t：" not in text:
+        return text
+    m = _INFO_LINE.match(text)
+    if not m:
+        return text
+    label, value = m.groups()
+    if label.startswith(("カメラ", "レンズ", "分解能")):
+        return f"{label}　：{value}"
+    return f"{label}：{value}"
+
+
+def _aligned_info_lines(lines: list[str], font_pt: float) -> list[tuple[str, float | None]]:
+    """空行で区切られたカメラごとのブロック内で、「：」を同じタブ位置に揃える。"""
+    out: list[tuple[str, float | None]] = [(line, None) for line in lines]
+    start = 0
+    while start < len(lines):
+        end = start
+        while end < len(lines) and lines[end]:
+            end += 1
+        matched = {}
+        for i in range(start, end):
+            m = _INFO_LINE.match(lines[i])
+            if m:
+                matched[i] = m.groups()
+        if matched:
+            longest = max(_label_width(label, font_pt) for label, _ in matched.values())
+            tab = float(math.ceil(longest + font_pt * 0.5))
+            for i, (label, value) in matched.items():
+                out[i] = (f"{label}\t：{value}", tab)
+        start = end + 1
+    return out
+
+
 def _write_plain_lines(shape, lines: list[str], font_pt: float) -> None:
     body = shape.text_frame._txBody
     properties = body.find(qn("a:bodyPr"))
     if properties is None:
         properties = etree.Element(qn("a:bodyPr"))
         body.insert(0, properties)
-    properties.set("wrap", "square")
+    # プレビューは 1 行のまま描く。枠より長い型名も折り返さず、配置側でその幅を避ける
+    properties.set("wrap", "none")
     for key in ("lIns", "tIns", "rIns", "bIns"):
         properties.set(key, "0")
     # autofit があると文字サイズが狂うので外す
@@ -195,7 +267,7 @@ def _write_plain_lines(shape, lines: list[str], font_pt: float) -> None:
     for paragraph in list(body.findall(qn("a:p"))):
         body.remove(paragraph)
     hundredths = str(int(round(font_pt * 100)))
-    for line in lines:
+    for line, tab in _aligned_info_lines(lines, font_pt):
         paragraph = etree.SubElement(body, qn("a:p"))
         ppr = etree.SubElement(paragraph, qn("a:pPr"))
         ppr.set("marL", "0")
@@ -206,6 +278,9 @@ def _write_plain_lines(shape, lines: list[str], font_pt: float) -> None:
         etree.SubElement(spc, qn("a:spcPts")).set("val", "0")
         spc = etree.SubElement(ppr, qn("a:spcAft"))
         etree.SubElement(spc, qn("a:spcPts")).set("val", "0")
+        if tab is not None:
+            tabs = etree.SubElement(ppr, qn("a:tabLst"))
+            etree.SubElement(tabs, qn("a:tab"), pos=str(int(Pt(tab))), algn="l")
         run = etree.SubElement(paragraph, qn("a:r"))
         run_properties = etree.SubElement(run, qn("a:rPr"))
         run_properties.set("lang", "ja-JP")

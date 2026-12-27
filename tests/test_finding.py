@@ -71,7 +71,10 @@ def test_empty_finding_is_kept_and_long_text_is_flagged_without_truncation(tmp_p
         for shape in Presentation(destination).slides[0].shapes
         if shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX
     )
-    assert box.text_frame.text == long_text
+    # 自動折り返しは編集可能な段落内の改行として出力し、文字はすべて残す。
+    assert len(box.text_frame.paragraphs) == 1
+    assert box.text_frame.text.replace("\v", "") == long_text
+    assert box.text_frame.text.split("\v") == placed.text_format["paragraphs"][0]
 
 
 def test_missing_text_frame_does_not_change_the_slide():

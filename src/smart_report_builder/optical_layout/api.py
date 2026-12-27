@@ -10,14 +10,18 @@
 from __future__ import annotations
 
 import os
+import threading
+from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .geometry import StageLayout, build_stage
+from .geometry import StageLayout, build_stage, light_xy_origin_point
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
-from .render_pptx import (PREFIX, _SvgParts, layout_region, duplicate_slide, find_slide, layout_slides,
-                          set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, unique_layout_name,
+from .topview import top_items
+from .render_pptx import (PREFIX, _SvgParts, move_portrait_template_samples, uses_portrait_right_angle, layout_region, right_angle_region, duplicate_slide, find_slide, layout_slides,
+                          set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, stage_number, unique_layout_name,
                           write_scene)
 from .scene import Scene, build_scene
 from .spec_reader import read_layout_spec
@@ -25,6 +29,8 @@ from .theme import LayoutTheme
 
 SVG_ROOT_ENV = "OPTICAL_LAYOUT_SVG_ROOT"
 DEFAULT_PORTRAIT = (540.0, 720.0, (7.0, 76.0, 525.0, 528.0))
+_region_cache: OrderedDict = OrderedDict()
+_region_lock = threading.Lock()
 
 
 def resolve_svg_root(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) -> Path:
@@ -44,7 +50,15 @@ def library(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) 
     root = str(resolve_svg_root(spec, svg_root).resolve())
     if root not in _LIBS:
         _LIBS[root] = PartLibrary(root)
+    else:
+        # 別プロセスのリスト同期で svg_cache が更新されても、同じセッションで拾う
+        _LIBS[root]._refresh_if_stale()
     return _LIBS[root]
+
+
+def clear_libraries() -> None:
+    """プロセス内の PartLibrary キャッシュを捨てる。"""
+    _LIBS.clear()
 
 
 def build_layout(spec: LayoutSpec, svg_root: str | Path | None = None) -> dict[str, StageLayout]:
@@ -110,7 +124,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
     out_path を省くと pptx_path に上書きする。前に描いた OL_ の図形は消してから描き直す。
     xlsm_path があれば、左上の視野情報(検査視野・分解能)を Slide_FOV と同じ表から埋める。
     """
-    from pptx import Presentation
+    from smart_report_builder.pptx_io import open_presentation, save_presentation
 
     from .camera_info import fill_layout_info_text, format_camera_info_text, load_fov_by_cam
 
@@ -122,7 +136,8 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         raise SpecError("カメラのあるステージがありません")
     lib = library(spec, svg_root)
     fov_by_cam = load_fov_by_cam(xlsm_path)
-    prs = Presentation(str(src))
+    title_numbers = _stage_title_numbers(spec, xlsm_path)
+    prs = open_presentation(src)
     sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
     names = slide_names or {}
     if isinstance(names, list):
@@ -155,13 +170,20 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
                 pool.append(slide)
             if not (slide_c_name(slide) or "").startswith("Slide_CAM_Layout"):
                 set_slide_c_name(slide, unique_layout_name(prs, idx))
-            set_stage_title(slide, idx)
+        set_stage_title(
+            slide,
+            title_numbers.get(st_name, idx),
+            duplicated=created,
+        )
         used.add(slide.slide_id)
         info = format_camera_info_text(spec.cameras_of(st_name), fov_by_cam)
         if info:
             fill_layout_info_text(slide, info)
+        move_portrait_template_samples(slide, sw, sh, stage)
         # 実スライドの範囲を使う(area_pt が残っていても視野テキスト下に固定しない)
         area, obst, arr = _region(slide, sw, sh, None)
+        if stage.pattern == "直角":
+            area, obst = right_angle_region(slide, sw, sh, area, obst, arr)
         scene = build_scene(lib, lay, area, sw, sh, stage.views, spec.scale, spec.show_settings, obstacles=obst,
                             arrangement=arr, show_lwd=spec.show_lwd, show_wd=spec.show_wd,
                             theme=LayoutTheme.from_dict(spec.appearance))
@@ -171,16 +193,111 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
                                    scene.notes))
     dst = Path(out_path) if out_path else src
     dst.parent.mkdir(parents=True, exist_ok=True)
-    prs.save(str(dst))
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix=".srb-pptx-", dir=dst.parent) as directory:
+        temporary = Path(directory) / dst.name
+        save_presentation(prs, temporary)
+        os.replace(temporary, dst)
     return results
+
+
+_stage_cache: dict[str, tuple] = {}
+
+
+def _workbook_stages(xlsm_path: str | Path | None) -> dict[str, str]:
+    """現在の機器リストから、カメラ ID ごとの ST 番号を読む。"""
+    if not xlsm_path:
+        return {}
+    path = Path(xlsm_path)
+    if not path.is_file():
+        return {}
+    try:
+        stat = path.stat()
+        key = str(path.resolve())
+        signature = (stat.st_mtime_ns, stat.st_size)
+        cached = _stage_cache.get(key)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        import openpyxl
+
+        from .spec_reader import read_equipment_columns
+
+        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True, keep_vba=False)
+        try:
+            cols, _notes = read_equipment_columns(wb)
+        finally:
+            wb.close()
+        mapping = {c["id"].lower(): c["stage"] for c in cols}
+    except Exception:
+        # 読めない機器リストでは、保存済みの配置仕様にある ST を使う。
+        return {}
+    if len(_stage_cache) >= 8:
+        _stage_cache.clear()
+    _stage_cache[key] = (signature, mapping)
+    return mapping
+
+
+def _stage_title_numbers(spec: LayoutSpec, xlsm_path: str | Path | None = None) -> dict[str, str]:
+    mapping = _workbook_stages(xlsm_path)
+    result: dict[str, str] = {}
+    for index, st in enumerate(spec.stages, 1):
+        cameras = spec.cameras_of(st.name)
+        actual = [mapping.get(c.id.lower()) for c in cameras]
+        if cameras and all(value for value in actual):
+            numbers = list(dict.fromkeys(stage_number(value) for value in actual))
+            if all(number is not None for number in numbers):
+                result[st.name] = "・".join(numbers)
+                continue
+        number = stage_number(st.name)
+        result[st.name] = number if number is not None else (st.name or str(index))
+    return result
+
+
+def _preview_layout_slide(prs, spec: LayoutSpec, stage: str):
+    st = spec.stage(stage)
+    if st.slide_name:
+        target = find_slide(prs, st.slide_name)
+        if target is not None:
+            return target
+    previous = slide_with_group(prs, f"{PREFIX}layout_{stage}")
+    if previous is not None:
+        return previous
+    slides = layout_slides(prs)
+    active = [s.name for s in spec.stages if spec.cameras_of(s.name)]
+    if stage in active:
+        # 他のステージが描画済みのスライドを避け、書き出しと同じ順で選ぶ。
+        layouts = {name: None for name in active}
+        used = set()
+        for name in active:
+            other = spec.stage(name)
+            chosen = find_slide(prs, other.slide_name) if other.slide_name else None
+            if chosen is None:
+                chosen = slide_with_group(prs, f"{PREFIX}layout_{name}")
+                if chosen is not None and chosen.slide_id in used:
+                    chosen = None
+            if chosen is None:
+                chosen = next(
+                    (s for s in slides if s.slide_id not in used and not _drawn_for_other(s, name, layouts)),
+                    None,
+                )
+            if name == stage:
+                return chosen or (slides[-1] if slides else None)
+            if chosen is not None:
+                used.add(chosen.slide_id)
+    return slides[0] if slides else None
 
 
 def _drawn_for_other(slide, stage: str, layouts) -> bool:
     """別のステージ(今回も描くもの)のグループがあるスライドは、そのステージ用に残す。"""
     for sh in slide.shapes:
         n = sh.name or ""
-        if n.startswith(f"{PREFIX}layout_") and n != f"{PREFIX}layout_{stage}" and n[len(PREFIX) + 7:] in layouts:
-            return True
+        for kind in ("layout_", "models_"):
+            prefix = f"{PREFIX}{kind}"
+            if n.startswith(prefix):
+                other = n[len(prefix):]
+                if other != stage and other in layouts:
+                    return True
     return False
 
 
@@ -200,16 +317,41 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
     sw, sh, area = DEFAULT_PORTRAIT
     obst, arr = [], None
     if template_pptx:
-        from pptx import Presentation
-        prs = Presentation(str(template_pptx))
-        sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
-        slides = layout_slides(prs)
-        target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
-        target = target or (slides[0] if slides else None)
-        if target is not None:
-            if info_text:
-                fill_layout_info_text(target, info_text)
-            area, obst, arr = _region(target, sw, sh, None)
+        from smart_report_builder.pptx_io import file_signature, preview_presentation
+
+        path = Path(template_pptx)
+        key = None
+        if path.is_file():
+            key = (
+                str(path.resolve()), file_signature(path),
+                slide_name or st.slide_name, info_text, st.pattern == "直角",
+                tuple(st.views or ["front"]), st.pattern,
+            )
+        with _region_lock:
+            cached = _region_cache.get(key) if key is not None else None
+            if cached is not None:
+                _region_cache.move_to_end(key)
+        if cached is not None:
+            sw, sh, area, obst, arr = deepcopy(cached)
+        else:
+            prs = preview_presentation(template_pptx)
+            sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
+            slides = layout_slides(prs)
+            target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
+            target = target or (slides[0] if slides else None)
+            if target is not None:
+                if info_text:
+                    fill_layout_info_text(target, info_text)
+                move_portrait_template_samples(target, sw, sh, st)
+                area, obst, arr = _region(target, sw, sh, None)
+                if st.pattern == "直角":
+                    area, obst = right_angle_region(target, sw, sh, area, obst, arr)
+            if key is not None and path.is_file() and file_signature(path) == key[1]:
+                with _region_lock:
+                    _region_cache[key] = deepcopy((sw, sh, area, obst, arr))
+                    _region_cache.move_to_end(key)
+                    while len(_region_cache) > 16:
+                        _region_cache.popitem(last=False)
     # area_pt はテンプレ無しのテスト用。テンプレがあるときはスライド実測を優先
     if st.area_pt and not template_pptx:
         area, obst, arr = _region(None, sw, sh, st.area_pt)
@@ -270,6 +412,23 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         spec, stage, template_pptx, svg_root, info_text=info_text, layout=lay,
     )
     data = layout_to_dict({stage: lay})["stages"][0]
+    data["stage_number"] = _stage_title_numbers(spec, xlsm_path)[stage]
+    tops = {item.owner: item for item in top_items(lib, lay, []) if item.name.endswith("_発光面")}
+    origin = lay.stage.light_xy_origin if lay.stage.light_xy_origin in ("work", "camera") else "work"
+    placed = {light.id: light for light in lay.lights}
+    for light in data.get("lights", []):
+        resolved = placed.get(light.get("id"))
+        if resolved is None or not resolved.ok:
+            continue
+        ox, oy = light_xy_origin_point(origin, resolved.spec, lay.cameras)
+        light["top_x_mm"] = _r(resolved.face[0] - ox)
+        item = tops.get(light.get("id"))
+        if item is not None:
+            light["top_y_mm"] = _r(item.y)
+            light["top_angle_deg"] = _r(item.rot)
+        else:
+            light["top_y_mm"] = _r(resolved.face[1] - oy)
+            light["top_angle_deg"] = _r(0.0 if resolved.spec.top_angle_deg is None else float(resolved.spec.top_angle_deg))
     data["scale_pt_per_mm"] = scene.scale
     data["area_pt"] = list(scene.area)
     data["slide_pt"] = [scene.slide_w, scene.slide_h]
@@ -307,9 +466,17 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
         background = None
         if template_pptx:
             st = spec.stage(stage)
+            number = _stage_title_numbers(spec, xlsm_path)[stage]
+            selection = (
+                stage,
+                number,
+                tuple((s.name, s.slide_name, bool(spec.cameras_of(s.name))) for s in spec.stages),
+            )
             background = template_background(
                 template_pptx, st.slide_name, scene.slide_w, scene.slide_h, px_per_pt,
                 allow_powerpoint=False, info_text=info_text,
+                stage_title=(selection, lambda prs: _preview_layout_slide(prs, spec, stage), number),
+                **({"portrait_stage": st} if uses_portrait_right_angle(st, scene.slide_w, scene.slide_h) else {}),
             )
         render_scene_png(scene, out_png, px_per_pt, background=background)
         data["png"] = str(out_png)
@@ -319,4 +486,5 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
 
 
 __all__ = ["read_layout_spec", "build_layout", "layout_to_dict", "fill_layout_slides", "layout_preview",
+           "clear_libraries",
            "stage_scene", "resolve_svg_root"]

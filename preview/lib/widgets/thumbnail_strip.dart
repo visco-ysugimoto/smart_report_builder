@@ -1,14 +1,15 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/export_issue_list.dart';
+import 'package:smart_report_preview/widgets/rebuild_cache.dart';
 
 class SlideSummary {
   SlideSummary({
@@ -89,16 +90,68 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   Map<String, SlideThumb> _thumbs = const {};
   String? _loadedFor;
   int _generation = 0;
+  String? _loadedProject;
+  String? _parsedJson;
+  List<SlideSummary> _parsedSlides = const [];
+
+  List<SlideSummary> _slidesFor(String? json) {
+    if (json == null) {
+      _parsedJson = null;
+      _parsedSlides = const [];
+      return _parsedSlides;
+    }
+    if (!identical(json, _parsedJson) && json != _parsedJson) {
+      _parsedSlides = List.unmodifiable(_parseSlides(json));
+      _parsedJson = json;
+    }
+    return _parsedSlides;
+  }
+
+  bool _thumbnailsAvailable = false;
+
+  bool _sameExceptActiveSlide(String? previous, String current) {
+    if (previous == null) return false;
+    try {
+      final a = decodeProjectJson(previous);
+      final b = decodeProjectJson(current);
+      if (a is! Map || b is! Map || a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (key == 'activeSlideId') {
+          if (!b.containsKey(key)) return false;
+          continue;
+        }
+        if (!b.containsKey(key) || !_sameJson(a[key], b[key])) return false;
+      }
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
 
   void _scheduleThumbnails(String? projectJson) {
     if (projectJson == null || projectJson == _loadedFor) return;
+    final previous = _loadedFor;
+    if (_thumbnailsAvailable && _sameExceptActiveSlide(previous, projectJson)) {
+      // 表示ページの切替だけでは、各ページの縮小図は変わらない。
+      _loadedFor = projectJson;
+      return;
+    }
     _loadedFor = projectJson;
+    _thumbnailsAvailable = false;
     final generation = ++_generation;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || generation != _generation) return;
       final raw = await AppScope.serviceOf(context).loadThumbnails();
       if (!mounted || generation != _generation || raw == null) return;
-      setState(() => _thumbs = SlideThumb.parseAll(raw));
+      _thumbnailsAvailable = true;
+      final next = SlideThumb.parseAll(raw);
+      for (final entry in next.entries.toList()) {
+        final old = _thumbs[entry.key];
+        if (old != null && _sameThumb(old, entry.value)) {
+          next[entry.key] = old;
+        }
+      }
+      setState(() => _thumbs = next);
     });
   }
 
@@ -106,7 +159,15 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
     final l10n = AppLocalizations.of(context);
-    final slides = _parseSlides(state.projectJson);
+    final slides = _slidesFor(state.projectJson);
+    if (_loadedProject != state.projectPath ||
+        (state.projectJson == null && _loadedFor != null)) {
+      _loadedProject = state.projectPath;
+      _loadedFor = null;
+      _thumbs = const {};
+      _thumbnailsAvailable = false;
+      _generation++;
+    }
     if (slides.length > 1 || slides.any((slide) => slide.kind != 'auto')) {
       _scheduleThumbnails(state.projectJson);
     }
@@ -308,7 +369,7 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
   List<SlideSummary> _parseSlides(String? json) {
     if (json == null) return const [];
     try {
-      final decoded = jsonDecode(json);
+      final decoded = decodeProjectJson(json);
       if (decoded is! Map) return const [];
       final assets = decoded['assets'];
       final names = <String, String>{
@@ -430,6 +491,27 @@ class _SlideTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return RebuildCache<_SlideTile>(
+      value: this,
+      dependencies: [
+        index,
+        slide.id,
+        slide.name,
+        slide.title,
+        slide.sourceNames,
+        slide.kind,
+        thumb,
+        selected,
+        issueCount,
+        canMoveUp,
+        canMoveDown,
+        canDelete,
+      ],
+      builder: _buildTile,
+    );
+  }
+
+  Widget _buildTile(BuildContext context, Latest<_SlideTile> latest) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final badge = switch (slide.kind) {
@@ -456,8 +538,8 @@ class _SlideTile extends StatelessWidget {
         child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
         borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        onSecondaryTapDown: (details) => _openMenuAt(context, details.globalPosition),
+        onTap: () => latest.value.onTap(),
+        onSecondaryTapDown: (details) => latest.value._openMenuAt(context, details.globalPosition),
         child: Container(
           padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
           decoration: BoxDecoration(
@@ -540,11 +622,17 @@ class _SlideTile extends StatelessWidget {
                           style: const TextStyle(fontSize: AppTheme.badgeSize),
                         ),
                       ),
-                    Text(
-                      titleText,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Tooltip(
+                      message: slide.sourceNames.isEmpty
+                          ? titleText
+                          : '$titleText\n${slide.sourceNames}',
+                      waitDuration: const Duration(milliseconds: 500),
+                      child: Text(
+                        titleText,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     Text(
                       slide.sourceNames.isEmpty ? slide.id : slide.sourceNames,
@@ -563,8 +651,8 @@ class _SlideTile extends StatelessWidget {
                 tooltip: l10n.slideMenuActions,
                 icon: const Icon(Icons.more_vert, size: 18),
                 padding: EdgeInsets.zero,
-                onSelected: onAction,
-                itemBuilder: (context) => _items(AppLocalizations.of(context)),
+                onSelected: (action) => latest.value.onAction(action),
+                itemBuilder: (context) => latest.value._items(AppLocalizations.of(context)),
               ),
             ],
           ),
@@ -659,4 +747,44 @@ class _ThumbImage extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _sameThumb(SlideThumb a, SlideThumb b) {
+  if (a.width != b.width ||
+      a.height != b.height ||
+      a.elements.length != b.elements.length) {
+    return false;
+  }
+  for (var i = 0; i < a.elements.length; i++) {
+    final x = a.elements[i];
+    final y = b.elements[i];
+    if (x.kind != y.kind ||
+        x.rect != y.rect ||
+        x.assetPath != y.assetPath ||
+        x.crop != y.crop) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameJson(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) || !_sameJson(entry.value, b[entry.key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

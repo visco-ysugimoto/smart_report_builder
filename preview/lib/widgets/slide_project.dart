@@ -1,4 +1,5 @@
-import 'dart:convert';
+import 'package:smart_report_preview/project_json.dart';
+
 
 /// プロジェクト JSON から 1 スライド分のタイトル・見解を読む（展開はしない）。
 class SlideProjectValues {
@@ -11,7 +12,7 @@ class SlideProjectValues {
 SlideProjectValues? slideProjectValues(String? projectJson, String? slideId) {
   if (projectJson == null || slideId == null) return null;
   try {
-    final decoded = jsonDecode(projectJson);
+    final decoded = decodeProjectJson(projectJson);
     if (decoded is! Map) return null;
     final slides = decoded['slides'];
     Map<String, Object?>? slide;
@@ -48,7 +49,7 @@ SlideProjectValues? slideProjectValues(String? projectJson, String? slideId) {
 String? firstSlideIdInProject(String? projectJson) {
   if (projectJson == null) return null;
   try {
-    final decoded = jsonDecode(projectJson);
+    final decoded = decodeProjectJson(projectJson);
     if (decoded is! Map) return null;
     final slides = decoded['slides'];
     if (slides is List && slides.isNotEmpty) {

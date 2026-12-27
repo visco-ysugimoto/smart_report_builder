@@ -199,8 +199,23 @@ function Invoke-SelfTest {
       ($listed -match 'newlisted') -and
       ($before -eq $after)
     )
-    $ok = $attOk -and $swapOk
-    @{ ok = [bool]$ok; attachment_ok = [bool]$attOk; swap_ok = [bool]$swapOk; files = $names } | ConvertTo-Json -Compress
+    $abortCache = Join-Path $root 'svg_cache_abort'
+    $abortStage = Join-Path $root 'svg_cache_abort.tmp_fail'
+    New-Item -ItemType Directory -Force -Path (Join-Path $abortCache 'cam_svg') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $abortStage 'cam_svg') | Out-Null
+    $abortKeep = Join-Path $abortCache 'cam_svg\keep_1.svg'
+    Set-Content -LiteralPath $abortKeep -Value '<svg id="keep"/>' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $abortStage 'cam_svg\partial_1.svg') -Value '<svg id="partial"/>' -Encoding utf8
+    $abortBefore = (Get-FileHash -LiteralPath $abortKeep).Hash
+    Remove-Item -LiteralPath $abortStage -Recurse -Force
+    $abortAfter = (Get-FileHash -LiteralPath $abortKeep).Hash
+    $abortOk = (
+      (Test-Path -LiteralPath $abortKeep) -and
+      ($abortBefore -eq $abortAfter) -and
+      (-not (Test-Path -LiteralPath (Join-Path $abortCache 'cam_svg\partial_1.svg')))
+    )
+    $ok = $attOk -and $swapOk -and $abortOk
+    @{ ok = [bool]$ok; attachment_ok = [bool]$attOk; swap_ok = [bool]$swapOk; abort_ok = [bool]$abortOk; files = $names } | ConvertTo-Json -Compress
     if (-not $ok) { exit 1 }
     exit 0
   } finally {

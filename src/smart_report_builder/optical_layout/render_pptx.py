@@ -8,7 +8,8 @@
      PowerPoint 2016 以降(Microsoft 365)は SVG の方を表示する(「図形に変換」で編集もできる)。
   PowerPoint が自分で SVG を貼ったときと同じ形。
 
-作った図形はすべて名前の先頭が「OL_」で、ステージごとに 1 つのグループ「OL_layout_<ステージ>」にまとめる。
+作った図形はすべて名前の先頭が「OL_」。レイアウト図は「OL_layout_<ステージ>」、機器ごとの型番テキストは
+「OL_models_<ステージ>」のグループにまとめる。
 もう一度実行すると、前に作った OL_ の図形を消してから作り直す(手で足した図形・テンプレートの図形は消さない)。
 """
 
@@ -17,7 +18,11 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import threading
+from contextvars import ContextVar
 from copy import deepcopy
+from functools import wraps
+from dataclasses import replace
 
 from lxml import etree
 from pptx.dml.color import RGBColor
@@ -85,6 +90,13 @@ def slide_with_group(prs, group_name: str):
     for s in prs.slides:
         if any(sh.name == group_name for sh in s.shapes):
             return s
+    # レイアウト図のグループだけを削除した場合も、残った型番テキストのグループから探す
+    layout_prefix = f"{PREFIX}layout_"
+    if group_name.startswith(layout_prefix):
+        models_name = f"{PREFIX}models_{group_name[len(layout_prefix):]}"
+        for s in prs.slides:
+            if any(sh.name == models_name for sh in s.shapes):
+                return s
     return None
 
 
@@ -131,16 +143,88 @@ def duplicate_slide(prs, slide):
     return dest
 
 
-def set_stage_title(slide, index: int) -> None:
-    """題名の「(ステージN)」の N をステージの番号に書き換える(書式は残す)。"""
-    for sh in slide.shapes:
-        if not sh.has_text_frame or LAYOUT_TITLE not in sh.text_frame.text:
+def stage_number(name) -> str | None:
+    """機器リストの ST 見出し(ST1、ST 2、ステージ3 など)から番号を取り出す。"""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", str(name or "")).strip()
+    match = re.fullmatch(r"(?:ST|ステージ)?\s*(\d+)", text, re.I)
+    return match.group(1) if match else None
+
+
+def set_stage_title(slide, index: int | str, *, duplicated: bool = False) -> None:
+    """題名のステージ番号を書き換える。分割された run と書式を保ち、手修正は残す。"""
+    from smart_report_builder.slide_metadata import read_metadata, write_metadata
+
+    saved = read_metadata(slide, "stage_title")
+    candidates = [
+        sh for sh in slide.shapes
+        if sh.has_text_frame and not (sh.name or "").startswith(PREFIX)
+    ]
+    if isinstance(saved, dict):
+        current = next((sh for sh in candidates if sh.shape_id == saved.get("shape_id")), None)
+        if current is None:
+            return
+        if current.text_frame.text != saved.get("text"):
+            if not duplicated:
+                return
+        candidates = [current]
+
+    for sh in candidates:
+        text = sh.text_frame.text
+        if LAYOUT_TITLE not in text:
             continue
+        standard = re.fullmatch(
+            r"\s*カメラレイアウト\s*(?:[（(]\s*ステージ\s*\d+\s*[）)])?\s*",
+            text,
+        )
+        if not standard:
+            # 利用者が書き換えた題名は保持する。
+            continue
+        changed = False
         for p in sh.text_frame.paragraphs:
-            for r in p.runs:
-                if re.search(r"ステージ\s*\d+", r.text):
-                    r.text = re.sub(r"ステージ\s*\d+", f"ステージ{index}", r.text)
-                    return
+            segments: list[list] = [[]]
+            for child in p._p:
+                if child.tag == qn("a:br"):
+                    segments.append([])
+                elif child.tag in (qn("a:r"), qn("a:fld")):
+                    node = child.find(qn("a:t"))
+                    if node is not None:
+                        segments[-1].append(node)
+            for nodes in segments:
+                joined = "".join(node.text or "" for node in nodes)
+                match = re.search(r"ステージ\s*(\d+)", joined)
+                if not match:
+                    continue
+                start, end = match.span(1)
+                offset = 0
+                inserted = False
+                for node in nodes:
+                    value = node.text or ""
+                    left, right = offset, offset + len(value)
+                    offset = right
+                    if right <= start or left >= end:
+                        continue
+                    before = value[:max(0, start - left)]
+                    after = value[min(len(value), end - left):]
+                    node.text = before + ("" if inserted else str(index)) + after
+                    inserted = True
+                changed = True
+                break
+            if changed:
+                break
+        if not changed and text.strip() == LAYOUT_TITLE:
+            # 横向きテンプレートの既定題名にはステージ番号がない。
+            runs = [r for p in sh.text_frame.paragraphs for r in p.runs]
+            if runs:
+                runs[-1].text = runs[-1].text.rstrip() + f" (ステージ{index})"
+                changed = True
+        if changed:
+            write_metadata(slide, "stage_title", {
+                "shape_id": sh.shape_id,
+                "text": sh.text_frame.text,
+            })
+            return
 
 
 def clear_generated(slide) -> int:
@@ -154,21 +238,51 @@ def clear_generated(slide) -> int:
 
 # ---------------------------------------------------------------- 描画範囲
 
+def _shape_wraps(shape) -> bool:
+    """テキスト枠が折り返すか。wrap=none のときだけ 1 行のまま右へはみ出す。"""
+    try:
+        body = shape.text_frame._txBody
+        props = body.find(qn("a:bodyPr"))
+        wrap = props.get("wrap") if props is not None else None
+    except Exception:
+        wrap = None
+    return wrap != "none"
+
+
+def _wrapped_row_count(text: str, size: float, inner_w: float) -> int:
+    if not text or inner_w <= 8.0 or text_width(text, size) <= inner_w:
+        return 1
+    rows, cur = 1, ""
+    for ch in text:
+        trial = cur + ch
+        if cur and text_width(trial, size) > inner_w:
+            rows += 1
+            cur = ch
+        else:
+            cur = trial
+    return rows
+
+
 def _text_bottom(shape) -> float:
     """テキストの下端の目安(pt)。大きな枠でも、文字の行数から見積もる。"""
     top = shape.top / 12700
     tf = shape.text_frame
-    lines = 0
     size_sum = 0.0
+    inner = max((shape.width or 0) / 12700 - 4.0, 8.0)
+    wraps = _shape_wraps(shape)
     for p in tf.paragraphs:
         sz = None
         for r in p.runs:
             if r.font.size:
                 sz = r.font.size.pt
         sz = sz or 14.0
-        lines += 1
-        size_sum += sz * 1.25
+        text = "".join(r.text for r in p.runs) or (p.text or "")
+        rows = _wrapped_row_count(text, sz, inner) if wraps else 1
+        size_sum += rows * sz * 1.25
     bottom_text = top + size_sum + 8
+    # 折り返しで枠より下へ出る文字も、図が重ならないよう下端に含める
+    if wraps and bottom_text > top + shape.height / 12700:
+        return bottom_text
     return min(top + shape.height / 12700, bottom_text)
 
 
@@ -235,13 +349,24 @@ def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[floa
                 continue
             if (x1 - x0) > slide_w * 0.3:          # 大きな枠: 左寄せの文字として幅を見積もる
                 tf = shp.text_frame
-                ins = (tf.margin_left or 91440) / 12700
+                ins = (tf.margin_left or 0) / 12700
                 wmax = 0.0
                 for p in tf.paragraphs:
                     t = "".join(r.text for r in p.runs)
+                    if (shp.name or "") == "カメラ視野情報" and "\t" in t:
+                        from .camera_info import info_layout_text
+
+                        # 表示上の「：」を揃えても、従来のレイアウト計算を保つ
+                        t = info_layout_text(t)
                     if t.strip():
                         wmax = max(wmax, text_width(t, _run_size(p)))
-                x1 = min(x1, x0 + ins + wmax * 1.06 + ins)
+                text_right = x0 + ins + wmax * 1.06 + 4.0
+                inner = max((x1 - x0) - 2.0 * ins, 8.0)
+                # 左寄せの本文は文字幅まで障害物を縮める。折り返さず枠より長い行だけ右へ広げる
+                if _shape_wraps(shp) and wmax > inner:
+                    x1 = x1
+                else:
+                    x1 = max(text_right, x0 + 20.0)
             y1 = _text_bottom(shp)
         out.append((x0, y0, x1, y1))
     return out
@@ -302,6 +427,89 @@ def layout_region(slide, slide_w: float, slide_h: float):
     return (L, top, W, bottom - top), [o for o in obst if o[3] > top], "columns"
 
 
+def uses_portrait_right_angle(stage, slide_w: float, slide_h: float) -> bool:
+    views = list(stage.views or ["front"])
+    if slide_h <= slide_w:
+        return False
+    if stage.pattern == "直角":
+        return "front" in views and ("top" in views or "rear" in views)
+    return ((stage.pattern or "並列") in ("並列", "対向(上下)", "対向(左右)", "V字")
+            and any(v in views for v in ("front", "top", "rear")))
+
+
+def move_portrait_template_samples(slide, slide_w: float, slide_h: float, stage) -> bool:
+    """カメラ情報に重なる縦型テンプレートの見本を、削除せずスライド外へ移す。"""
+    if slide is None or not uses_portrait_right_angle(stage, slide_w, slide_h):
+        return False
+    info = next((s for s in slide.shapes if (s.name or "") == "カメラ視野情報"), None)
+    if info is None or info.left is None or info.top is None:
+        return False
+    ib = (info.left, info.top, info.left + (info.width or 0), info.top + (info.height or 0))
+    moved = False
+    for shp in list(slide.shapes):
+        if shp.left is None or shp.top is None:
+            continue
+        is_label = ((shp.name or "") == "テキスト ボックス 43" and _plain(shp).strip() == "側面図"
+                    and shp.left < Pt(20))
+        is_group = ((shp.name or "") == "グループ化 6177" and shp._element.tag == qn("p:grpSp")
+                    and shp.left < Pt(20))
+        if not (is_label or is_group):
+            continue
+        if not (shp.left < ib[2] and ib[0] < shp.left + (shp.width or 0)
+                and shp.top < ib[3] and ib[1] < shp.top + (shp.height or 0)):
+            continue
+        right = max([int(Pt(slide_w))] + [
+            int(s.left + (s.width or 0)) for s in slide.shapes if s.left is not None
+        ])
+        shp.left = right + int(Pt(20))
+        moved = True
+    return moved
+
+
+def right_angle_region(slide, slide_w: float, slide_h: float, area, obst, arr):
+    """直角配置では、題名の帯の直下から使う。右上の「単位」などの文字は障害物として避ける。"""
+    if slide is None or arr != "columns":
+        return area, obst
+    L, T, W, H = area
+    header = 0.0
+    inherited = []
+    try:
+        layout = slide.slide_layout
+        containers = [layout.slide_master, layout]
+    except (AttributeError, KeyError):
+        return area, obst
+    for container in containers:
+        for shp in container.shapes:
+            if shp.top is None or shp.left is None or shp.is_placeholder:
+                continue
+            x0, y0 = shp.left / 12700.0, shp.top / 12700.0
+            x1 = x0 + (shp.width or 0) / 12700.0
+            y1 = y0 + (shp.height or 0) / 12700.0
+            if x1 <= x0 or y1 <= y0:
+                continue
+            if y0 <= 4.0 and y1 <= slide_h * 0.2:
+                header = max(header, y1)
+            else:
+                inherited.append((x0, y0, x1, y1))
+    if header <= 0.0:
+        return area, obst
+    all_obst = template_obstacles(slide, slide_w, slide_h)
+    band = slide_h * 0.12
+    for o in all_obst:
+        # 題名の帯から始まる文字は、帯の一部として下端を決める
+        if o[1] < header and o[3] - o[1] <= band:
+            header = max(header, o[3])
+    top = header + 4.0
+    if top >= T - 1.0:
+        return area, obst
+    bottom = T + H
+    expanded = list(obst)
+    for o in all_obst + inherited:
+        if o[3] > top and o[1] < T and tuple(o) not in [tuple(e) for e in expanded]:
+            expanded.append(o)
+    return (L, top, W, bottom - top), expanded
+
+
 # ---------------------------------------------------------------- 図形を書く
 
 class _SvgParts:
@@ -355,6 +563,10 @@ def _add_pic(shapes, slide, svgs: _SvgParts, p: Pic):
     svg_blip = etree.SubElement(ext, "{%s}svgBlip" % ASVG_NS, nsmap={"asvg": ASVG_NS})
     svg_blip.set("{%s}embed" % R_NS, rid)
     pic.rotation = p.rot
+    if p.flip:
+        xfrm = pic._element.spPr.find(qn("a:xfrm"))
+        if xfrm is not None:
+            xfrm.set("flipH", "1")
     pic.name = p.name
     return pic
 
@@ -452,12 +664,77 @@ def _add_text(shapes, t: Text):
     return tb
 
 
+def _add_model_texts(shapes, t: Text, used: set[str]) -> None:
+    """型番一覧を機器ごとのテキストボックスに分ける。PowerPoint の既定の行送りは文字サイズの 1.2 倍。"""
+    if t.rot or not t.wrap:
+        _add_text(shapes, t)
+        return
+    line_h = t.size * 1.2
+    row = 0
+    for i, line in enumerate(t.text.split("\n"), 1):
+        rows = _wrapped_row_count(line, t.size, t.w - 2.0)
+        m = re.match(r"^([^:：\s]+)[:：]", line)
+        if m and not line.startswith("…"):
+            base = f"{PREFIX}model_{m.group(1)}"
+        else:
+            base = f"{PREFIX}model_note_{i}"
+        name = base
+        n = 2
+        while name in used:
+            name = f"{base}_{n}"
+            n += 1
+        used.add(name)
+        y = t.y + row * line_h
+        _add_text(shapes, replace(t, name=name, text=line, y=y, h=rows * line_h))
+        row += rows
+
+
+_deferred_groups: ContextVar[dict | None] = ContextVar("srb_deferred_groups", default=None)
+_group_hook_lock = threading.Lock()
+_group_hook_installed = False
+
+
+def _defer_group_extents(function):
+    """図形を追加するたびの再計算を省き、グループごとに最後に一度だけ求める。"""
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        global _group_hook_installed
+        from pptx.shapes.shapetree import GroupShapes
+
+        with _group_hook_lock:
+            if not _group_hook_installed:
+                original = GroupShapes._recalculate_extents
+
+                def recalculate(self):
+                    pending = _deferred_groups.get()
+                    if pending is None:
+                        return original(self)
+                    pending[self._grpSp] = self
+
+                GroupShapes._recalculate_extents = recalculate
+                _group_hook_installed = True
+
+        pending: dict = {}
+        token = _deferred_groups.set(pending)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _deferred_groups.reset(token)
+            for group in pending:
+                group.recalculate_extents()
+
+    return wrapper
+
+
+@_defer_group_extents
 def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None:
     """シーンをスライドに書く。前に作った OL_ の図形は先に消す。"""
     clear_generated(slide)
     svgs = svgs or _SvgParts(prs)
     grp = slide.shapes.add_group_shape()
     grp.name = f"{PREFIX}layout_{scene.stage}"
+    models = []
     for it in scene.items:
         if isinstance(it, Pic):
             _add_pic(grp.shapes, slide, svgs, it)
@@ -466,4 +743,13 @@ def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None
         elif isinstance(it, Line):
             _add_line(grp.shapes, it)
         elif isinstance(it, Text):
-            _add_text(grp.shapes, it)
+            if it.kind == "settings":
+                models.append(it)
+            else:
+                _add_text(grp.shapes, it)
+    if models:
+        model_grp = slide.shapes.add_group_shape()
+        model_grp.name = f"{PREFIX}models_{scene.stage}"
+        used: set[str] = set()
+        for it in models:
+            _add_model_texts(model_grp.shapes, it, used)

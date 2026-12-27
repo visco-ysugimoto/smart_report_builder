@@ -38,6 +38,7 @@ class LayoutResult {
     this.titleFrame,
     this.titleFontPt,
     this.titleColor,
+    this.titleFormat,
   });
 
   static const supportedSchemaVersion = 1;
@@ -54,6 +55,7 @@ class LayoutResult {
   final SlideRect? titleFrame;
   final double? titleFontPt;
   final String? titleColor;
+  final Map<String, dynamic>? titleFormat;
 
   factory LayoutResult.fromJson(Map<String, dynamic> json) {
     final version = json['schemaVersion'];
@@ -103,6 +105,9 @@ class LayoutResult {
           ? null
           : _number(json, 'titleFontPt'),
       titleColor: json['titleColor'] as String?,
+      titleFormat: json['titleFormat'] is Map
+          ? Map<String, dynamic>.from(json['titleFormat'] as Map)
+          : null,
     );
   }
 
@@ -126,6 +131,7 @@ class LayoutResult {
       titleFrame: titleFrame,
       titleFontPt: titleFontPt,
       titleColor: titleColor,
+      titleFormat: titleFormat,
     );
   }
 
@@ -156,6 +162,7 @@ class LayoutResult {
       titleFrame: titleFrame,
       titleFontPt: titleFontPt,
       titleColor: titleColor,
+      titleFormat: titleFormat,
     );
   }
 }
@@ -185,6 +192,8 @@ class PlacedElement {
     this.strokeColor,
     this.fontColor,
     this.verdict,
+    this.textFormat,
+    this.imageBorder,
   });
 
   final String elementId;
@@ -207,12 +216,17 @@ class PlacedElement {
   final SlideRect? labelFrame;
   final double? fontPt;
   final String? renderedText;
+
   /// テキスト枠線 / 拡大枠線。`#RRGGBB`。テキストで null は枠なし。
   final String? strokeColor;
+
   /// 文字色。`#RRGGBB`。null は黒。
   final String? fontColor;
+
   /// 画像の判定。`OK` / `NG` / `hold`。
   final String? verdict;
+  final Map<String, dynamic>? textFormat;
+  final Map<String, dynamic>? imageBorder;
 
   PlacedElement copyWith({
     SlideRect? frame,
@@ -244,6 +258,8 @@ class PlacedElement {
       strokeColor: strokeColor,
       fontColor: fontColor,
       verdict: verdict,
+      textFormat: textFormat,
+      imageBorder: imageBorder,
     );
   }
 
@@ -286,6 +302,12 @@ class PlacedElement {
       strokeColor: json['strokeColor'] as String?,
       fontColor: json['fontColor'] as String?,
       verdict: json['verdict'] as String?,
+      textFormat: json['textFormat'] is Map
+          ? Map<String, dynamic>.from(json['textFormat'] as Map)
+          : null,
+      imageBorder: json['imageBorder'] is Map
+          ? Map<String, dynamic>.from(json['imageBorder'] as Map)
+          : null,
     );
   }
 }
@@ -343,33 +365,6 @@ class SlideRect {
 /// 枠の中で実際に画像が描かれている範囲。未割当のときは枠そのもの。
 SlideRect pictureBox(PlacedElement element) =>
     element.contentRect ?? element.frame;
-
-/// 見出しを含めた保存用の枠。移動はこの大きさのまま行う。
-SlideRect frameSlot(PlacedElement element) {
-  final image = element.frame;
-  final label = element.labelFrame;
-  if (label == null) return image;
-  final left = math.min(image.x, label.x);
-  final top = math.min(image.y, label.y);
-  final right = math.max(image.x + image.width, label.x + label.width);
-  final bottom = math.max(image.y + image.height, label.y + label.height);
-  return SlideRect(x: left, y: top, width: right - left, height: bottom - top);
-}
-
-/// 見えている画像の外側に、今の見出し帯を足す。
-///
-/// 見出しを除いた矩形を枠として保存すると、次の配置で見出しの分だけ画像が縮む。
-SlideRect slotAroundPicture(SlideRect picture, PlacedElement element) {
-  final label = element.labelFrame;
-  if (label == null || label.height <= 0) return picture;
-  final below = element.textAnchor == 'below';
-  return SlideRect(
-    x: picture.x,
-    y: below ? picture.y : picture.y - label.height,
-    width: picture.width,
-    height: picture.height + label.height,
-  );
-}
 
 /// 画像の縦横比を保ったまま、親の範囲の中で拡大・縮小する。
 SlideRect scalePicture(SlideRect box, SlideRect limit, double factor) {

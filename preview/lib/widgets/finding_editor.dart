@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/l10n/labels.dart';
@@ -10,6 +10,7 @@ import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_project.dart';
+import 'package:smart_report_preview/widgets/right_pane_tabs.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 
 /// 右ペイン: 展開時の差し込みテンプレ（タイトル / 見解）。
@@ -49,6 +50,19 @@ class _FindingEditorState extends State<FindingEditor> {
   String _seenCaption = '';
 
   @override
+  void initState() {
+    super.initState();
+    _titleFocus.addListener(_onFocusChanged);
+    _captionFocus.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (!_titleFocus.hasFocus && !_captionFocus.hasFocus) {
+      unawaited(_commit());
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppScope.stateOf(context);
@@ -67,6 +81,24 @@ class _FindingEditorState extends State<FindingEditor> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _titleFocus.removeListener(_onFocusChanged);
+    _captionFocus.removeListener(_onFocusChanged);
+    final state = _state;
+    final pending = _lastCommit;
+    if (state != null &&
+        pending != null &&
+        identical(state.pendingTemplateEdit, pending)) {
+      // 画面を閉じても、入力済みのテンプレートは反映する。
+      scheduleMicrotask(() async {
+        try {
+          if (identical(state.pendingTemplateEdit, pending)) {
+            await state.flushSlideEdit();
+          }
+        } catch (_) {
+          // エラーは AppState に表示され、未反映の入力は保持される。
+        }
+      });
+    }
     _title.dispose();
     _caption.dispose();
     _titleFocus.dispose();
@@ -88,9 +120,11 @@ class _FindingEditorState extends State<FindingEditor> {
     final showTemplate = focus == InspectorFocus.template;
     final showCaption =
         focus == InspectorFocus.template || focus == InspectorFocus.caption;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+    return SharedTokenPanel(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      selection: (slideId, state.selectedFrameId, focus),
+      child: RightPaneTabs(
+        master: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -163,6 +197,7 @@ class _FindingEditorState extends State<FindingEditor> {
                 controller: _title,
                 focusNode: _titleFocus,
                 tokens: titleTemplateTokens,
+                label: l10n.slideTitle,
                 onInserted: _schedule,
                 l10n: l10n,
               ),
@@ -180,23 +215,12 @@ class _FindingEditorState extends State<FindingEditor> {
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
-              Expanded(
-                child: ListView(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    SelectedFrameProperties(
-                      part: focus == InspectorFocus.heading
-                          ? SelectedPart.heading
-                          : SelectedPart.frame,
-                    ),
-                  ],
-                ),
+              SelectedFrameProperties(
+                part: focus == InspectorFocus.heading
+                    ? SelectedPart.heading
+                    : SelectedPart.frame,
               ),
-            if (focus == InspectorFocus.text)
-              const Expanded(
-                child: SingleChildScrollView(child: SelectedTextProperties()),
-              ),
+            if (focus == InspectorFocus.text) const SelectedTextProperties(),
             if (showCaption) ...[
               const SizedBox(height: 6),
               Row(
@@ -222,22 +246,21 @@ class _FindingEditorState extends State<FindingEditor> {
                 ],
               ),
               const SizedBox(height: 2),
-              Expanded(
-                child: TextField(
-                  key: const Key('finding-caption'),
-                  controller: _caption,
-                  focusNode: _captionFocus,
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: InputDecoration(hintText: captionHintText(l10n)),
-                  onChanged: (_) => _schedule(),
-                ),
+              TextField(
+                key: const Key('finding-caption'),
+                controller: _caption,
+                focusNode: _captionFocus,
+                minLines: 3,
+                maxLines: 8,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: InputDecoration(hintText: captionHintText(l10n)),
+                onChanged: (_) => _schedule(),
               ),
               TokenChips(
                 controller: _caption,
                 focusNode: _captionFocus,
                 tokens: captionTemplateTokens,
+                label: l10n.captionLabel,
                 onInserted: _schedule,
                 l10n: l10n,
               ),
@@ -364,7 +387,10 @@ class _FindingEditorState extends State<FindingEditor> {
               const SizedBox(height: 4),
               Text(
                 l10n.autosaveHint,
-                style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: AppTheme.badgeSize,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ],
           ],
@@ -383,7 +409,7 @@ class _FindingEditorState extends State<FindingEditor> {
     );
     if (projectJson == null) return fallback;
     try {
-      final decoded = jsonDecode(projectJson);
+      final decoded = decodeProjectJson(projectJson);
       if (decoded is! Map) return fallback;
       final found = _findCaption(decoded['contentMaster']);
       return found ?? fallback;
@@ -437,16 +463,51 @@ class _FindingEditorState extends State<FindingEditor> {
     return null;
   }
 
+  Future<void> Function()? _lastCommit;
+
   void _schedule() {
     _debounce?.cancel();
+    final state = AppScope.stateOf(context);
+    if (!state.hasOpenProject) return;
+    final service = AppScope.serviceOf(context);
+    final project = state.projectPath;
+    final title = _title.text;
+    final caption = _caption.text;
+    late final Future<void> Function() commit;
+    commit = () async {
+      if (!identical(state.pendingTemplateEdit, commit)) return;
+      _debounce?.cancel();
+      state.pendingTemplateEdit = null;
+      if (state.projectPath != project || !state.hasOpenProject) return;
+      try {
+        await service.setTemplates(
+          title: title,
+          caption: caption,
+          propagateError: true,
+        );
+      } catch (_) {
+        if (state.projectPath == project && state.hasOpenProject) {
+          state.pendingTemplateEdit ??= commit;
+        }
+        rethrow;
+      }
+    };
+    state.pendingTemplateEdit = commit;
+    _lastCommit = commit;
     _debounce = Timer(const Duration(seconds: 1), _commit);
   }
 
   Future<void> _commit() async {
-    if (!mounted) return;
     final state = _state;
-    if (state == null || !state.hasOpenProject) return;
-    final service = AppScope.serviceOf(context);
-    await service.setTemplates(title: _title.text, caption: _caption.text);
+    if (state == null) return;
+    if (_lastCommit == null ||
+        !identical(state.pendingTemplateEdit, _lastCommit)) {
+      return;
+    }
+    try {
+      await state.flushSlideEdit();
+    } catch (_) {
+      // setTemplates がエラーを AppState に表示する。
+    }
   }
 }

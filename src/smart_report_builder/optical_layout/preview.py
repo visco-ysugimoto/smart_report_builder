@@ -37,6 +37,8 @@ def _paste_pic(img: Image.Image, pic: Pic, px_per_pt: float) -> None:
     target_h = max(1, round(pic.h * px_per_pt))
     if part.size != (target_w, target_h):
         part = part.resize((target_w, target_h), Image.LANCZOS)
+    if pic.flip:
+        part = part.transpose(Image.FLIP_LEFT_RIGHT)
     if abs(pic.rot) > 0.01:
         part = part.rotate(-pic.rot, expand=True, resample=Image.BICUBIC)
     cx = round(pic.cx * px_per_pt - part.width / 2)

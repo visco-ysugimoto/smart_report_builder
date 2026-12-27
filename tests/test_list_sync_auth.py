@@ -9,17 +9,36 @@ from pathlib import Path
 from smart_report_builder.optical_layout.list_sync import (
     AUTH_MODE_INTERACTIVE,
     AUTH_MODE_WEBLOGIN,
+    DEFAULT_LIST_ID,
+    DEFAULT_LIST_NAME,
+    DEFAULT_LIST_SITE,
     USE_WEBLOGIN_MESSAGE,
     build_sync_command,
     final_cache_rels,
     friendly_connect_message,
     normalize_auth_mode,
+    resolve_list_id,
+    resolve_list_site,
     sync_script_path,
     visible_removed_rels,
 )
 
 
-def test_auth_mode_defaults_to_weblogin() -> None:
+TEAM_SITE = "https://viscotech.sharepoint.com/sites/ViSCOEvalutionReportTemplate"
+TEAM_LIST_ID = "e453bf9b-2ca0-4e73-b2f1-c222bb69f132"
+
+
+def test_default_site_list_and_auth_mode() -> None:
+    assert DEFAULT_LIST_SITE == TEAM_SITE
+    assert DEFAULT_LIST_ID == TEAM_LIST_ID
+    assert DEFAULT_LIST_NAME == "レポートテンプレート図形"
+    assert resolve_list_site("") == TEAM_SITE
+    assert resolve_list_id("") == TEAM_LIST_ID
+    assert resolve_list_id(DEFAULT_LIST_NAME) == DEFAULT_LIST_NAME
+    assert (
+        resolve_list_site("https://viscotech-my.sharepoint.com/personal/example")
+        == "https://viscotech-my.sharepoint.com/personal/example"
+    )
     assert normalize_auth_mode("") == AUTH_MODE_WEBLOGIN
     assert normalize_auth_mode("weblogin") == AUTH_MODE_WEBLOGIN
     assert normalize_auth_mode("Interactive") == AUTH_MODE_INTERACTIVE
@@ -114,6 +133,7 @@ def test_powershell_swap_selftest() -> None:
     assert payload["ok"] is True
     assert payload.get("attachment_ok") is True
     assert payload.get("swap_ok") is True
+    assert payload.get("abort_ok") is True
     files = set(payload["files"])
     assert "cam_svg/new_1.svg" in files
     assert "cable_svg/VT Digital通常.svg" in files

@@ -22,6 +22,8 @@ class BusyOverlay extends StatefulWidget {
 
 class _BusyOverlayState extends State<BusyOverlay> {
   Timer? _timer;
+  Timer? _showTimer;
+  bool _visible = false;
   int _elapsedSeconds = 0;
 
   @override
@@ -43,6 +45,12 @@ class _BusyOverlayState extends State<BusyOverlay> {
   void _startTimer() {
     _elapsedSeconds = 0;
     _timer?.cancel();
+    _showTimer?.cancel();
+    _visible = false;
+    // 短い処理で画面が点滅しないよう、表示だけ少し遅らせる。入力は直ちに止める。
+    _showTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted && widget.busy) setState(() => _visible = true);
+    });
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _elapsedSeconds++);
@@ -58,6 +66,9 @@ class _BusyOverlayState extends State<BusyOverlay> {
   void _stopTimer() {
     _timer?.cancel();
     _timer = null;
+    _showTimer?.cancel();
+    _showTimer = null;
+    _visible = false;
     _elapsedSeconds = 0;
   }
 
@@ -68,7 +79,13 @@ class _BusyOverlayState extends State<BusyOverlay> {
   return Stack(
       children: [
         widget.child,
-        if (widget.busy)
+        if (widget.busy && !_visible)
+          const Positioned.fill(
+            child: AbsorbPointer(
+              child: SizedBox.expand(),
+            ),
+          ),
+        if (widget.busy && _visible)
           Positioned.fill(
             child: AbsorbPointer(
               child: ColoredBox(

@@ -219,6 +219,7 @@ class ExpandScreen extends StatelessWidget {
                             padding: const EdgeInsets.all(8),
                               child: SlideCanvas(
                                 key: const Key('expand-canvas'),
+                                fitWarnings: 'expand',
                                 result: state.result,
                                 zoomResetId: state.selectedSlideId,
                                 selectedFrameId: state.selectedFrameId,
