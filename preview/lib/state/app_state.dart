@@ -21,6 +21,32 @@ enum SelectedPart { frame, heading }
 class AppState extends ChangeNotifier {
   AppState();
 
+  int _notificationBatchDepth = 0;
+  bool _notificationPending = false;
+
+  /// 読み込んだプロジェクトを反映する間は、途中の状態で画面を再描画しない。
+  void beginNotificationBatch() {
+    _notificationBatchDepth++;
+  }
+
+  void endNotificationBatch() {
+    assert(_notificationBatchDepth > 0);
+    _notificationBatchDepth--;
+    if (_notificationBatchDepth == 0 && _notificationPending) {
+      _notificationPending = false;
+      super.notifyListeners();
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_notificationBatchDepth > 0) {
+      _notificationPending = true;
+      return;
+    }
+    super.notifyListeners();
+  }
+
   Future<void> Function()? _pendingSlideEdit;
   Future<void> Function()? get pendingSlideEdit => _pendingSlideEdit;
   set pendingSlideEdit(Future<void> Function()? value) {
@@ -877,7 +903,11 @@ class AppState extends ChangeNotifier {
         }
         if (images != null) {
           groups ??= List<LibraryGroup>.of(source.groups);
-          groups[g] = LibraryGroup(id: group.id, label: group.label, images: images);
+          groups[g] = LibraryGroup(
+            id: group.id,
+            label: group.label,
+            images: images,
+          );
         }
       }
       if (groups == null) continue;

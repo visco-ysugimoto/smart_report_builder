@@ -151,6 +151,7 @@ class ReportService {
     final pptxPath = _joinPath(directory, 'report.pptx');
     final python = _requirePython(directory);
     _state.setBusy(true, status: _l.openingProject);
+    var batching = false;
     try {
       await reportSession.open(
         pythonExecutable: python,
@@ -158,6 +159,8 @@ class ReportService {
         layoutPath: layoutPath,
         pptxPath: pptxPath,
       );
+      _state.beginNotificationBatch();
+      batching = true;
       _state.setProject(
         directory: directory,
         projectPath: projectPath,
@@ -178,7 +181,11 @@ class ReportService {
       _state.setError(exc.toString());
       rethrow;
     } finally {
-      _state.setBusy(false);
+      try {
+        _state.setBusy(false);
+      } finally {
+        if (batching) _state.endNotificationBatch();
+      }
     }
   }
 
@@ -1528,7 +1535,9 @@ class ReportService {
     }
     var projectJson = reportSession.projectJson;
     final previousJson = _state.projectJson;
-    if (projectJson != null && previousJson != null && projectJson == previousJson) {
+    if (projectJson != null &&
+        previousJson != null &&
+        projectJson == previousJson) {
       projectJson = previousJson;
     }
     _state.updateDocuments(

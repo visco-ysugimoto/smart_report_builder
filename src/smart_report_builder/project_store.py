@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -82,12 +85,102 @@ def load_layout_result(path: str | Path) -> LayoutResult:
     return layout_result_from_dict(_read_json_object(Path(path)))
 
 
+class _OpeningPaths:
+    """同じフォルダの素材を、開く処理の間だけまとめて解決する。"""
+
+    def __init__(self) -> None:
+        self.seen: set[Path] = set()
+        self.directories: dict[Path, dict[str, Path] | None] = {}
+        self.resolved: set[str] = set()
+        self.project_dirs: dict[Path, Path] = {}
+
+    def resolve(self, path: Path) -> Path:
+        if os.name != "nt" or not path.is_absolute():
+            return path.resolve()
+        name = path.name
+        if (
+            not name
+            or name in {".", ".."}
+            or ":" in name
+            or name.endswith((".", " "))
+            or str(path).startswith("\\\\?\\")
+        ):
+            return path.resolve()
+        parent = path.parent
+        if parent not in self.seen:
+            self.seen.add(parent)
+            return path.resolve()
+        if parent not in self.directories:
+            entries: dict[str, Path] | None = {}
+            try:
+                resolved_parent = parent.resolve()
+                folded: dict[str, Path | None] = {}
+                with os.scandir(resolved_parent) as iterator:
+                    for count, entry in enumerate(iterator):
+                        if count >= 20000:
+                            entries = None
+                            break
+                        info = entry.stat(follow_symlinks=False)
+                        attributes = getattr(info, "st_file_attributes", 0)
+                        key = entry.name.lower()
+                        candidate = resolved_parent / entry.name
+                        if (
+                            attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                            or not stat.S_ISREG(info.st_mode)
+                            or len(str(candidate)) >= 260
+                            or key in folded
+                        ):
+                            folded[key] = None
+                        else:
+                            folded[key] = candidate
+                if entries is not None:
+                    entries = {
+                        key: value
+                        for key, value in folded.items()
+                        if value is not None
+                    }
+            except (OSError, ValueError):
+                entries = None
+            self.directories[parent] = entries
+        entries = self.directories[parent]
+        if entries is not None:
+            found = entries.get(name.lower())
+            # Windows と Python で大文字小文字の扱いが異なる文字は個別に解決する。
+            if found is not None and (name == found.name or (name.isascii() and found.name.isascii())):
+                return found
+        return path.resolve()
+
+    def project_directory(self, directory: Path) -> Path:
+        resolved = self.project_dirs.get(directory)
+        if resolved is None:
+            resolved = directory.resolve()
+            self.project_dirs[directory] = resolved
+        return resolved
+
+
+_opening_paths: ContextVar[_OpeningPaths | None] = ContextVar("opening_paths", default=None)
+
+
+@contextmanager
+def reuse_opening_paths():
+    token = _opening_paths.set(_OpeningPaths())
+    try:
+        yield
+    finally:
+        _opening_paths.reset(token)
+
+
 def _to_stored_path(asset_path: str, project_dir: Path) -> str:
     source = Path(asset_path)
     if not source.is_absolute():
         return source.as_posix()
     try:
-        relative = os.path.relpath(source.resolve(), project_dir.resolve())
+        cache = _opening_paths.get()
+        if cache is None:
+            relative = os.path.relpath(source.resolve(), project_dir.resolve())
+        else:
+            resolved = source if asset_path in cache.resolved else cache.resolve(source)
+            relative = os.path.relpath(resolved, cache.project_directory(project_dir))
     except (OSError, ValueError):
         return str(source)
     return Path(relative).as_posix()
@@ -97,7 +190,12 @@ def _from_stored_path(stored: str, project_dir: Path) -> str:
     path = Path(stored)
     if path.is_absolute():
         return str(path)
-    return str((project_dir / path).resolve())
+    cache = _opening_paths.get()
+    if cache is None:
+        return str((project_dir / path).resolve())
+    resolved = str(cache.resolve(project_dir / path))
+    cache.resolved.add(resolved)
+    return resolved
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:

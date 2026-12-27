@@ -37,6 +37,7 @@ from smart_report_builder.layout import layout_slide
 from smart_report_builder.models import Project, layout_result_to_dict, project_to_dict
 from smart_report_builder.project_store import (
     project_from_stored_dict,
+    reuse_opening_paths,
     _to_stored_path,
     load_project,
     save_layout_result,
@@ -140,6 +141,26 @@ class EditSession:
         self._loaded_paths: dict[tuple[Path, str], str] = {}
 
     def open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> None:
+        with reuse_opening_paths():
+            self._open(project_path, layout_path, pptx_path)
+
+    def open_reply(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> dict[str, Any]:
+        with reuse_opening_paths():
+            payload = self._open(project_path, layout_path, pptx_path)
+        # 開いた直後の応答は、保存済み状態として作った同じデータを返す。
+        return {
+            "ok": True,
+            "code": 0,
+            "stdout": "opened\n",
+            "stderr": "",
+            "dirty": False,
+            "canUndo": bool(self.undo),
+            "canRedo": bool(self.redo),
+            "project": payload,
+            "layout": self._layout_payload(),
+        }
+
+    def _open(self, project_path: str, layout_path: str | None, pptx_path: str | None) -> dict[str, Any] | None:
         self._bind()
         self.active = False
         self._layout_cache.clear()
@@ -157,8 +178,10 @@ class EditSession:
         self.redo = [roi_edit._decode(item) for item in history["redo"]]
         self.result = layout_slide(self.project)
         self._store_active_layout(self.result)
-        self.saved_token = self._token()
+        payload = self._project_payload()
+        self.saved_token = b"" if payload is None else _encode_payload(payload)
         self.active = True
+        return payload
 
     def dirty(self) -> bool:
         if not self.active or self.project is None:
@@ -541,12 +564,11 @@ def serve() -> int:
 def _dispatch(session: EditSession, request: dict[str, Any]) -> dict[str, Any]:
     operation = request.get("op")
     if operation == "open":
-        session.open(
+        return session.open_reply(
             str(request["project"]),
             request.get("layout"),
             request.get("pptx"),
         )
-        return session.reply(0, "opened\n", "")
     if operation == "run":
         args = request.get("args") or []
         return session.run([str(item) for item in args])

@@ -98,6 +98,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       widget.svgRoot,
     ].join('\u0000');
   }
+
   final Map<String, TextEditingController> _fields = {};
   final TransformationController _previewTransform = TransformationController();
   String? _resolvedSpecPath;
@@ -706,6 +707,58 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     return spec.stageNamed(name);
   }
 
+  Widget? _cachedForm;
+  Widget? _cachedStages;
+  final Map<bool, Widget> _cachedPreviews = {};
+
+  void _invalidateCameraContent() {
+    _cachedForm = null;
+    _cachedStages = null;
+    _cachedPreviews.clear();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    _invalidateCameraContent();
+    super.setState(fn);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _invalidateCameraContent();
+  }
+
+  @override
+  void didUpdateWidget(covariant CameraLayoutScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 遷移ボタンだけの変更では、入力欄とプレビューを再利用する。
+    if (oldWidget.reportDirectory != widget.reportDirectory ||
+        oldWidget.reportPath != widget.reportPath ||
+        oldWidget.xlsmPath != widget.xlsmPath ||
+        oldWidget.svgRoot != widget.svgRoot ||
+        oldWidget.pythonExecutable != widget.pythonExecutable ||
+        oldWidget.run != widget.run ||
+        oldWidget.initialSpec != widget.initialSpec ||
+        oldWidget.settings != widget.settings ||
+        oldWidget.embedded != widget.embedded) {
+      _invalidateCameraContent();
+    }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _invalidateCameraContent();
+  }
+
+  Widget _cachedPreviewPane(AppLocalizations l10n, {bool notesBelow = false}) {
+    return _cachedPreviews.putIfAbsent(
+      notesBelow,
+      () => _previewPane(l10n, notesBelow: notesBelow),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -745,7 +798,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _StageList(
+                    _cachedStages ??= _StageList(
                       stages: spec.stages,
                       selected: _stageName,
                       onSelect: (name) => unawaited(_selectStage(name)),
@@ -789,7 +842,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       if (!widget.canContinue) return l10n.layoutNextNeedsWrite;
       return null;
     }();
-    final form = AbsorbPointer(
+    final form = _cachedForm ??= AbsorbPointer(
       absorbing: !canEdit,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -825,7 +878,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     const VerticalDivider(width: 1),
                     Expanded(
                       flex: 9,
-                      child: _previewPane(l10n, notesBelow: true),
+                      child: _cachedPreviewPane(l10n, notesBelow: true),
                     ),
                   ],
                 );
@@ -834,7 +887,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                 children: [
                   Expanded(flex: 2, child: form),
                   const Divider(height: 1),
-                  Expanded(flex: 3, child: _previewPane(l10n)),
+                  Expanded(flex: 3, child: _cachedPreviewPane(l10n)),
                 ],
               );
             },
