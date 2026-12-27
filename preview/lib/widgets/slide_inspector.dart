@@ -280,25 +280,6 @@ class _SlideInspectorState extends State<SlideInspector> {
                   ),
                 ),
             ],
-            if (focus == InspectorFocus.image ||
-                focus == InspectorFocus.heading)
-              SelectedFrameProperties(
-                part: focus == InspectorFocus.heading
-                    ? SelectedPart.heading
-                    : SelectedPart.frame,
-              ),
-            if (focus == InspectorFocus.text) const SelectedTextProperties(),
-            if (showTemplate) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('inspector-add-text'),
-                onPressed: state.busy
-                    ? null
-                    : () => service.addFreeText(slideId: slideId),
-                icon: const Icon(Icons.text_fields, size: 16),
-                label: Text(l10n.addText),
-              ),
-            ],
             if (focus == InspectorFocus.heading &&
                 !allSlides &&
                 frameId != null &&
@@ -332,6 +313,25 @@ class _SlideInspectorState extends State<SlideInspector> {
                         slideId: slideId,
                         target: 'zoom:$frameId',
                       ),
+              ),
+            ],
+            if (focus == InspectorFocus.image ||
+                focus == InspectorFocus.heading)
+              SelectedFrameProperties(
+                part: focus == InspectorFocus.heading
+                    ? SelectedPart.heading
+                    : SelectedPart.frame,
+              ),
+            if (focus == InspectorFocus.text) const SelectedTextProperties(),
+            if (showTemplate) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('inspector-add-text'),
+                onPressed: state.busy
+                    ? null
+                    : () => service.addFreeText(slideId: slideId),
+                icon: const Icon(Icons.text_fields, size: 16),
+                label: Text(l10n.addText),
               ),
             ],
             if (showTemplate) ...[

@@ -122,6 +122,44 @@ def _layout_slide(project: Project) -> LayoutResult:
         ]
         del violations[violation_count:]
         _apply_rois(elements, project, image_assets, violations, note_bounds, preserve_zoom=True)
+    reset_groups = _reset_image_groups(project.content_master.root)
+    if reset_groups:
+        saved = [
+            (frame, frame.free_rect, frame.free_rect_image_only, frame.auto_placement)
+            for group in reset_groups
+            for frame in group.children
+            if isinstance(frame, ImageFrameNode)
+        ]
+        try:
+            for frame, _, _, _ in saved:
+                frame.free_rect = None
+                frame.free_rect_image_only = False
+                frame.auto_placement = False
+            automatic = _layout_slide(project)
+        finally:
+            for frame, rect, only, auto in saved:
+                frame.free_rect = rect
+                frame.free_rect_image_only = only
+                frame.auto_placement = auto
+        reset_ids = {
+            frame.id for frame, rect, _, auto in saved if auto and rect is not None
+        }
+        automatic_images = {
+            e.element_id: e
+            for e in automatic.elements
+            if e.kind == "image_frame" and e.element_id in reset_ids
+        }
+        elements[:] = [
+            automatic_images.get(e.element_id, e) if e.kind == "image_frame" else e
+            for e in elements
+            if e.kind not in _OVERLAY_KINDS
+        ]
+        # ROI の表示を、戻した画像の位置に合わせて作り直す。
+        del violations[violation_count:]
+        _apply_rois(
+            elements, project, image_assets, violations, note_bounds,
+            preserve_zoom=True,
+        )
     _render_heading_templates(project, elements)
     _annotate_geometry(elements, design, violations)
     title_text = project.slide.title.strip()
@@ -551,6 +589,21 @@ def _place_grid(
         )
         _place(child, child_rect, assets, bindings, elements, violations, image_assets, rect)
     _place_overlays(overlays, rect, bindings, elements)
+
+
+def _reset_image_groups(node: Element) -> list[StackNode | GridNode]:
+    found: list[StackNode | GridNode] = []
+    if isinstance(node, (StackNode, GridNode)):
+        if _is_free_canvas(node) and any(
+            isinstance(child, ImageFrameNode)
+            and child.auto_placement
+            and child.free_rect is not None
+            for child in node.children
+        ):
+            found.append(node)
+        for child in node.children:
+            found.extend(_reset_image_groups(child))
+    return found
 
 
 def _is_free_canvas(node: StackNode | GridNode) -> bool:

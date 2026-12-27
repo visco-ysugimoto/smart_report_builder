@@ -63,6 +63,7 @@ class MasterSlideScreen extends StatelessWidget {
                             padding: const EdgeInsets.all(8),
                               child: SlideCanvas(
                                 key: const Key('master-canvas'),
+                                fitWarnings: 'master',
                                 result: state.result,
                                 zoomResetId: state.selectedSlideId ?? 'master',
                                 selectedFrameId: state.selectedFrameId,

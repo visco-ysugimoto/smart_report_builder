@@ -1392,6 +1392,29 @@ class ReportService {
     }
   }
 
+  /// 選択した画像枠だけを自動配置へ戻す。
+  Future<void> resetImagePlacement({
+    required String frameId,
+    String? slideId,
+  }) async {
+    if (!_state.hasOpenProject) return;
+    final projectPath = _state.projectPath!;
+    await _flushPendingGeometryNow();
+    await _state.flushSlideEdit();
+    if (_state.projectPath != projectPath) {
+      throw const FormatException('プロジェクトが切り替わりました');
+    }
+    final python = _requirePython(_state.projectDirectory!);
+    final res = await reportSession.run(python, [
+      'reset-image-placement',
+      projectPath,
+      frameId,
+      if (slideId != null && slideId.isNotEmpty) ...['--slide', slideId],
+    ]);
+    await _refresh();
+    _throwOnError(res, '画像の配置を初期化できませんでした');
+  }
+
   /// 拡大枠が、どの画像枠を拡大するかを決める。
   Future<void> linkZoomSource({
     required String zoomFrameId,
@@ -1403,6 +1426,17 @@ class ReportService {
           slideId ?? _state.selectedSlideId ?? _firstSlideId() ?? 'slide-1',
       zoomFrom: (zoomFrameId, sourceFrameId),
     );
+  }
+
+  /// 入力中の内容を確定させずに、全ページの収まりを確認する。
+  Future<Map<String, dynamic>> checkPageFit() async {
+    if (!_state.hasOpenProject) {
+      throw const FormatException('プロジェクトを開いていません');
+    }
+    return reportSession.textFormat({
+      'action': 'check',
+      'project': _state.projectPath!,
+    });
   }
 
   Future<Map<String, dynamic>> textFormat(Map<String, Object?> request) async {

@@ -135,6 +135,9 @@ class _Service extends Fake implements ReportService {
   }
 
   @override
+  Future<Map<String, dynamic>> checkPageFit() => textFormat({'action': 'check'});
+
+  @override
   Future<void> activateSlide(String slideId) async {
     state.selectSlide(slideId);
   }
@@ -286,8 +289,27 @@ void main() {
   });
 
   testWidgets('全ページ確認から該当ページへ移動する', (tester) async {
-    await pump(tester, const FindingEditor());
-    await tap(tester, 'format-check-all');
+    await pump(
+      tester,
+      Row(
+        children: [
+          Expanded(
+            child: Builder(
+              builder: (context) => SlideCanvas(
+                result: AppScope.stateOf(context).result,
+                fitWarnings: 'master',
+              ),
+            ),
+          ),
+          const SizedBox(width: 260, child: FindingEditor()),
+        ],
+      ),
+      canvas: true,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('format-check-all')), findsNothing);
+    await tap(tester, 'canvas-violations');
     expect(find.byKey(const Key('format-check-dialog')), findsOneWidget);
     await tap(tester, 'format-issue:0');
     expect(state.selectedSlideId, 's2');

@@ -279,6 +279,7 @@ def set_image_frame_rect(
         target.free_rect = Rect(0, 0, 1, 1)
     target.free_rect = Rect(x, y, width, height)
     target.free_rect_image_only = True
+    target.auto_placement = False
     return element_id
 
 

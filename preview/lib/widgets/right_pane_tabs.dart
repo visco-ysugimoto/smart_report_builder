@@ -8,6 +8,7 @@ import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
 import 'package:smart_report_preview/widgets/image_border.dart';
+import 'package:smart_report_preview/widgets/image_placement_reset.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_project.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
@@ -100,6 +101,34 @@ class RightPaneTabs extends StatefulWidget {
   final bool master;
 
   static _Navigation? _pending;
+  static final Set<_RightPaneTabsState> _mounted = {};
+
+  static Future<void> openFitIssue(
+    AppState state,
+    Map issue, {
+    required bool master,
+  }) async {
+    for (final pane in _mounted) {
+      if (pane.mounted &&
+          pane.widget.master == master &&
+          identical(AppScope.stateOf(pane.context), state)) {
+        await pane._goTo(issue);
+        return;
+      }
+    }
+    // 右欄がない場合も、該当ページと要素を選択する。
+    final slide = '${issue['slideId']}';
+    state.selectSlide(slide);
+    final target = '${issue['target']}';
+    final kind = target.split(':').first;
+    final id = target.contains(':')
+        ? target.substring(target.indexOf(':') + 1)
+        : null;
+    state.selectFrame(
+      kind == 'title' ? null : id,
+      part: kind == 'heading' ? SelectedPart.heading : SelectedPart.frame,
+    );
+  }
 
   @override
   State<RightPaneTabs> createState() => _RightPaneTabsState();
@@ -117,6 +146,7 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
   @override
   void initState() {
     super.initState();
+    RightPaneTabs._mounted.add(this);
     final pending = RightPaneTabs._pending;
     if (pending != null && !widget.master) {
       RightPaneTabs._pending = null;
@@ -151,6 +181,12 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
   }
 
   bool _navigating = false;
+
+  @override
+  void dispose() {
+    RightPaneTabs._mounted.remove(this);
+    super.dispose();
+  }
 
   void _showContent() {
     if (mounted && _tab != 0) setState(() => _tab = 0);
@@ -446,100 +482,6 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
     );
   }
 
-  Future<void> _check() async {
-    final state = AppScope.stateOf(context);
-    final service = AppScope.serviceOf(context);
-    if (!state.hasOpenProject || _working) return;
-    setState(() {
-      _working = true;
-      _error = null;
-    });
-    Map<String, dynamic>? data;
-    try {
-      data = await service.textFormat({'action': 'check'});
-    } catch (error) {
-      if (mounted) setState(() => _error = _errorText(error));
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-    if (data == null || !mounted) return;
-    final issues = data['issues'] as List? ?? const [];
-    final pages = {for (final issue in issues) _map(issue)['slideId']};
-    final selected = await showDialog<Map>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('format-check-dialog'),
-        title: const Text('全ページの収まり確認'),
-        content: SizedBox(
-          width: 560,
-          height: issues.isEmpty ? 80 : 420,
-          child: issues.isEmpty
-              ? Text('全${data!['pages']}ページで、差し込み後の文章は枠に収まっています。')
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '全${data!['pages']}ページ中、${pages.length}ページに確認が必要な箇所があります。'
-                      '文字の縮小や文章の省略は行っていません。',
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: ListView.separated(
-                        itemCount: issues.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (context, index) {
-                          final issue = _map(issues[index]);
-                          return ListTile(
-                            key: Key('format-issue:$index'),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 4,
-                            ),
-                            title: Text(
-                              '${issue['page']}ページ　${issue['name']}'
-                              '${issue['individual'] == true ? '（個別修正あり）' : ''}',
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final message
-                                    in (issue['messages'] as List? ?? const []))
-                                  Text('$message'),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${issue['text']}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            trailing: const Text('このページを調整'),
-                            onTap: () => Navigator.pop(context, issue),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('閉じる'),
-          ),
-        ],
-      ),
-    );
-    if (selected != null && mounted) {
-      await _goTo(selected);
-    }
-  }
-
   Future<void> _goTo(Map issue) async {
     final state = AppScope.stateOf(context);
     final service = AppScope.serviceOf(context);
@@ -719,23 +661,6 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
                   style: TextStyle(color: scheme.error, fontSize: 12),
                 ),
               ),
-            const SizedBox(height: 4),
-            OutlinedButton.icon(
-              key: const Key('format-check-all'),
-              onPressed: state.hasOpenProject && !state.busy && !_working
-                  ? _check
-                  : null,
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-              icon: const Icon(Icons.fact_check_outlined, size: 16),
-              label: const Text(
-                '全ページの収まりを確認',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
           ],
         ),
       ),
@@ -1193,6 +1118,14 @@ class _RightPaneTabsState extends State<RightPaneTabs> {
             '画像の表示寸法：${_num(image.width)} × ${_num(image.height)} pt\n'
             '画像は縦横比を保って枠内に表示します。',
             style: const TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          ImagePlacementReset(
+            key: ValueKey(
+              'placement-reset:${state.projectPath}:${_slideId(state)}:$id',
+            ),
+            frameId: id,
+            scope: _currentScope(state),
           ),
           ImageBorderControls(
             key: ValueKey(

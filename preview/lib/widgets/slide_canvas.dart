@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
@@ -14,8 +15,10 @@ import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
+import 'package:smart_report_preview/widgets/fit_warning_badge.dart';
 import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
 import 'package:smart_report_preview/widgets/image_border.dart';
+import 'package:smart_report_preview/widgets/image_placement_reset.dart';
 import 'package:smart_report_preview/widgets/stable_slide_image.dart';
 import 'package:smart_report_preview/widgets/image_facts.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
@@ -43,6 +46,7 @@ class SlideCanvas extends StatefulWidget {
     this.onDeleteText,
     this.textDeleteEnabled = false,
     this.zoomResetId,
+    this.fitWarnings,
     super.key,
   });
 
@@ -83,6 +87,9 @@ class SlideCanvas extends StatefulWidget {
   final bool textDeleteEnabled;
   final Object? zoomResetId;
 
+  /// 'master' または 'expand'。全ページの収まり警告を左上にまとめる。
+  final String? fitWarnings;
+
   @override
   State<SlideCanvas> createState() => _SlideCanvasState();
 }
@@ -96,12 +103,18 @@ class _SlideCanvasState extends State<SlideCanvas> {
   final ScrollController _hScroll = ScrollController();
   final ScrollController _vScroll = ScrollController();
   double _zoom = 1.0;
+  final GlobalKey _viewportKey = GlobalKey();
+  Size _viewport = Size.zero;
+  Offset? _pendingScroll;
+  int _scrollGeneration = 0;
 
   @override
   void didUpdateWidget(covariant SlideCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoomResetId != widget.zoomResetId) {
       _zoom = 1.0;
+      _pendingScroll = null;
+      _scrollGeneration++;
       if (_hScroll.hasClients) _hScroll.jumpTo(0);
       if (_vScroll.hasClients) _vScroll.jumpTo(0);
     }
@@ -121,7 +134,94 @@ class _SlideCanvasState extends State<SlideCanvas> {
     setState(() => _zoom = next);
   }
 
-  void _resetZoom() => setState(() => _zoom = 1.0);
+  void _resetZoom() => setState(() {
+    _zoom = 1.0;
+    _pendingScroll = null;
+    _scrollGeneration++;
+  });
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0) return;
+    // Shift を押しながらのホイールは、従来どおり横方向の移動に使う。
+    if (HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (
+      pointerSignal,
+    ) {
+      if (pointerSignal is PointerScrollEvent) {
+        _zoomAt(pointerSignal.position, pointerSignal.scrollDelta.dy);
+      }
+    });
+  }
+
+  void _zoomAt(Offset global, double dy) {
+    final current = widget.result;
+    final box = _viewportKey.currentContext?.findRenderObject();
+    if (!mounted || current == null || box is! RenderBox || !box.hasSize) {
+      return;
+    }
+    final delta = dy.clamp(-300.0, 300.0);
+    final next = (_zoom * math.pow(1.25, -delta / 100.0))
+        .clamp(_minZoom, _maxZoom)
+        .toDouble();
+    if ((next - _zoom).abs() < 0.0001) return;
+
+    final slide = Size(current.slideWidthPt, current.slideHeightPt);
+    final fit = _fitScale(_viewport, slide);
+    final cursor = box.globalToLocal(global);
+    final oldSize = Size(slide.width * fit * _zoom, slide.height * fit * _zoom);
+    final oldScroll =
+        _pendingScroll ??
+        Offset(
+          _hScroll.hasClients ? _hScroll.offset : 0,
+          _vScroll.hasClients ? _vScroll.offset : 0,
+        );
+    final origin = _zoom > 1.0
+        ? -oldScroll
+        : Offset(
+            (_viewport.width - oldSize.width) / 2,
+            (_viewport.height - oldSize.height) / 2,
+          );
+    final ratio = next / _zoom;
+    final newSize = Size(slide.width * fit * next, slide.height * fit * next);
+    final desired = Offset(
+      ((cursor.dx - origin.dx) * ratio - cursor.dx)
+          .clamp(0.0, math.max(0.0, newSize.width - _viewport.width))
+          .toDouble(),
+      ((cursor.dy - origin.dy) * ratio - cursor.dy)
+          .clamp(0.0, math.max(0.0, newSize.height - _viewport.height))
+          .toDouble(),
+    );
+    final generation = ++_scrollGeneration;
+    _pendingScroll = next > 1.0 ? desired : null;
+    setState(() => _zoom = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _scrollGeneration) return;
+      if (_zoom > 1.0) {
+        if (_hScroll.hasClients) {
+          _hScroll.jumpTo(
+            desired.dx.clamp(
+              _hScroll.position.minScrollExtent,
+              _hScroll.position.maxScrollExtent,
+            ),
+          );
+        }
+        if (_vScroll.hasClients) {
+          _vScroll.jumpTo(
+            desired.dy.clamp(
+              _vScroll.position.minScrollExtent,
+              _vScroll.position.maxScrollExtent,
+            ),
+          );
+        }
+      }
+      _pendingScroll = null;
+    });
+  }
 
   bool get _shortcutsEnabled => _focusNode.hasFocus && !isTextEditingFocused();
 
@@ -196,24 +296,13 @@ class _SlideCanvasState extends State<SlideCanvas> {
         child: Focus(
           focusNode: _focusNode,
           child: Listener(
+            key: _viewportKey,
+            behavior: HitTestBehavior.opaque,
             onPointerDown: (_) => _focusNode.requestFocus(),
-            onPointerSignal: (event) {
-              if (event is! PointerScrollEvent) return;
-              if (!HardwareKeyboard.instance.isControlPressed) return;
-              GestureBinding.instance.pointerSignalResolver.register(event, (
-                pointerSignal,
-              ) {
-                if (pointerSignal is PointerScrollEvent) {
-                  if (pointerSignal.scrollDelta.dy > 0) {
-                    _applyZoomStep(1 / _zoomStep);
-                  } else if (pointerSignal.scrollDelta.dy < 0) {
-                    _applyZoomStep(_zoomStep);
-                  }
-                }
-              });
-            },
+            onPointerSignal: _onPointerSignal,
             child: LayoutBuilder(
               builder: (context, constraints) {
+                _viewport = constraints.biggest;
                 final slideSize = Size(
                   current.slideWidthPt,
                   current.slideHeightPt,
@@ -273,14 +362,37 @@ class _SlideCanvasState extends State<SlideCanvas> {
                       child: SingleChildScrollView(
                         controller: _hScroll,
                         scrollDirection: Axis.horizontal,
-                        child: Scrollbar(
-                          controller: _vScroll,
-                          thumbVisibility: true,
-                          notificationPredicate: (notification) =>
-                              notification.metrics.axis == Axis.vertical,
-                          child: SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: _viewport.width.isFinite
+                                ? _viewport.width
+                                : 0,
+                          ),
+                          child: Scrollbar(
                             controller: _vScroll,
-                            child: board,
+                            thumbVisibility: true,
+                            notificationPredicate: (notification) =>
+                                notification.metrics.axis == Axis.vertical,
+                            child: SingleChildScrollView(
+                              controller: _vScroll,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: _viewport.height.isFinite
+                                      ? _viewport.height
+                                      : 0,
+                                ),
+                                child: Listener(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPointerSignal: _onPointerSignal,
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    widthFactor: 1,
+                                    heightFactor: 1,
+                                    child: board,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -292,7 +404,18 @@ class _SlideCanvasState extends State<SlideCanvas> {
                 return Stack(
                   children: [
                     Positioned.fill(child: canvasChild),
-                    if (current.violations.isNotEmpty)
+                    if (widget.fitWarnings != null)
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: FitWarningBadge(
+                          result: current,
+                          master: widget.fitWarnings == 'master',
+                          color: scheme.error,
+                          onSelect: (id) => widget.onSelectFrame?.call(id),
+                        ),
+                      )
+                    else if (current.violations.isNotEmpty)
                       Positioned(
                         left: 8,
                         top: 8,
@@ -796,7 +919,9 @@ class _SlideBoardState extends State<_SlideBoard> {
           if (selected)
             for (final offset in [
               imageBorder['mode'] == 'solid'
-                  ? 3 + ((imageBorder['width'] as num?)?.toDouble() ?? 1) * scale
+                  ? 3 +
+                        ((imageBorder['width'] as num?)?.toDouble() ?? 1) *
+                            scale
                   : 3.0,
             ])
               Positioned(
@@ -1581,7 +1706,10 @@ class _SlideBoardState extends State<_SlideBoard> {
   int _renderingPart = 0;
   final Set<String> _renderingKeys = {};
 
-  List<Widget> _renderKeyedElement(BuildContext context, PlacedElement element) {
+  List<Widget> _renderKeyedElement(
+    BuildContext context,
+    PlacedElement element,
+  ) {
     _renderingKey = '${element.kind}:${element.elementId}';
     _renderingPart = 0;
     try {
@@ -1759,6 +1887,14 @@ class SelectedFrameProperties extends StatelessWidget {
               service.splitFrame(frameId: id, arrangement: arrangement),
           onMergeFrames: (ids) => service.mergeFrames(frameIds: ids),
           onClose: () => state.selectFrame(null),
+          resetControls: part == SelectedPart.frame
+              ? ImagePlacementReset(
+                  key: ValueKey(
+                    'reset-placement:${state.projectPath}:${state.selectedSlideId}:${frame.elementId}',
+                  ),
+                  frameId: frame.elementId,
+                )
+              : null,
           borderControls: part == SelectedPart.frame
               ? ImageBorderControls(
                   key: ValueKey(
@@ -1797,9 +1933,11 @@ class FramePropertyPanel extends StatelessWidget {
     required this.onMergeFrames,
     required this.onClose,
     this.borderControls,
+    this.resetControls,
   });
 
   final Widget? borderControls;
+  final Widget? resetControls;
   final PlacedElement frame;
   final List<PlacedElement> sourceFrames;
   final PlacedElement? linkedRoi;
@@ -1864,18 +2002,6 @@ class FramePropertyPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (imageControls &&
-              frame.assetPath != null &&
-              frame.groupFrame != null) ...[
-            const SizedBox(height: 2),
-            Tooltip(
-              message: _l.dragResize,
-              child: _PictureSizeRow(
-                frame: frame,
-                onResizeFrame: onResizeFrame,
-              ),
-            ),
-          ],
           if (imageControls) ...[
             const SizedBox(height: 6),
             Text(_l.kind, style: theme.textTheme.labelSmall),
@@ -1895,7 +2021,77 @@ class FramePropertyPanel extends StatelessWidget {
                 }
               },
             ),
-            ?borderControls,
+            if (imageControls && currentRole == 'zoom') ...[
+              const SizedBox(height: 10),
+              Text(
+                _l.zoomSource,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              const SizedBox(height: 4),
+              if (sourceFrames.isEmpty)
+                Text(
+                  _l.noNormalFrame,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                DropdownButtonFormField<String>(
+                  key: Key(
+                    'zoom-source:${frame.elementId}:${frame.sourceElementId}',
+                  ),
+                  isExpanded: true,
+                  initialValue:
+                      sourceFrames.any(
+                        (item) => item.elementId == frame.sourceElementId,
+                      )
+                      ? frame.sourceElementId
+                      : null,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: _l.zoomFrameHint,
+                  ),
+                  items: [
+                    for (final source in sourceFrames)
+                      DropdownMenuItem(
+                        value: source.elementId,
+                        child: Text(source.displayName),
+                      ),
+                  ],
+                  onChanged: (sourceId) {
+                    if (sourceId != null && sourceId != frame.sourceElementId) {
+                      onZoomSource?.call(frame.elementId, sourceId);
+                    }
+                  },
+                ),
+              const SizedBox(height: 8),
+              Text(
+                _l.roiHint,
+                style: TextStyle(
+                  fontSize: AppTheme.badgeSize,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (linkedRoi != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _l.zoomFrameColor,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                const SizedBox(height: 4),
+                ColorChoiceField(
+                  fieldKey: Key(
+                    'zoom-color:${frame.elementId}:${linkedRoi!.strokeColor}',
+                  ),
+                  value: linkedRoi!.strokeColor ?? '#FF0000',
+                  allowNone: false,
+                  fallback: '#FF0000',
+                  onChanged: (color) =>
+                      onZoomColor?.call(frame.elementId, color),
+                ),
+              ],
+            ],
             if (currentRole == 'image') ...[
               const SizedBox(height: 8),
               if (selectedFrameIds.length > 1)
@@ -1946,6 +2142,34 @@ class FramePropertyPanel extends StatelessWidget {
                 ],
               ),
             ],
+          ],
+          if (imageControls && frame.assetPath != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _l.assignment(_fileName(frame.assetPath!)),
+              style: TextStyle(
+                fontSize: AppTheme.badgeSize,
+                color: scheme.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          if (imageControls &&
+              frame.assetPath != null &&
+              frame.groupFrame != null) ...[
+            const SizedBox(height: 2),
+            Tooltip(
+              message: _l.dragResize,
+              child: _PictureSizeRow(
+                frame: frame,
+                onResizeFrame: onResizeFrame,
+              ),
+            ),
+          ],
+          if (imageControls && resetControls != null) ...[
+            const SizedBox(height: 4),
+            resetControls!,
           ],
           if (headings || imageControls) ...[
             const SizedBox(height: 6),
@@ -2000,82 +2224,7 @@ class FramePropertyPanel extends StatelessWidget {
               ),
             ],
           ],
-          if (imageControls && currentRole == 'zoom') ...[
-            const SizedBox(height: 10),
-            Text(_l.zoomSource, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
-            if (sourceFrames.isEmpty)
-              Text(
-                _l.noNormalFrame,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              )
-            else
-              DropdownButtonFormField<String>(
-                key: Key(
-                  'zoom-source:${frame.elementId}:${frame.sourceElementId}',
-                ),
-                isExpanded: true,
-                initialValue:
-                    sourceFrames.any(
-                      (item) => item.elementId == frame.sourceElementId,
-                    )
-                    ? frame.sourceElementId
-                    : null,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: _l.zoomFrameHint,
-                ),
-                items: [
-                  for (final source in sourceFrames)
-                    DropdownMenuItem(
-                      value: source.elementId,
-                      child: Text(source.displayName),
-                    ),
-                ],
-                onChanged: (sourceId) {
-                  if (sourceId != null && sourceId != frame.sourceElementId) {
-                    onZoomSource?.call(frame.elementId, sourceId);
-                  }
-                },
-              ),
-            const SizedBox(height: 8),
-            Text(
-              _l.roiHint,
-              style: TextStyle(
-                fontSize: AppTheme.badgeSize,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            if (linkedRoi != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _l.zoomFrameColor,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-              const SizedBox(height: 4),
-              ColorChoiceField(
-                fieldKey: Key(
-                  'zoom-color:${frame.elementId}:${linkedRoi!.strokeColor}',
-                ),
-                value: linkedRoi!.strokeColor ?? '#FF0000',
-                allowNone: false,
-                fallback: '#FF0000',
-                onChanged: (color) => onZoomColor?.call(frame.elementId, color),
-              ),
-            ],
-          ],
-          if (imageControls && frame.assetPath != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _l.assignment(_fileName(frame.assetPath!)),
-              style: TextStyle(
-                fontSize: AppTheme.badgeSize,
-                color: scheme.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          if (imageControls) ?borderControls,
         ],
       ),
     );

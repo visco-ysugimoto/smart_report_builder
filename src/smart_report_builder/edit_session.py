@@ -219,7 +219,26 @@ class EditSession:
         stdout, stderr = io.StringIO(), io.StringIO()
         try:
             with redirect_stdout(stdout), redirect_stderr(stderr):
-                if argv[0] == "edit-slide":
+                if argv[0] == "reset-image-placement":
+                    import argparse
+                    from smart_report_builder.image_reset import reset_image_placement
+                    from smart_report_builder.models import project_to_dict
+
+                    parser = argparse.ArgumentParser(description="Reset one image to automatic placement")
+                    parser.add_argument("project")
+                    parser.add_argument("element_id")
+                    parser.add_argument("--slide")
+                    args = parser.parse_args(argv[1:])
+                    if not self.accepts(args.project):
+                        raise ValueError("Project path differs from the open session")
+                    original = project_to_dict(self.project)
+                    reset_image_placement(self.project, args.element_id, args.slide)
+                    if project_to_dict(self.project) != original:
+                        self._layout_cache.clear()
+                        self.note_save(self.project, record_undo=True)
+                    print(f"reset {args.element_id}")
+                    code = 0
+                elif argv[0] == "edit-slide":
                     from smart_report_builder.cli import update_slide
 
                     args = update_slide.parse_args(argv[1:])
