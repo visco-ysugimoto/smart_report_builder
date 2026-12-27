@@ -10,6 +10,7 @@ import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
 import 'package:smart_report_preview/widgets/slide_project.dart';
+import 'package:smart_report_preview/widgets/right_pane_tabs.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 
 /// 右ペイン: 展開時の差し込みテンプレ（タイトル / 見解）。
@@ -122,7 +123,9 @@ class _FindingEditorState extends State<FindingEditor> {
     return SharedTokenPanel(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       selection: (slideId, state.selectedFrameId, focus),
-      child: Column(
+      child: RightPaneTabs(
+        master: true,
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (showTemplate) ...[
@@ -212,23 +215,12 @@ class _FindingEditorState extends State<FindingEditor> {
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
-              Expanded(
-                child: ListView(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    SelectedFrameProperties(
-                      part: focus == InspectorFocus.heading
-                          ? SelectedPart.heading
-                          : SelectedPart.frame,
-                    ),
-                  ],
-                ),
+              SelectedFrameProperties(
+                part: focus == InspectorFocus.heading
+                    ? SelectedPart.heading
+                    : SelectedPart.frame,
               ),
-            if (focus == InspectorFocus.text)
-              const Expanded(
-                child: SingleChildScrollView(child: SelectedTextProperties()),
-              ),
+            if (focus == InspectorFocus.text) const SelectedTextProperties(),
             if (showCaption) ...[
               const SizedBox(height: 6),
               Row(
@@ -254,17 +246,15 @@ class _FindingEditorState extends State<FindingEditor> {
                 ],
               ),
               const SizedBox(height: 2),
-              Expanded(
-                child: TextField(
-                  key: const Key('finding-caption'),
-                  controller: _caption,
-                  focusNode: _captionFocus,
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: InputDecoration(hintText: captionHintText(l10n)),
-                  onChanged: (_) => _schedule(),
-                ),
+              TextField(
+                key: const Key('finding-caption'),
+                controller: _caption,
+                focusNode: _captionFocus,
+                minLines: 3,
+                maxLines: 8,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: InputDecoration(hintText: captionHintText(l10n)),
+                onChanged: (_) => _schedule(),
               ),
               TokenChips(
                 controller: _caption,
@@ -397,10 +387,14 @@ class _FindingEditorState extends State<FindingEditor> {
               const SizedBox(height: 4),
               Text(
                 l10n.autosaveHint,
-                style: TextStyle(fontSize: AppTheme.badgeSize, color: scheme.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: AppTheme.badgeSize,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ],
           ],
+        ),
       ),
     );
   }

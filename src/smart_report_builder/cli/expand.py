@@ -203,6 +203,9 @@ def _expand_in_tray_order(
     ]
     previous_pages = _asset_pages(full, keeper_ids)
     markers = _keeper_markers(full)
+    saved_formats = _snapshot_formats(project, full, keeper_ids, layout)
+    for item in autos:
+        item.slide.text_formats = {}
     project.report_slides = autos
     _strip_manual(project)
     # 再展開は 1 枚目の型に戻す。展開後に 1 枚だけ変えた並びはここで揃える。
@@ -280,6 +283,9 @@ def _expand_in_tray_order(
         moved: list[dict] = []
     else:
         lost, moved = _restore_manual(project, manual, layout, targets=ordered)
+    format_lost, format_moved = _restore_formats(saved_formats, ordered, layout)
+    lost = [*lost, *format_lost]
+    moved = [*moved, *[entry for entry in format_moved if entry not in moved]]
     if report is not None:
         report["lost"] = lost_layouts + lost
         report["moved"] = moved
@@ -588,6 +594,77 @@ def _restore_manual(
             kept = True
         if kept and page != item.page:
             moved.append({"from": item.page, "to": page})
+    return lost, moved
+
+
+def _snapshot_formats(project, full, keeper_ids, layout) -> list[dict]:
+    saved = []
+    layouts = {item.id: item for item in project.layouts}
+    for page, report in enumerate(full, start=1):
+        if report.id in keeper_ids:
+            continue
+        source = layouts.get(report.layout_id)
+        master = source.content_master if source is not None else project.content_master
+        slide = report.slide
+        formats = copy.deepcopy(slide.text_formats)
+        if source is not None and source.id != layout.id and master.text_formats:
+            # 別の型に揃える場合も、そのページの書式を個別設定として残す。
+            for key, shared in master.text_formats.items():
+                formats[key] = {**copy.deepcopy(shared), **formats.get(key, {})}
+        if not formats:
+            continue
+        anchor = _anchor(slide, _contain_frames(master.root))
+        bound = {b.element_id: b.asset_id for b in slide.bindings}
+        contain = {frame.id for frame in _contain_frames(master.root)}
+        for key, value in formats.items():
+            kind, _, element_id = key.partition(":")
+            specific = kind in {"heading", "image"} and element_id in contain and bound.get(element_id)
+            saved.append({
+                "page": page,
+                "slideId": report.id,
+                "key": key,
+                "value": value,
+                "asset": bound.get(element_id) if specific else anchor,
+                "specific": bool(specific),
+            })
+    return saved
+
+
+def _restore_formats(saved: list[dict], ordered, layout) -> tuple[list[dict], list[dict]]:
+    if not saved:
+        return [], []
+    frames = _contain_frames(layout.content_master.root)
+    frame_ids = {frame.id for frame in frames}
+    by_asset = {}
+    for report in ordered:
+        for binding in report.slide.bindings:
+            if binding.element_id in frame_ids and binding.asset_id:
+                by_asset.setdefault(binding.asset_id, (report, binding.element_id))
+    lost, moved = [], []
+    for item in saved:
+        key = item["key"]
+        kind, _, element_id = key.partition(":")
+        target = None
+        if item["asset"] is not None:
+            hit = by_asset.get(item["asset"])
+            if hit is not None:
+                target, new_frame = hit
+                if item["specific"]:
+                    key = f"{kind}:{new_frame}"
+        else:
+            target = next((r for r in ordered if r.id == item["slideId"]), None)
+            if target is None and item["page"] == 1 and ordered:
+                target = ordered[0]
+        from smart_report_builder.text_format_edit import _exists
+
+        if target is None or not _exists(layout.content_master, key):
+            lost.append(_lost(item["page"], "format", item["key"]))
+            continue
+        current = target.slide.text_formats.get(key)
+        if current is not None and current != item["value"]:
+            lost.append(_lost(item["page"], "format", item["key"]))
+            continue
+        target.slide.text_formats[key] = copy.deepcopy(item["value"])
     return lost, moved
 
 

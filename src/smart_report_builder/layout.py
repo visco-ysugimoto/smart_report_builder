@@ -49,6 +49,15 @@ class UnsupportedFitModeError(ValueError):
 
 
 def layout_slide(project: Project) -> LayoutResult:
+    result = _layout_slide(project)
+    from smart_report_builder.text_format import add_default_formats, apply_formats
+
+    if project.content_master.text_formats or project.slide.text_formats:
+        result = apply_formats(project, result)
+    return add_default_formats(project, result)
+
+
+def _layout_slide(project: Project) -> LayoutResult:
     if project.schema_version != SCHEMA_VERSION:
         raise ValueError(f"unsupported schemaVersion: {project.schema_version}")
 

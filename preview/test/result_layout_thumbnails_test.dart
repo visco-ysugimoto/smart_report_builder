@@ -362,7 +362,17 @@ void main() {
         findsOneWidget,
       );
     }
-    expect(find.text('2ページ'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(SlideCanvas), matching: find.text('2ページ')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('full-text:text:note-1')),
+        matching: find.text('2ページ'),
+      ),
+      findsOneWidget,
+    );
     await _capture(tester, 'result-layout-added-text-tokens');
 
     await tester.tap(find.byKey(const Key('token-chip:page')));

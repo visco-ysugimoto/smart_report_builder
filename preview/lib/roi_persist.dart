@@ -234,6 +234,20 @@ class ReportSession {
     });
   }
 
+  Future<Map<String, dynamic>> textFormat(Map<String, Object?> request) {
+    return _enqueue(() async {
+      await _requireProcess();
+      final reply = await _request({...request, 'op': 'text-format'});
+      _takeDocuments(reply);
+      if (reply['code'] != 0) {
+        throw FormatException(_replyError(reply, '書式を変更できませんでした'));
+      }
+      return Map<String, dynamic>.from(
+        jsonDecode(reply['stdout'] as String) as Map,
+      );
+    });
+  }
+
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final result = _queue.then((_) => action());
     _queue = result.then((_) {}, onError: (_) {});

@@ -228,6 +228,8 @@ class ContentMaster:
     schema_version: int = SCHEMA_VERSION
     master_rois: list[MasterRoi] = field(default_factory=list)
     assignment_rule: AssignmentRule | None = None
+    # 同じ型のスライドで共有する文字書式と配置。未設定の既存案件は従来どおり。
+    text_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -352,6 +354,8 @@ class SlideInstance:
     title: str = ""
     # タイトルを手で書いた印。True のとき再展開のテンプレートで書き直さない。
     title_locked: bool = False
+    # このスライドだけの文字書式と配置。一括変更では上書きしない。
+    text_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -448,6 +452,8 @@ class PlacedElement:
     font_color: str | None = None
     # 画像に載せる判定。素材の属性を配置結果へ写したもの。
     verdict: str | None = None
+    # プレビューと PPTX が共有する確定した文字書式・改行。
+    text_format: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -466,6 +472,7 @@ class LayoutResult:
     title_font_pt: float | None = None
     title_color: str | None = None
     title_shape_name: str | None = None
+    title_format: dict[str, Any] | None = None
 
 
 def project_to_dict(project: Project) -> dict[str, Any]:
@@ -517,6 +524,8 @@ def layout_result_to_dict(result: LayoutResult) -> dict[str, Any]:
         payload["titleFontPt"] = result.title_font_pt
     _put_optional(payload, "titleColor", result.title_color)
     _put_optional(payload, "titleShapeName", result.title_shape_name)
+    if result.title_format is not None:
+        payload["titleFormat"] = result.title_format
     return payload
 
 
@@ -551,6 +560,7 @@ def layout_result_from_dict(data: dict[str, Any]) -> LayoutResult:
         title_font_pt=None if data.get("titleFontPt") is None else float(data["titleFontPt"]),
         title_color=_optional_str(data, "titleColor"),
         title_shape_name=_optional_str(data, "titleShapeName"),
+        title_format=data.get("titleFormat"),
     )
 
 
@@ -605,6 +615,8 @@ def _placed_to_dict(element: PlacedElement) -> dict[str, Any]:
         payload["fontColor"] = element.font_color
     if element.verdict in {"OK", "NG", "hold"}:
         payload["verdict"] = element.verdict
+    if element.text_format is not None:
+        payload["textFormat"] = element.text_format
     return payload
 
 
@@ -640,6 +652,7 @@ def _placed_from_dict(data: dict[str, Any]) -> PlacedElement:
         stroke_color=_optional_str(data, "strokeColor"),
         font_color=_optional_str(data, "fontColor"),
         verdict=data.get("verdict") if data.get("verdict") in {"OK", "NG", "hold"} else None,
+        text_format=data.get("textFormat"),
     )
 
 
@@ -959,6 +972,8 @@ def _content_to_dict(master: ContentMaster) -> dict[str, Any]:
         payload["masterRois"] = [_master_roi_to_dict(item) for item in master.master_rois]
     if master.assignment_rule is not None:
         payload["assignmentRule"] = _rule_to_dict(master.assignment_rule)
+    if master.text_formats:
+        payload["textFormats"] = master.text_formats
     return payload
 
 
@@ -973,7 +988,16 @@ def _content_from_dict(data: dict[str, Any]) -> ContentMaster:
         root=_element_from_dict(_required(data, "root")),
         master_rois=[_master_roi_from_dict(item) for item in masters],
         assignment_rule=_rule_from_dict(data.get("assignmentRule")),
+        text_formats=_text_formats_from_dict(data.get("textFormats")),
     )
+
+
+def _text_formats_from_dict(value: Any) -> dict[str, dict[str, Any]]:
+    if value is None:
+        return {}
+    from smart_report_builder.text_format import validate_formats
+
+    return validate_formats(value)
 
 
 def _asset_to_dict(asset: Asset) -> dict[str, Any]:
@@ -1054,6 +1078,8 @@ def _slide_to_dict(slide: SlideInstance) -> dict[str, Any]:
         payload["title"] = slide.title
     if slide.title_locked:
         payload["titleLocked"] = True
+    if slide.text_formats:
+        payload["textFormats"] = slide.text_formats
     return payload
 
 
@@ -1083,6 +1109,7 @@ def _slide_from_dict(data: dict[str, Any]) -> SlideInstance:
         rois=rois,
         title=str(data.get("title") or ""),
         title_locked=data.get("titleLocked") is True,
+        text_formats=_text_formats_from_dict(data.get("textFormats")),
     )
 
 

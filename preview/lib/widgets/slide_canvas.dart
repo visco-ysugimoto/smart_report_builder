@@ -15,6 +15,7 @@ import 'package:smart_report_preview/l10n/app_locale.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
+import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
 import 'package:smart_report_preview/widgets/image_facts.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 
@@ -121,8 +122,7 @@ class _SlideCanvasState extends State<SlideCanvas> {
 
   void _resetZoom() => setState(() => _zoom = 1.0);
 
-  bool get _shortcutsEnabled =>
-      _focusNode.hasFocus && !isTextEditingFocused();
+  bool get _shortcutsEnabled => _focusNode.hasFocus && !isTextEditingFocused();
 
   double _fitScale(Size viewport, Size slide) {
     if (viewport.width <= 0 ||
@@ -572,16 +572,22 @@ class _SlideBoardState extends State<_SlideBoard> {
               _positioned(
                 result.titleFrame!,
                 child: IgnorePointer(
-                  child: Text(
-                    result.titleText!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: (result.titleFontPt ?? 18) * scale,
-                      height: 1.1,
-                      color: _hex(result.titleColor),
-                    ),
-                  ),
+                  child: result.titleFormat != null
+                      ? FormattedSlideText(
+                          key: const Key('formatted-title'),
+                          format: result.titleFormat!,
+                          scale: scale,
+                        )
+                      : Text(
+                          result.titleText!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: (result.titleFontPt ?? 18) * scale,
+                            height: 1.1,
+                            color: _hex(result.titleColor),
+                          ),
+                        ),
                 ),
               ),
             for (final element in result.elements)
@@ -698,20 +704,26 @@ class _SlideBoardState extends State<_SlideBoard> {
                     ? Border.all(color: scheme.primary, width: 1.5)
                     : null,
               ),
-              child: Text(
-                heading,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: element.textAnchor == 'below'
-                    ? TextAlign.center
-                    : TextAlign.start,
-                style: TextStyle(
-                  fontSize: (element.fontPt ?? 14) * scale,
-                  fontWeight: FontWeight.w700,
-                  height: 1.1,
-                  color: scheme.onSurface,
-                ),
-              ),
+              child: element.textFormat != null
+                  ? FormattedSlideText(
+                      key: Key('formatted-heading:${element.elementId}'),
+                      format: element.textFormat!,
+                      scale: scale,
+                    )
+                  : Text(
+                      heading,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: element.textAnchor == 'below'
+                          ? TextAlign.center
+                          : TextAlign.start,
+                      style: TextStyle(
+                        fontSize: (element.fontPt ?? 14) * scale,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                        color: scheme.onSurface,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -1001,25 +1013,40 @@ class _SlideBoardState extends State<_SlideBoard> {
         (movable || caption) && element.elementId == selectedFrameId;
     final stroke = parseHexColor(element.strokeColor);
     final fontColor = parseHexColor(element.fontColor) ?? scheme.onSurface;
-    final box = Container(
-      padding: EdgeInsets.all(6 * scale),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: selected
-            ? Border.all(color: scheme.primary, width: 2)
-            : (stroke == null ? null : Border.all(color: stroke, width: 1)),
-      ),
-      child: Text(
-        text.isEmpty ? _l.captionPlaceholder : text,
-        softWrap: true,
-        style: TextStyle(
-          fontSize: (element.fontPt ?? 16) * scale,
-          color: text.isEmpty ? scheme.outline : fontColor,
-          fontStyle: text.isEmpty ? FontStyle.italic : FontStyle.normal,
-          height: 1.25,
-        ),
-      ),
-    );
+    final border = selected
+        ? Border.all(color: scheme.primary, width: 2)
+        : (stroke == null ? null : Border.all(color: stroke, width: 1));
+    final box = element.textFormat != null && text.isNotEmpty
+        ? Container(
+            decoration: const BoxDecoration(color: Colors.white),
+            foregroundDecoration: BoxDecoration(border: border),
+            child: FormattedSlideText(
+              key: Key('formatted-text:${element.elementId}'),
+              format: element.textFormat!,
+              scale: scale,
+            ),
+          )
+        : Container(
+            padding: EdgeInsets.all(6 * scale),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: selected
+                  ? Border.all(color: scheme.primary, width: 2)
+                  : (stroke == null
+                        ? null
+                        : Border.all(color: stroke, width: 1)),
+            ),
+            child: Text(
+              text.isEmpty ? _l.captionPlaceholder : text,
+              softWrap: true,
+              style: TextStyle(
+                fontSize: (element.fontPt ?? 16) * scale,
+                color: text.isEmpty ? scheme.outline : fontColor,
+                fontStyle: text.isEmpty ? FontStyle.italic : FontStyle.normal,
+                height: 1.25,
+              ),
+            ),
+          );
     if (caption) {
       return _positioned(
         frame,

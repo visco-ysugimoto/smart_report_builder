@@ -38,6 +38,7 @@ class LayoutResult {
     this.titleFrame,
     this.titleFontPt,
     this.titleColor,
+    this.titleFormat,
   });
 
   static const supportedSchemaVersion = 1;
@@ -54,6 +55,7 @@ class LayoutResult {
   final SlideRect? titleFrame;
   final double? titleFontPt;
   final String? titleColor;
+  final Map<String, dynamic>? titleFormat;
 
   factory LayoutResult.fromJson(Map<String, dynamic> json) {
     final version = json['schemaVersion'];
@@ -103,6 +105,9 @@ class LayoutResult {
           ? null
           : _number(json, 'titleFontPt'),
       titleColor: json['titleColor'] as String?,
+      titleFormat: json['titleFormat'] is Map
+          ? Map<String, dynamic>.from(json['titleFormat'] as Map)
+          : null,
     );
   }
 
@@ -126,6 +131,7 @@ class LayoutResult {
       titleFrame: titleFrame,
       titleFontPt: titleFontPt,
       titleColor: titleColor,
+      titleFormat: titleFormat,
     );
   }
 
@@ -156,6 +162,7 @@ class LayoutResult {
       titleFrame: titleFrame,
       titleFontPt: titleFontPt,
       titleColor: titleColor,
+      titleFormat: titleFormat,
     );
   }
 }
@@ -185,6 +192,7 @@ class PlacedElement {
     this.strokeColor,
     this.fontColor,
     this.verdict,
+    this.textFormat,
   });
 
   final String elementId;
@@ -207,12 +215,16 @@ class PlacedElement {
   final SlideRect? labelFrame;
   final double? fontPt;
   final String? renderedText;
+
   /// テキスト枠線 / 拡大枠線。`#RRGGBB`。テキストで null は枠なし。
   final String? strokeColor;
+
   /// 文字色。`#RRGGBB`。null は黒。
   final String? fontColor;
+
   /// 画像の判定。`OK` / `NG` / `hold`。
   final String? verdict;
+  final Map<String, dynamic>? textFormat;
 
   PlacedElement copyWith({
     SlideRect? frame,
@@ -244,6 +256,7 @@ class PlacedElement {
       strokeColor: strokeColor,
       fontColor: fontColor,
       verdict: verdict,
+      textFormat: textFormat,
     );
   }
 
@@ -286,6 +299,9 @@ class PlacedElement {
       strokeColor: json['strokeColor'] as String?,
       fontColor: json['fontColor'] as String?,
       verdict: json['verdict'] as String?,
+      textFormat: json['textFormat'] is Map
+          ? Map<String, dynamic>.from(json['textFormat'] as Map)
+          : null,
     );
   }
 }

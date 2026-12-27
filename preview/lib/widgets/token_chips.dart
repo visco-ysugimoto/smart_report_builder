@@ -16,7 +16,11 @@ class TokenChips extends StatefulWidget {
     required this.l10n,
     this.appendIfNoSelection = false,
     this.label = '',
+    this.secondary = false,
   });
+
+  /// 内容タブに追加した見出し欄。既定の差し込み先はタイトルや見解を優先する。
+  final bool secondary;
 
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -94,6 +98,7 @@ class _TokenChipsState extends State<TokenChips>
 
   void _insert(String name) {
     if (TokenChips.isComposing(controller)) return;
+    _panel?._showContent?.call();
     final token = '{$name}';
     final value = controller.value;
     final append =
@@ -112,7 +117,14 @@ class _TokenChipsState extends State<TokenChips>
       composing: TextRange.empty,
     );
     onInserted();
-    focusNode.requestFocus();
+    if (_panel?._showContent != null) {
+      final focus = focusNode;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) focus.requestFocus();
+      });
+    } else {
+      focusNode.requestFocus();
+    }
   }
 
   Widget _chip(String name, {bool enabled = true}) {
@@ -211,17 +223,28 @@ class SharedTokenPanel extends StatefulWidget {
   final EdgeInsets padding;
   final Object? selection;
 
+  static void bindContent(BuildContext context, VoidCallback callback) {
+    final panel = context
+        .getInheritedWidgetOfExactType<_SharedTokenScope>()
+        ?.panel;
+    panel?._showContent = callback;
+  }
+
   @override
   State<SharedTokenPanel> createState() => _SharedTokenPanelState();
 }
 
 class _SharedTokenPanelState extends State<SharedTokenPanel> {
+  VoidCallback? _showContent;
   final List<_TokenChipsState> _targets = [];
   _TokenChipsState? _active;
   bool _scheduled = false;
 
   _TokenChipsState? get _current {
     if (_active != null && _targets.contains(_active)) return _active;
+    for (final target in _targets) {
+      if (!target.widget.secondary) return target;
+    }
     return _targets.isEmpty ? null : _targets.first;
   }
 
@@ -328,7 +351,13 @@ class _SharedTokenPanelState extends State<SharedTokenPanel> {
                                     onSelected: (value) {
                                       if (!_targets.contains(value)) return;
                                       _activate(value);
-                                      value.focusNode.requestFocus();
+                                      _showContent?.call();
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (_targets.contains(value)) {
+                                              value.focusNode.requestFocus();
+                                            }
+                                          });
                                     },
                                     itemBuilder: (_) => [
                                       for (final item in _targets)
@@ -357,8 +386,8 @@ class _SharedTokenPanelState extends State<SharedTokenPanel> {
                               width: 58,
                               height: 28,
                               child: Tooltip(
-                                message: tokenHelpByName(l10n)[name] ??
-                                    '{$name}',
+                                message:
+                                    tokenHelpByName(l10n)[name] ?? '{$name}',
                                 child: ActionChip(
                                   key: Key('token-chip:$name'),
                                   visualDensity: VisualDensity.compact,

@@ -7,6 +7,7 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart' show parseReportPages;
 import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/widgets/slide_canvas.dart';
+import 'package:smart_report_preview/widgets/right_pane_tabs.dart';
 import 'package:smart_report_preview/widgets/token_chips.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 
@@ -104,8 +105,9 @@ class _SlideInspectorState extends State<SlideInspector> {
         focus == InspectorFocus.template || focus == InspectorFocus.caption;
     final busy = state.busy;
     final layoutScope = _layoutScopeCounts(state, slideId);
-    final lockedManual =
-        layoutScope == null ? 0 : _lockedManualCount(state.projectJson, layoutScope.layoutId);
+    final lockedManual = layoutScope == null
+        ? 0
+        : _lockedManualCount(state.projectJson, layoutScope.layoutId);
     final allFieldBorder = allSlides
         ? OutlineInputBorder(
             borderSide: BorderSide(color: scheme.primary, width: 2),
@@ -119,16 +121,16 @@ class _SlideInspectorState extends State<SlideInspector> {
     return SharedTokenPanel(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       selection: (slideId, state.selectedFrameId, focus),
-      child: Column(
+      child: RightPaneTabs(
+        master: false,
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (multi)
               SegmentedButton<bool>(
                 key: const Key('inspector-scope'),
                 showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.standard,
-                ),
+                style: const ButtonStyle(visualDensity: VisualDensity.standard),
                 segments: [
                   ButtonSegment(
                     value: false,
@@ -160,11 +162,16 @@ class _SlideInspectorState extends State<SlideInspector> {
               const SizedBox(height: 10),
               Container(
                 key: const Key('inspector-all-banner'),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: scheme.primaryContainer.withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,17 +250,15 @@ class _SlideInspectorState extends State<SlideInspector> {
                       ),
               ),
               const SizedBox(height: 4),
-              Expanded(
-                child: TextField(
-                  key: const Key('inspector-finding'),
-                  controller: _finding,
-                  focusNode: _findingFocus,
-                  onChanged: (_) => _schedule(slideId),
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: fieldDecoration,
-                ),
+              TextField(
+                key: const Key('inspector-finding'),
+                controller: _finding,
+                focusNode: _findingFocus,
+                onChanged: (_) => _schedule(slideId),
+                minLines: 3,
+                maxLines: 8,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: fieldDecoration,
               ),
               TokenChips(
                 controller: _finding,
@@ -277,23 +282,12 @@ class _SlideInspectorState extends State<SlideInspector> {
             ],
             if (focus == InspectorFocus.image ||
                 focus == InspectorFocus.heading)
-              Expanded(
-                child: ListView(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    SelectedFrameProperties(
-                      part: focus == InspectorFocus.heading
-                          ? SelectedPart.heading
-                          : SelectedPart.frame,
-                    ),
-                  ],
-                ),
+              SelectedFrameProperties(
+                part: focus == InspectorFocus.heading
+                    ? SelectedPart.heading
+                    : SelectedPart.frame,
               ),
-            if (focus == InspectorFocus.text)
-              const Expanded(
-                child: SingleChildScrollView(child: SelectedTextProperties()),
-              ),
+            if (focus == InspectorFocus.text) const SelectedTextProperties(),
             if (showTemplate) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -361,6 +355,7 @@ class _SlideInspectorState extends State<SlideInspector> {
               ],
             ],
           ],
+        ),
       ),
     );
   }
@@ -437,7 +432,9 @@ class _SlideInspectorState extends State<SlideInspector> {
         }
       }
       if (page == null) return null;
-      final count = parsed.pages.where((p) => p.layoutId == page.layoutId).length;
+      final count = parsed.pages
+          .where((p) => p.layoutId == page.layoutId)
+          .length;
       return (layoutId: page.layoutId, sameLayoutCount: count);
     } on FormatException {
       return null;

@@ -361,6 +361,76 @@ class EditSession:
             ),
         }
 
+    def text_format(self, request: dict[str, Any]) -> dict[str, Any]:
+        """書式変更を確認して適用する。画像へ影響する場合は承認まで変更しない。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        from smart_report_builder import text_format_edit as formatting
+
+        project = self.project
+        if request.get("action") == "check":
+            try:
+                if not self.accepts(str(request.get("project") or "")):
+                    raise ValueError("Project path differs from the open session")
+                data = formatting.check_pages(project, self.layouts_for_pptx_cached())
+                return self.reply(
+                    0, json.dumps(data, ensure_ascii=False), "",
+                    include_project=False, include_layout=False,
+                )
+            except Exception as exc:
+                return self._error(str(exc))
+
+        before_bytes = self._token()
+        previous_result = self.result
+        previous_cache = dict(self._layout_cache)
+        saved = formatting.snapshot(project)
+        try:
+            if not self.accepts(str(request.get("project") or "")):
+                raise ValueError("Project path differs from the open session")
+            all_pages = list(formatting.pages(project))
+            cached = self.layouts_for_pptx_cached()
+            current = next((p for p in all_pages if p[0] == str(request.get("slide") or "")), None)
+            if current is None:
+                raise ValueError("対象のスライドが見つかりません")
+            before = {
+                p[0]: cached[i]
+                for i, p in enumerate(all_pages)
+                if p[0] == current[0]
+                or (request.get("scope") == "layout" and p[1] == current[1])
+            }
+            data = formatting.edit(project, request)
+            affected = formatting.impacts(project, before)
+            signature = hashlib.sha256(
+                json.dumps(affected, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            data["impacts"] = affected
+            data["signature"] = signature
+            if request.get("dryRun") or (
+                affected and request.get("approved") != signature
+            ):
+                formatting.restore(saved)
+                data["needsConfirmation"] = bool(affected)
+                return self.reply(
+                    0, json.dumps(data, ensure_ascii=False), "",
+                    include_project=False, include_layout=False,
+                )
+            changed = any(
+                obj.text_formats != value for obj, value in saved
+            )
+            if not changed:
+                return self.reply(0, json.dumps(data, ensure_ascii=False), "")
+            self.note_save(project, record_undo=True)
+            self.undo.append(before_bytes)
+            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
+            self.redo.clear()
+            return self.reply(0, json.dumps(data, ensure_ascii=False), "")
+        except Exception as exc:
+            self.project = self._restore(before_bytes)
+            self.result = previous_result
+            self._layout_cache = previous_cache
+            return self._error(str(exc))
+
     def check_export(self) -> dict[str, Any]:
         """メモリ上の配置から出力前チェック。フル project/layout は返さない。"""
         self._bind()
@@ -683,6 +753,8 @@ def _dispatch(session: EditSession, request: dict[str, Any]) -> dict[str, Any]:
         return session.save(request.get("export"), request.get("base"))
     if operation == "library":
         return session.update_library(request)
+    if operation == "text-format":
+        return session.text_format(request)
     return session._error("不明な操作です")
 
 

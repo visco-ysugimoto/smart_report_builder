@@ -203,7 +203,100 @@ def apply_edit(project: Project, args: argparse.Namespace) -> str:
         _remove_free_text(project, args.remove_text)
     for target in args.unlock or []:
         _unlock(project, slide, target)
+    _sync_text_formats(project, slide, args)
     return slide.id
+
+
+def _sync_text_formats(project: Project, slide: SlideInstance, args: argparse.Namespace) -> None:
+    """従来の入力欄やキャンバス操作を、保存済みの書式にも反映する。個別修正は保つ。"""
+    from smart_report_builder.text_format_edit import _merge
+
+    report = _report_for(project, slide)
+    master = project.content_master
+    if report is not None:
+        layout = next((item for item in project.layouts if item.id == report.layout_id), None)
+        if layout is not None:
+            master = layout.content_master
+
+    def update(key: str, changes: dict | None, remove: tuple[str, ...] = (), *, individual=False):
+        shared = master.text_formats.get(key)
+        local = slide.text_formats.get(key)
+        if individual:
+            if local is None and shared is None:
+                return
+            if local is None:
+                local = slide.text_formats.setdefault(key, {})
+            target = local
+        else:
+            target = shared
+        if target is None:
+            if not individual and changes:
+                # 他ページだけの個別修正は残し、現在ページに共通設定がなければ従来値を使う。
+                return
+            return
+        for name in remove:
+            target.pop(name, None)
+        if changes:
+            merged = _merge(target, changes)
+            target.clear()
+            target.update(merged)
+        if individual and not local:
+            slide.text_formats.pop(key, None)
+        elif not individual and shared is not None and not shared:
+            master.text_formats.pop(key, None)
+
+    if args.text_size:
+        update(f"text:{args.text_size[0]}", {"fontPt": float(args.text_size[1])})
+    if args.text_color:
+        update(f"text:{args.text_color[0]}", {"color": _normalize_color(args.text_color[1], allow_none=False)})
+    if args.heading_size:
+        frame_id = args.heading_size[0]
+        size = float(args.heading_size[1])
+        individual = args.scope != "layout" and _is_later_slide(project, slide)
+        key = f"heading:{frame_id}"
+        if individual:
+            if key in slide.text_formats or key in master.text_formats:
+                slide.text_formats.setdefault(key, {})["fontPt"] = size
+        else:
+            update(key, {"fontPt": size})
+    if args.heading_place:
+        key = f"heading:{args.heading_place[0]}"
+        individual = args.scope != "layout" and _is_later_slide(project, slide)
+        if not individual:
+            update(key, None, ("rect", "gap"))
+        elif key in slide.text_formats:
+            for name in ("rect", "gap"):
+                slide.text_formats[key].pop(name, None)
+            if not slide.text_formats[key]:
+                slide.text_formats.pop(key, None)
+    if args.caption_height is not None or args.caption_place:
+        caption = _find_caption(master.root)
+        if caption is not None:
+            key = f"text:{caption.id}"
+            if args.caption_height is not None:
+                update(key, {"height": float(caption.height_pt), "heightMode": "fixed"})
+            if args.caption_place:
+                update(key, None, ("rect", "gap"))
+    if args.text_box:
+        text_id, x, y, width, height = args.text_box
+        key = f"text:{text_id}"
+        shared = master.text_formats.get(key)
+        if shared is not None:
+            for name in ("rect", "height", "heightMode", "gap"):
+                shared.pop(name, None)
+            if not shared:
+                master.text_formats.pop(key, None)
+        local = slide.text_formats.get(key)
+        if local is not None:
+            for name in ("rect", "height", "heightMode", "gap"):
+                local.pop(name, None)
+            if not local:
+                slide.text_formats.pop(key, None)
+    if args.remove_text:
+        key = f"text:{args.remove_text}"
+        master.text_formats.pop(key, None)
+        for current in [project.slide, *[item.slide for item in project.report_slides]]:
+            current.text_formats.pop(key, None)
 
 
 def _report_for(project: Project, slide: SlideInstance) -> ReportSlide | None:

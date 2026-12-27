@@ -1405,6 +1405,33 @@ class ReportService {
     );
   }
 
+  Future<Map<String, dynamic>> textFormat(Map<String, Object?> request) async {
+    if (!_state.hasOpenProject) {
+      throw const FormatException('プロジェクトを開いていません');
+    }
+    final project = _state.projectPath!;
+    await _flushPendingGeometryNow();
+    await _state.flushSlideEdit();
+    if (_state.projectPath != project) {
+      throw const FormatException('プロジェクトが切り替わりました');
+    }
+    try {
+      final data = await reportSession.textFormat({
+        ...request,
+        'project': project,
+      });
+      if (request['action'] != 'check' &&
+          data['needsConfirmation'] != true &&
+          request['dryRun'] != true) {
+        await _refresh();
+      }
+      return data;
+    } catch (_) {
+      await _refresh();
+      rethrow;
+    }
+  }
+
   Future<List<Map<String, dynamic>>?> checkExport() async {
     if (!_state.hasOpenProject) return null;
     try {
@@ -1641,9 +1668,9 @@ class ReportService {
       if (recorded != null && recorded.isNotEmpty) {
         // 同名ファイルや、再登録で変わった素材 ID を取り違えない。
         if (target == null) {
-        ids.add(recorded);
-        continue;
-      }
+          ids.add(recorded);
+          continue;
+        }
         final recordedPath = byId[recorded];
         if (recordedPath != null && recordedPath == canonical(target)) {
           ids.add(recorded);

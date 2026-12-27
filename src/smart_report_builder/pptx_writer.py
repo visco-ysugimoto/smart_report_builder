@@ -102,7 +102,14 @@ def _write_into_template(
             slide = slides[index]
             set_slide_c_name(slide, f"Slide_Image{number}")
             title = _title_shape(slide, result.title_shape_name)
+            from smart_report_builder.text_format_pptx import restore_title, save_title, write_formatted
+
+            restore_title(title)
             replace_shape_text(title, result.title_text or DEFAULT_PAGE_TITLE)
+            if result.title_format is not None and result.title_frame is not None:
+                save_title(title)
+                title.left, title.top, title.width, title.height = _emu_box(result.title_frame)
+                write_formatted(title, result.title_format)
             _fill_slide(slide, result, prefix=APP_SHAPE_PREFIX, font_name=result.title_font)
     _save_presentation(presentation, destination)
 
@@ -145,6 +152,17 @@ def _title_shape(slide, shape_name: str | None):
 
 
 def _fill_slide(slide, result: LayoutResult, *, prefix: str = "", font_name: str | None = None) -> None:
+    if (
+        not prefix
+        and result.title_format is not None
+        and result.title_frame is not None
+        and _positive(result.title_frame)
+    ):
+        from smart_report_builder.text_format_pptx import write_formatted
+
+        title = slide.shapes.add_textbox(*_emu_box(result.title_frame))
+        title.name = "タイトル"
+        write_formatted(title, result.title_format)
     for element in result.elements:
         if element.kind == "image_frame" and element.asset_path and element.content_rect is not None:
             _add_picture(slide, element, prefix)
@@ -340,6 +358,11 @@ def _add_frame_label(slide, element: PlacedElement, prefix: str, font_name: str 
         return
     shape = slide.shapes.add_textbox(*_emu_box(box))
     shape.name = _shape_name(prefix, f"{element.display_name}（ラベル）")
+    if element.text_format is not None:
+        from smart_report_builder.text_format_pptx import write_formatted
+
+        write_formatted(shape, element.text_format)
+        return
     shape.text_frame.word_wrap = True
     shape.text_frame.text = _heading_text(element)
     size = element.font_pt or 14.0
@@ -356,19 +379,24 @@ def _add_text(slide, element: PlacedElement, prefix: str, font_name: str | None)
     box = slide.shapes.add_textbox(*_emu_box(element.frame))
     box.name = _shape_name(prefix, element.display_name)
     text_frame = box.text_frame
-    text_frame.clear()
-    text_frame.word_wrap = True
-    text_frame.auto_size = MSO_AUTO_SIZE.NONE
-    text_frame.margin_left = Emu(0)
-    text_frame.margin_right = Emu(0)
-    text_frame.margin_top = Emu(0)
-    text_frame.margin_bottom = Emu(0)
-    text_frame.text = element.rendered_text if element.rendered_text is not None else (element.text or "")
-    size = element.font_pt or _FONT_SIZE_PT
-    font_rgb = _font_rgb(element)
-    for paragraph in text_frame.paragraphs:
-        for run in paragraph.runs:
-            _apply_font(run, font_name or _FONT_NAME, size, color=font_rgb)
+    if element.text_format is not None:
+        from smart_report_builder.text_format_pptx import write_formatted
+
+        write_formatted(box, element.text_format)
+    else:
+        text_frame.clear()
+        text_frame.word_wrap = True
+        text_frame.auto_size = MSO_AUTO_SIZE.NONE
+        text_frame.margin_left = Emu(0)
+        text_frame.margin_right = Emu(0)
+        text_frame.margin_top = Emu(0)
+        text_frame.margin_bottom = Emu(0)
+        text_frame.text = element.rendered_text if element.rendered_text is not None else (element.text or "")
+        size = element.font_pt or _FONT_SIZE_PT
+        font_rgb = _font_rgb(element)
+        for paragraph in text_frame.paragraphs:
+            for run in paragraph.runs:
+                _apply_font(run, font_name or _FONT_NAME, size, color=font_rgb)
     stroke = (element.stroke_color or "").strip()
     if stroke and stroke.lower() != "none":
         box.line.color.rgb = _stroke_rgb(element, default=RGBColor(0x00, 0x00, 0x00))

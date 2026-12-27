@@ -2712,6 +2712,10 @@ def _resize_frame_command(argv: list[str]) -> int:
             args.width,
             args.height,
         )
+        # キャンバス上で動かした画像は、数値指定の位置より新しい操作に従う。
+        key = f"image:{args.element_id}"
+        for owner in (project.content_master, project.slide):
+            owner.text_formats.pop(key, None)
         _save_outputs(project, args.project, args.layout, args.pptx)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
