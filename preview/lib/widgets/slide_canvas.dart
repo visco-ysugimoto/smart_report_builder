@@ -694,21 +694,9 @@ class _SlideBoardState extends State<_SlideBoard> {
               ),
             if (result.titleText != null &&
                 result.titleFrame != null &&
-                result.titleFormat?['previewHeader'] is Map)
+                result.titleFormat?['templateTitle'] is Map)
               _positioned(
-                SlideRect(
-                  x: result.titleFrame!.x,
-                  y: ((result.titleFormat!['previewHeader'] as Map)['top'] as num)
-                      .toDouble(),
-                  width: result.titleFrame!.width,
-                  height:
-                      (((result.titleFormat!['previewHeader'] as Map)['bottom']
-                                  as num)
-                              .toDouble() -
-                          ((result.titleFormat!['previewHeader'] as Map)['top']
-                                  as num)
-                              .toDouble()),
-                ),
+                result.titleFrame!,
                 child: IgnorePointer(
                   child: HeaderTitle(
                     key: const Key('formatted-title'),

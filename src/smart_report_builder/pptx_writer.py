@@ -102,14 +102,31 @@ def _write_into_template(
             slide = slides[index]
             set_slide_c_name(slide, f"Slide_Image{number}")
             title = _title_shape(slide, result.title_shape_name)
-            from smart_report_builder.text_format_pptx import restore_title, save_title, write_formatted
+            from smart_report_builder.text_format_pptx import (
+                restore_title,
+                save_title,
+                write_formatted,
+                write_template_title,
+            )
 
             restore_title(title)
             replace_shape_text(title, result.title_text or DEFAULT_PAGE_TITLE)
             if result.title_format is not None and result.title_frame is not None:
                 save_title(title)
-                title.left, title.top, title.width, title.height = _emu_box(result.title_frame)
-                write_formatted(title, result.title_format)
+                if isinstance(result.title_format.get("templateTitle"), dict):
+                    overrides = set(result.title_format["templateTitle"].get("overrides", []))
+                    box = _emu_box(result.title_frame)
+                    current = (title.left, title.top, title.width, title.height)
+                    different = any(
+                        a is None or abs(int(a) - int(b)) > 1270
+                        for a, b in zip(current, box, strict=True)
+                    )
+                    if different or overrides.intersection({"rect", "height", "heightMode", "gap"}):
+                        title.left, title.top, title.width, title.height = box
+                    write_template_title(title, result.title_format)
+                else:
+                    title.left, title.top, title.width, title.height = _emu_box(result.title_frame)
+                    write_formatted(title, result.title_format)
             _fill_slide(slide, result, prefix=APP_SHAPE_PREFIX, font_name=result.title_font)
     _save_presentation(presentation, destination)
 

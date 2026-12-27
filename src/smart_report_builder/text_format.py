@@ -232,7 +232,12 @@ def measure(text: str, frame: Rect, fmt: dict[str, Any]) -> dict[str, Any]:
     width = frame.width - left - right
     height = frame.height - top - bottom
     size = float(fmt["fontPt"])
-    paragraphs = _wrap(text, max(0.0, width), size, fmt["font"], bool(fmt["bold"]))
+    template = fmt.get("templateTitle")
+    if isinstance(template, dict) and template.get("wrap") is False:
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        paragraphs = tuple((paragraph,) for paragraph in normalized.split("\n"))
+    else:
+        paragraphs = _wrap(text, max(0.0, width), size, fmt["font"], bool(fmt["bold"]))
     count = sum(len(p) for p in paragraphs)
     needed = count * size * float(fmt["lineSpacing"])
     too_wide = any(
@@ -317,21 +322,46 @@ def _resolved(project, result, kind: str, element, settings: dict[str, Any]) -> 
         bold = False
         align = "left"
         padding = [0.0, 0.0, 0.0, 0.0]
-    return {
+    inherited = None
+    if kind == "title":
+        from smart_report_builder.template_title import inherited_title
+
+        inherited = inherited_title(design)
+    anchor = (
+        "middle"
+        if kind == "title" and design.template_path and design.orientation == "landscape"
+        else "top"
+    )
+    spacing = 1.25
+    if inherited is not None:
+        font = inherited.get("font", font)
+        size = inherited.get("fontPt", size)
+        color = inherited.get("color", color)
+        bold = inherited.get("bold", bold)
+        align = inherited.get("align", align)
+        padding = inherited["padding"]
+        anchor = inherited["anchor"]
+        from smart_report_builder.template_title import line_spacing
+
+        spacing = line_spacing(inherited, float(settings.get("fontPt", size)))
+    result = {
         "font": settings.get("font", font),
         "fontPt": settings.get("fontPt", size),
         "bold": settings.get("bold", bold),
         "color": settings.get("color", color),
         "align": settings.get("align", align),
-        "lineSpacing": settings.get("lineSpacing", 1.25),
+        "lineSpacing": settings.get("lineSpacing", spacing),
         "padding": list(settings.get("padding", padding)),
         "heightMode": settings.get("heightMode", "fixed"),
-        "anchor": (
-            "middle"
-            if kind == "title" and design.template_path and design.orientation == "landscape"
-            else "top"
-        ),
+        "anchor": anchor,
     }
+    if inherited is not None:
+        result["templateTitle"] = {
+            "wrap": inherited["wrap"] or "rect" in settings,
+            "overrides": sorted(settings),
+            "nativeSpacing": "lineSpacing" not in settings,
+        }
+    return result
 
 
 def add_default_formats(project, result):

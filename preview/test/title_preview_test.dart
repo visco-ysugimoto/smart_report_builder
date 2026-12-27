@@ -29,8 +29,6 @@ class _Service extends Fake implements ReportService {
   dynamic noSuchMethod(Invocation call) => Future<void>.value();
 }
 
-const _header = 48.53;
-
 Map<String, dynamic> _data(
   String paper, {
   List<String> lines = const ['撮像画像'],
@@ -55,24 +53,23 @@ Map<String, dynamic> _data(
       'height': portrait ? 31.5 : 40,
     },
     'titleFormat': {
-      'font': portrait ? 'Yu Gothic' : 'Meiryo UI',
-      'fontPt': 18,
-      'bold': true,
+      'font': 'Yu Gothic',
+      'fontPt': wide ? 18 : (portrait ? 20 : 26.67),
+      'bold': !wide,
       'color': '#FFFFFF',
       'align': 'left',
-      'lineSpacing': 1.25,
+      'lineSpacing': wide ? 1.25 : 1.2,
       'padding': wide ? [0, 0, 0, 0] : [7.2, 3.6, 7.2, 3.6],
       'heightMode': 'fixed',
-      'anchor': paper == 'landscape' ? 'middle' : 'top',
+      'anchor': 'top',
       'paragraphs': [lines],
       'overflow': overflow,
       if (header && !wide)
-        'previewHeader': {
-          'top': 0,
-          'bottom': _header,
-          'ink': [
-            for (final line in lines) line.isEmpty ? null : [-0.84, 0.06],
-          ],
+        'templateTitle': {
+          'wrap': !portrait,
+          'overrides': <String>[],
+          'nativeSpacing': true,
+          'baseline': 0.92,
         },
       ...custom,
     },
@@ -148,15 +145,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  List<double> inkBounds(WidgetTester tester, Map<String, dynamic> data) {
+  List<double> baselines(WidgetTester tester, Map<String, dynamic> data) {
     final title = find.byKey(const Key('formatted-title'));
     final board = find.byWidgetPredicate(
       (w) => w.runtimeType.toString() == '_SlideBoard',
     );
     final boardRect = tester.getRect(board);
     final scale = boardRect.width / (data['slideWidthPt'] as num);
-    final fmt = data['titleFormat'] as Map;
-    final size = (fmt['fontPt'] as num).toDouble();
     final paragraphs = tester.renderObjectList<RenderParagraph>(
       find.descendant(of: title, matching: find.byType(RichText)),
     );
@@ -174,23 +169,55 @@ void main() {
       final y = p.localToGlobal(Offset(0, baseline)).dy;
       values.add((y - boardRect.top) / scale);
     }
-    values.sort();
-    return [values.first - 0.84 * size, values.last + 0.06 * size];
+    return values;
   }
 
-  void expectCentered(WidgetTester tester, Map<String, dynamic> data) {
+  void expectTemplatePosition(WidgetTester tester, Map<String, dynamic> data) {
     final title = find.byKey(const Key('formatted-title'));
     expect(title, findsOneWidget);
     expect(tester.widget(title), isA<HeaderTitle>());
-    final ink = inkBounds(tester, data);
-    expect((ink[0] + ink[1]) / 2, closeTo(_header / 2, 0.05));
-    expect(ink[0], greaterThanOrEqualTo(0));
-    expect(ink[1], lessThanOrEqualTo(_header));
+    final fmt = data['titleFormat'] as Map;
+    final frame = data['titleFrame'] as Map;
+    final size = (fmt['fontPt'] as num).toDouble();
+    final lineHeight = size * (fmt['lineSpacing'] as num).toDouble();
+    final padding = fmt['padding'] as List;
+    final lines = [
+      for (final p in fmt['paragraphs'] as List)
+        for (final line in p as List) line as String,
+    ];
+    final available =
+        (frame['height'] as num) - (padding[1] as num) - (padding[3] as num);
+    final total = lines.length * lineHeight;
+    final start =
+        (frame['y'] as num) +
+        (padding[1] as num) +
+        switch (fmt['anchor']) {
+          'middle' => (available - total) / 2,
+          'bottom' => available - total,
+          _ => 0.0,
+        };
+    final actual = baselines(tester, data);
+    if (fmt['align'] != 'justify') {
+      expect(actual.length, lines.length);
+      for (var i = 0; i < lines.length; i++) {
+        expect(actual[i], closeTo(start + i * lineHeight + 0.92 * size, 0.05));
+      }
+    }
+    final stack = tester.widget<Stack>(
+      find.descendant(of: title, matching: find.byType(Stack)).first,
+    );
+    expect(stack.clipBehavior, Clip.none);
+    for (final text in tester.widgetList<Text>(
+      find.descendant(of: title, matching: find.byType(Text)),
+    )) {
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+      expect(text.overflow, isNot(TextOverflow.clip));
+    }
   }
 
   for (final paper in ['landscape', 'portrait']) {
     for (final variant in ['default', 'long', 'custom']) {
-      testWidgets('$paper $variant：倍率を変えてもタイトルを中央に表示する', (tester) async {
+      testWidgets('$paper $variant：倍率を変えてもテンプレートの位置にタイトルを表示する', (tester) async {
         final data = switch (variant) {
           'long' => _data(
             paper,
@@ -216,10 +243,10 @@ void main() {
           (w) => w.runtimeType.toString() == '_SlideBoard',
         );
         final initial = tester.getRect(board).width;
-        expectCentered(tester, data);
+        expectTemplatePosition(tester, data);
         for (var i = 0; i < 3; i++) {
           await zoom(tester);
-          expectCentered(tester, data);
+          expectTemplatePosition(tester, data);
         }
         expect(tester.getRect(board).width, greaterThan(initial));
 
@@ -244,26 +271,44 @@ void main() {
     }
   }
 
-  testWidgets('ヘッダーに入らない長文は先頭を表示する', (tester) async {
-    final data = _data(
-      'portrait',
-      lines: ['一行目', '二行目', '三行目', '四行目'],
-      overflow: true,
-    );
-    await pump(tester, SlideCanvas(result: LayoutResult.fromJson(data)));
-    final ink = inkBounds(tester, data);
-    expect(ink[0], closeTo(2, 0.05));
-    expect(tester.takeException(), isNull);
-  });
+  for (final paper in ['landscape', 'portrait']) {
+    testWidgets('$paper：ヘッダーに入らない長文も全文を表示する', (tester) async {
+      const lines = ['一行目', '二行目', '三行目', '四行目'];
+      final data = _data(paper, lines: lines, overflow: true);
+      await pump(tester, SlideCanvas(result: LayoutResult.fromJson(data)));
+      expectTemplatePosition(tester, data);
+      for (final line in lines) {
+        expect(find.text(line), findsOneWidget);
+      }
+      expect(baselines(tester, data).last, greaterThan(48.53));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
-  testWidgets('両端揃えのタイトルも中央に表示する', (tester) async {
+  for (final anchor in ['top', 'middle', 'bottom']) {
+    testWidgets('$anchor：テンプレートの上下配置に従う', (tester) async {
+      final data = _data(
+        'landscape',
+        custom: {
+          'anchor': anchor,
+          'fontPt': 14,
+          'padding': [2, 6, 2, 1],
+        },
+      );
+      await pump(tester, SlideCanvas(result: LayoutResult.fromJson(data)));
+      expectTemplatePosition(tester, data);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('両端揃えのタイトルもテンプレートの位置に表示する', (tester) async {
     final data = _data(
       'landscape',
       lines: ['撮像画像', '検査'],
       custom: {'align': 'justify'},
     );
     await pump(tester, SlideCanvas(result: LayoutResult.fromJson(data)));
-    expectCentered(tester, data);
+    expectTemplatePosition(tester, data);
     expect(tester.takeException(), isNull);
   });
 
@@ -323,9 +368,9 @@ void main() {
               isA<FormattedSlideText>(),
             );
           } else {
-            expectCentered(tester, data);
+            expectTemplatePosition(tester, data);
             await zoom(tester);
-            expectCentered(tester, data);
+            expectTemplatePosition(tester, data);
           }
         }
       } finally {

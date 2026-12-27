@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'formatted_slide_text.dart';
 
-/// ヘッダーの高さ全体を使い、実際に見える文字を上下中央へ描く。
+/// テンプレートから継承したタイトルを、PPTX と同じ枠・位置・行間で描く。
+/// 枠に収まらない文章も切り取らず、全文を表示する。
 class HeaderTitle extends StatelessWidget {
   const HeaderTitle({super.key, required this.format, required this.scale});
 
@@ -13,11 +14,9 @@ class HeaderTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final header = format['previewHeader'] as Map;
-    final ink = header['ink'] as List;
+    final meta = format['templateTitle'] as Map;
     final size = (format['fontPt'] as num? ?? 16).toDouble() * scale;
-    final lineHeight =
-        size * (format['lineSpacing'] as num? ?? 1.25).toDouble();
+    final lineHeight = size * (format['lineSpacing'] as num? ?? 1.2).toDouble();
     final padding = [
       for (final value in (format['padding'] as List? ?? const [0, 0, 0, 0]))
         (value as num).toDouble() * scale,
@@ -46,30 +45,23 @@ class HeaderTitle extends StatelessWidget {
       }
     }
 
-    double? top;
-    double? bottom;
-    for (var i = 0; i < lines.length && i < ink.length; i++) {
-      final box = ink[i];
-      if (box is! List || box.length != 2) continue;
-      final a = i * lineHeight + (box[0] as num).toDouble() * size;
-      final b = i * lineHeight + (box[1] as num).toDouble() * size;
-      top = top == null ? a : math.min(top, a);
-      bottom = bottom == null ? b : math.max(bottom, b);
-    }
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = math.max(
           0.0,
           constraints.maxWidth - padding[0] - padding[2],
         );
-        final height = constraints.maxHeight;
-        final inkTop = top ?? 0;
-        final inkBottom = bottom ?? 0;
-        // 入りきらない長文は先頭から表示する。
-        final start = inkBottom - inkTop <= height
-            ? (height - (inkBottom - inkTop)) / 2 - inkTop
-            : math.min(2 * scale, height / 4) - inkTop;
+        final available = constraints.maxHeight - padding[1] - padding[3];
+        final total = lines.length * lineHeight;
+        final start =
+            padding[1] +
+            switch (format['anchor']) {
+              'middle' => (available - total) / 2,
+              'bottom' => available - total,
+              _ => 0.0,
+            };
+        final targetBaseline =
+            (meta['baseline'] as num? ?? 0.92).toDouble() * size;
 
         final children = <Widget>[];
         for (var i = 0; i < lines.length; i++) {
@@ -124,7 +116,7 @@ class HeaderTitle extends StatelessWidget {
           children.add(
             Positioned(
               left: padding[0],
-              top: start + i * lineHeight - baseline,
+              top: start + i * lineHeight + targetBaseline - baseline,
               width: width,
               height: textHeight,
               child: child,
@@ -146,7 +138,7 @@ class HeaderTitle extends StatelessWidget {
             ),
           );
         }
-        return Stack(clipBehavior: Clip.hardEdge, children: children);
+        return Stack(clipBehavior: Clip.none, children: children);
       },
     );
   }

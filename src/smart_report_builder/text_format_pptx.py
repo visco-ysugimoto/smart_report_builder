@@ -136,3 +136,100 @@ def write_formatted(shape, fmt: dict) -> None:
         end = etree.SubElement(paragraph._p, qn("a:endParaRPr"))
         end.set("sz", str(int(round(size * 100))))
         properties(end)
+
+
+def write_template_title(shape, fmt: dict) -> None:
+    """テンプレートの継承書式を残し、利用者が指定した書式だけを上書きする。"""
+    from copy import deepcopy
+
+    overrides = set(fmt["templateTitle"].get("overrides", []))
+    frame = shape.text_frame
+    body = frame._txBody
+    original = body.find(qn("a:p"))
+    original_ppr = original.find(qn("a:pPr")) if original is not None else None
+    original_end = original.find(qn("a:endParaRPr")) if original is not None else None
+    original_rpr = None
+    if original is not None:
+        run = original.find(qn("a:r"))
+        if run is not None:
+            original_rpr = run.find(qn("a:rPr"))
+
+    original_ppr = deepcopy(original_ppr) if original_ppr is not None else None
+    original_end = deepcopy(original_end) if original_end is not None else None
+    original_rpr = deepcopy(original_rpr) if original_rpr is not None else None
+
+    if "padding" in overrides:
+        left, top, right, bottom = fmt["padding"]
+        frame.margin_left = Pt(left)
+        frame.margin_top = Pt(top)
+        frame.margin_right = Pt(right)
+        frame.margin_bottom = Pt(bottom)
+    if overrides.intersection({"rect", "height", "heightMode"}):
+        frame.word_wrap = bool(fmt["templateTitle"].get("wrap", True))
+        frame.auto_size = MSO_AUTO_SIZE.NONE
+
+    props = body.find(qn("a:bodyPr"))
+    if props is not None:
+        props.set("horzOverflow", "overflow")
+        props.set("vertOverflow", "overflow")
+
+    for paragraph in list(body.findall(qn("a:p"))):
+        body.remove(paragraph)
+
+    for lines in fmt["paragraphs"]:
+        p = etree.SubElement(body, qn("a:p"))
+        if original_ppr is not None:
+            p.append(deepcopy(original_ppr))
+        from pptx.text.text import _Paragraph
+
+        paragraph = _Paragraph(p, frame)
+        if "align" in overrides:
+            paragraph.alignment = _ALIGN.get(fmt.get("align", "left"), PP_ALIGN.LEFT)
+        if "lineSpacing" in overrides:
+            paragraph.line_spacing = Pt(float(fmt["fontPt"]) * float(fmt["lineSpacing"]))
+        for index, line in enumerate(lines):
+            if index:
+                br = etree.SubElement(p, qn("a:br"))
+                if original_rpr is not None:
+                    br.append(deepcopy(original_rpr))
+            r = etree.SubElement(p, qn("a:r"))
+            if original_rpr is not None:
+                r.append(deepcopy(original_rpr))
+            t = etree.SubElement(r, qn("a:t"))
+            t.text = line
+        if original_end is not None:
+            p.append(deepcopy(original_end))
+
+    from pptx.text.text import _Run
+
+    for p in body.findall(qn("a:p")):
+        for r in p.findall(qn("a:r")):
+            run = _Run(r, frame)
+            if "fontPt" in overrides:
+                run.font.size = Pt(float(fmt["fontPt"]))
+            if "bold" in overrides:
+                run.font.bold = bool(fmt["bold"])
+            if "color" in overrides:
+                run.font.color.rgb = RGBColor.from_string(str(fmt["color"]).lstrip("#"))
+            if "font" in overrides:
+                run.font.name = fmt["font"]
+                rpr = run._r.get_or_add_rPr()
+                ea = rpr.find(qn("a:ea"))
+                if ea is None:
+                    ea = etree.Element(qn("a:ea"))
+                    latin = rpr.find(qn("a:latin"))
+                    latin.addnext(ea)
+                ea.set("typeface", fmt["font"])
+        # 改行にも同じ文字サイズを適用する。
+        runs = p.findall(qn("a:r"))
+        if runs:
+            rpr = runs[0].find(qn("a:rPr"))
+            for br in p.findall(qn("a:br")):
+                old = br.find(qn("a:rPr"))
+                if old is not None:
+                    br.remove(old)
+                if rpr is not None:
+                    br.insert(0, deepcopy(rpr))
+            end = p.find(qn("a:endParaRPr"))
+            if end is not None and "fontPt" in overrides:
+                end.set("sz", str(int(round(float(fmt["fontPt"]) * 100))))

@@ -66,9 +66,9 @@ def layout_slide(project: Project) -> LayoutResult:
     if any(key.startswith("border:") for key in keys):
         result = add_image_borders(project, result)
     if project.design_master.template_path:
-        from smart_report_builder.title_preview import add_title_preview
+        from smart_report_builder.template_title import finalize_title
 
-        result = add_title_preview(project, result)
+        result = finalize_title(project, result)
     return result
 
 
