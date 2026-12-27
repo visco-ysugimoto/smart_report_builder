@@ -373,7 +373,8 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
                         slide_w: float, slide_h: float, px_per_pt: float = 2.0,
                         *, allow_powerpoint: bool = True,
                         info_text: str | None = None,
-                        stage_title: tuple | None = None) -> Image.Image | None:
+                        stage_title: tuple | None = None,
+                        portrait_stage=None) -> Image.Image | None:
     """評価レポートの対象スライドを背景にする(配置図を載せる前の見た目)。
 
     同じテンプレートはキャッシュする(対話プレビューのたびに PPTX を開き直さない)。
@@ -401,6 +402,8 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
         info_text or "",
         stage_title[0] if stage_title is not None else None,
     )
+    if portrait_stage is not None:
+        cache_key += ("portrait_right_angle",)
     cached = _CHROME_CACHE.get(cache_key)
     if cached is not None:
         return cached.copy()
@@ -428,6 +431,11 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
         return None
     if info_text:
         fill_layout_info_text(target, info_text)
+    if portrait_stage is not None:
+        from .render_pptx import move_portrait_template_samples
+
+        if move_portrait_template_samples(target, slide_w, slide_h, portrait_stage):
+            title_changed = True
     index = None
     for i, s in enumerate(prs.slides, 1):
         if s == target:

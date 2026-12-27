@@ -20,7 +20,7 @@ from .geometry import StageLayout, build_stage, light_xy_origin_point
 from .library import PartLibrary
 from .model import LayoutSpec, SpecError
 from .topview import top_items
-from .render_pptx import (PREFIX, _SvgParts, layout_region, right_angle_region, duplicate_slide, find_slide, layout_slides,
+from .render_pptx import (PREFIX, _SvgParts, move_portrait_template_samples, uses_portrait_right_angle, layout_region, right_angle_region, duplicate_slide, find_slide, layout_slides,
                           set_slide_c_name, set_stage_title, slide_c_name, slide_with_group, stage_number, unique_layout_name,
                           write_scene)
 from .scene import Scene, build_scene
@@ -179,6 +179,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         info = format_camera_info_text(spec.cameras_of(st_name), fov_by_cam)
         if info:
             fill_layout_info_text(slide, info)
+        move_portrait_template_samples(slide, sw, sh, stage)
         # 実スライドの範囲を使う(area_pt が残っていても視野テキスト下に固定しない)
         area, obst, arr = _region(slide, sw, sh, None)
         if stage.pattern == "直角":
@@ -324,6 +325,7 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
             key = (
                 str(path.resolve()), file_signature(path),
                 slide_name or st.slide_name, info_text, st.pattern == "直角",
+                tuple(st.views or ["front"]) if st.pattern == "直角" else (),
             )
         with _region_lock:
             cached = _region_cache.get(key) if key is not None else None
@@ -340,6 +342,7 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
             if target is not None:
                 if info_text:
                     fill_layout_info_text(target, info_text)
+                move_portrait_template_samples(target, sw, sh, st)
                 area, obst, arr = _region(target, sw, sh, None)
                 if st.pattern == "直角":
                     area, obst = right_angle_region(target, sw, sh, area, obst, arr)
@@ -473,6 +476,7 @@ def layout_preview(spec: LayoutSpec, stage: str, out_png: str | Path | None = No
                 template_pptx, st.slide_name, scene.slide_w, scene.slide_h, px_per_pt,
                 allow_powerpoint=False, info_text=info_text,
                 stage_title=(selection, lambda prs: _preview_layout_slide(prs, spec, stage), number),
+                **({"portrait_stage": st} if uses_portrait_right_angle(st, scene.slide_w, scene.slide_h) else {}),
             )
         render_scene_png(scene, out_png, px_per_pt, background=background)
         data["png"] = str(out_png)

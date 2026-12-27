@@ -427,6 +427,41 @@ def layout_region(slide, slide_w: float, slide_h: float):
     return (L, top, W, bottom - top), [o for o in obst if o[3] > top], "columns"
 
 
+def uses_portrait_right_angle(stage, slide_w: float, slide_h: float) -> bool:
+    views = list(stage.views or ["front"])
+    return (slide_h > slide_w and stage.pattern == "直角" and "front" in views
+            and ("top" in views or "rear" in views))
+
+
+def move_portrait_template_samples(slide, slide_w: float, slide_h: float, stage) -> bool:
+    """カメラ情報に重なる縦型テンプレートの見本を、削除せずスライド外へ移す。"""
+    if slide is None or not uses_portrait_right_angle(stage, slide_w, slide_h):
+        return False
+    info = next((s for s in slide.shapes if (s.name or "") == "カメラ視野情報"), None)
+    if info is None or info.left is None or info.top is None:
+        return False
+    ib = (info.left, info.top, info.left + (info.width or 0), info.top + (info.height or 0))
+    moved = False
+    for shp in list(slide.shapes):
+        if shp.left is None or shp.top is None:
+            continue
+        is_label = ((shp.name or "") == "テキスト ボックス 43" and _plain(shp).strip() == "側面図"
+                    and shp.left < Pt(20))
+        is_group = ((shp.name or "") == "グループ化 6177" and shp._element.tag == qn("p:grpSp")
+                    and shp.left < Pt(20))
+        if not (is_label or is_group):
+            continue
+        if not (shp.left < ib[2] and ib[0] < shp.left + (shp.width or 0)
+                and shp.top < ib[3] and ib[1] < shp.top + (shp.height or 0)):
+            continue
+        right = max([int(Pt(slide_w))] + [
+            int(s.left + (s.width or 0)) for s in slide.shapes if s.left is not None
+        ])
+        shp.left = right + int(Pt(20))
+        moved = True
+    return moved
+
+
 def right_angle_region(slide, slide_w: float, slide_h: float, area, obst, arr):
     """直角配置では、題名の帯の直下から使う。右上の「単位」などの文字は障害物として避ける。"""
     if slide is None or arr != "columns":

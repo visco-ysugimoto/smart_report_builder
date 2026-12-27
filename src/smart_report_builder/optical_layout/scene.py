@@ -390,10 +390,12 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
             if s_hint and abs(scene.scale - s_hint) <= 0.02 * s_hint:
                 break
             s_hint = scene.scale
-        _tidy_scene_labels(scene, ctx)
+        portrait_fitted = arrangement == "portrait" and ctx.right_angle_fitted
+        if not portrait_fitted:
+            _tidy_scene_labels(scene, ctx)
         if _front_is_wide(ctx) and ctx.do_front and not ctx.right_angle_fitted:
             _facing_drop_into_gap(scene, ctx)
-        if do_front:
+        if do_front and not portrait_fitted:
             _split_camera_cable_dims(scene, layout, prefix)
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
@@ -853,6 +855,15 @@ def _portrait(ctx: _Ctx) -> Scene:
     (a) 視野情報などの文字の下の全幅に、正面図 → 平面図 → 設定一覧(_stack。設定一覧は左下の文字幅だけ)。
     (b) 題名の下〜注釈の上の全体に正面図を置き、視野情報・「側面図」などの文字と左下の設定一覧には重ねない
         (縦長の図は視野情報の右横から下へ伸ばせる)。平面図ありは (a) のみ。"""
+    ctx.right_angle_fitted = False
+    if ((ctx.layout.stage.pattern or "") == "直角" and ctx.do_front
+            and (ctx.do_top or ctx.do_rear) and ctx.slide_h > ctx.slide_w):
+        from .portrait_right_angle import portrait_right_angle
+
+        custom = portrait_right_angle(ctx)
+        if custom is not None:
+            ctx.right_angle_fitted = True
+            return custom
     L, T, W, H = ctx.area
     B = T + H
     full_area, full_obst = ctx.area, ctx.obstacles
