@@ -14,7 +14,7 @@ from io import BytesIO
 from pathlib import Path
 
 from lxml import etree
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -28,6 +28,14 @@ PROTOTYPE_NAME = "Slide_Image1"
 APP_SHAPE_PREFIX = "SRB_"
 DEFAULT_PAGE_TITLE = "撮像画像"
 CHROME_DPI = 96
+CHROME_VERSION_KEY = "smart_report_builder_chrome"
+CHROME_VERSION = "2"
+
+
+def _chrome_metadata() -> PngImagePlugin.PngInfo:
+    metadata = PngImagePlugin.PngInfo()
+    metadata.add_text(CHROME_VERSION_KEY, CHROME_VERSION)
+    return metadata
 
 _SCHEME_ALIAS = {"tx1": "dk1", "bg1": "lt1", "tx2": "dk2", "bg2": "lt2"}
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -144,6 +152,13 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
             design.page_title = DEFAULT_PAGE_TITLE
         return True
     spec = read_imaging_template(template)
+    if _chrome_cache_fresh(design, template, chrome, require_version=False):
+        # 旧版の背景だけを描き直し、保存済みの用紙設定は保持する。
+        render_chrome(spec, chrome, template_pptx=template)
+        design.chrome_image = str(chrome.resolve())
+        if not design.page_title:
+            design.page_title = DEFAULT_PAGE_TITLE
+        return True
     render_chrome(spec, chrome, template_pptx=template)
     design.chrome_image = str(chrome.resolve())
     design.slide_width_pt = spec.slide_width_pt
@@ -159,7 +174,7 @@ def refresh_template_chrome(project, directory: str | Path | None = None) -> boo
     return True
 
 
-def _chrome_cache_fresh(design, template: Path, chrome: Path) -> bool:
+def _chrome_cache_fresh(design, template: Path, chrome: Path, *, require_version: bool = True) -> bool:
     """テンプレ未変更かつ枠情報が揃っていれば chrome 再生成を省略できる。"""
     if not chrome.is_file():
         return False
@@ -168,8 +183,13 @@ def _chrome_cache_fresh(design, template: Path, chrome: Path) -> bool:
     if not design.title_shape_name or design.slide_width_pt <= 0 or design.slide_height_pt <= 0:
         return False
     try:
-        return template.stat().st_mtime_ns <= chrome.stat().st_mtime_ns
-    except OSError:
+        if template.stat().st_mtime_ns > chrome.stat().st_mtime_ns:
+            return False
+        if not require_version:
+            return True
+        with Image.open(chrome) as image:
+            return image.info.get(CHROME_VERSION_KEY) == CHROME_VERSION
+    except (OSError, ValueError):
         return False
 
 
@@ -192,7 +212,7 @@ def render_chrome(
     canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
     for shape in spec.chrome:
         _paint_shape(canvas, shape)
-    canvas.convert("RGB").save(destination, format="PNG")
+    canvas.convert("RGB").save(destination, format="PNG", pnginfo=_chrome_metadata())
 
 
 def _render_chrome_via_powerpoint(
@@ -223,7 +243,11 @@ def _render_chrome_via_powerpoint(
                 if slide_c_name(item) == PROTOTYPE_NAME
             )
             try:
-                replace_shape_text(_title_shape(slide), "")
+                title = _title_shape(slide)
+                replace_shape_text(title, "")
+                # 一時コピーからタイトル文字をすべて消し、背景はそのまま書き出す。
+                for node in title._element.iter(qn("a:t")):
+                    node.text = ""
             except ValueError:
                 pass
             prepare_imaging_shell(
@@ -246,27 +270,10 @@ def _render_chrome_via_powerpoint(
             image = Image.open(out).convert("RGB")
             if image.size != (width, height):
                 image = image.resize((width, height), Image.Resampling.LANCZOS)
-            # タイトル枠をヘッダー色で塗って、Flutter 側のタイトルと二重にならないようにする
-            _blank_title_band(image, spec)
-            image.save(destination, format="PNG")
+            image.save(destination, format="PNG", pnginfo=_chrome_metadata())
             return True
     except Exception:
         return False
-
-
-def _blank_title_band(image: Image.Image, spec: ImagingTemplate) -> None:
-    """書き出した PNG のタイトル領域を、隣のヘッダー色で塗りつぶす。"""
-    frame = spec.title_frame
-    box = _pixel_box(image.size, frame)
-    if box is None:
-        return
-    left, top, right, bottom = box
-    sample_x = min(image.size[0] - 1, max(0, left - 2))
-    sample_y = min(image.size[1] - 1, max(0, (top + bottom) // 2))
-    fill = image.getpixel((sample_x, sample_y))
-    if isinstance(fill, int):
-        fill = (fill, fill, fill)
-    ImageDraw.Draw(image).rectangle([left, top, right, bottom], fill=fill[:3])
 
 
 def slide_c_name(slide) -> str | None:

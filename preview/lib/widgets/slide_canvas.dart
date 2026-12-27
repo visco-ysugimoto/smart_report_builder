@@ -17,6 +17,7 @@ import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/color_choice_field.dart';
 import 'package:smart_report_preview/widgets/fit_warning_badge.dart';
 import 'package:smart_report_preview/widgets/formatted_slide_text.dart';
+import 'package:smart_report_preview/widgets/header_title.dart';
 import 'package:smart_report_preview/widgets/image_border.dart';
 import 'package:smart_report_preview/widgets/image_placement_reset.dart';
 import 'package:smart_report_preview/widgets/stable_slide_image.dart';
@@ -691,7 +692,32 @@ class _SlideBoardState extends State<_SlideBoard> {
                   },
                 ),
               ),
-            if (result.titleText != null && result.titleFrame != null)
+            if (result.titleText != null &&
+                result.titleFrame != null &&
+                result.titleFormat?['previewHeader'] is Map)
+              _positioned(
+                SlideRect(
+                  x: result.titleFrame!.x,
+                  y: ((result.titleFormat!['previewHeader'] as Map)['top'] as num)
+                      .toDouble(),
+                  width: result.titleFrame!.width,
+                  height:
+                      (((result.titleFormat!['previewHeader'] as Map)['bottom']
+                                  as num)
+                              .toDouble() -
+                          ((result.titleFormat!['previewHeader'] as Map)['top']
+                                  as num)
+                              .toDouble()),
+                ),
+                child: IgnorePointer(
+                  child: HeaderTitle(
+                    key: const Key('formatted-title'),
+                    format: result.titleFormat!,
+                    scale: scale,
+                  ),
+                ),
+              )
+            else if (result.titleText != null && result.titleFrame != null)
               _positioned(
                 result.titleFrame!,
                 child: IgnorePointer(
