@@ -191,6 +191,11 @@ def _add_picture(slide, element: PlacedElement, prefix: str) -> None:
         return
     picture = slide.shapes.add_picture(element.asset_path, *_emu_box(content))
     picture.name = _shape_name(prefix, f"{element.display_name}（画像）")
+    # 画像データだけを共有し、代替テキストにはこの枠に配置したファイル名を記録する。
+    if isinstance(element.asset_path, (str, Path)):
+        filename = Path(element.asset_path).name
+        if filename:
+            picture._element.nvPicPr.cNvPr.set("descr", filename)
     if element.crop is not None:
         picture.crop_left = element.crop.x
         picture.crop_top = element.crop.y

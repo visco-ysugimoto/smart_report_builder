@@ -9,6 +9,7 @@ import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/export_issue_list.dart';
+import 'package:smart_report_preview/widgets/rebuild_cache.dart';
 
 class SlideSummary {
   SlideSummary({
@@ -143,7 +144,14 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
       final raw = await AppScope.serviceOf(context).loadThumbnails();
       if (!mounted || generation != _generation || raw == null) return;
       _thumbnailsAvailable = true;
-      setState(() => _thumbs = SlideThumb.parseAll(raw));
+      final next = SlideThumb.parseAll(raw);
+      for (final entry in next.entries.toList()) {
+        final old = _thumbs[entry.key];
+        if (old != null && _sameThumb(old, entry.value)) {
+          next[entry.key] = old;
+        }
+      }
+      setState(() => _thumbs = next);
     });
   }
 
@@ -483,6 +491,27 @@ class _SlideTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return RebuildCache<_SlideTile>(
+      value: this,
+      dependencies: [
+        index,
+        slide.id,
+        slide.name,
+        slide.title,
+        slide.sourceNames,
+        slide.kind,
+        thumb,
+        selected,
+        issueCount,
+        canMoveUp,
+        canMoveDown,
+        canDelete,
+      ],
+      builder: _buildTile,
+    );
+  }
+
+  Widget _buildTile(BuildContext context, Latest<_SlideTile> latest) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final badge = switch (slide.kind) {
@@ -509,8 +538,8 @@ class _SlideTile extends StatelessWidget {
         child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
         borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        onSecondaryTapDown: (details) => _openMenuAt(context, details.globalPosition),
+        onTap: () => latest.value.onTap(),
+        onSecondaryTapDown: (details) => latest.value._openMenuAt(context, details.globalPosition),
         child: Container(
           padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
           decoration: BoxDecoration(
@@ -622,8 +651,8 @@ class _SlideTile extends StatelessWidget {
                 tooltip: l10n.slideMenuActions,
                 icon: const Icon(Icons.more_vert, size: 18),
                 padding: EdgeInsets.zero,
-                onSelected: onAction,
-                itemBuilder: (context) => _items(AppLocalizations.of(context)),
+                onSelected: (action) => latest.value.onAction(action),
+                itemBuilder: (context) => latest.value._items(AppLocalizations.of(context)),
               ),
             ],
           ),
@@ -718,6 +747,25 @@ class _ThumbImage extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _sameThumb(SlideThumb a, SlideThumb b) {
+  if (a.width != b.width ||
+      a.height != b.height ||
+      a.elements.length != b.elements.length) {
+    return false;
+  }
+  for (var i = 0; i < a.elements.length; i++) {
+    final x = a.elements[i];
+    final y = b.elements[i];
+    if (x.kind != y.kind ||
+        x.rect != y.rect ||
+        x.assetPath != y.assetPath ||
+        x.crop != y.crop) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool _sameJson(Object? a, Object? b) {

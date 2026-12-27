@@ -1499,20 +1499,42 @@ class ReportService {
     );
   }
 
+  Map<String, dynamic>? _lastLayoutDocument;
+  LayoutResult? _lastLayout;
+  String? _lastLayoutProject;
+
   Future<void> _refresh() async {
     LayoutResult? layout;
     final layoutDocument = reportSession.layoutDocument;
     if (layoutDocument != null) {
       try {
-        layout = LayoutResult.fromJson(layoutDocument);
+        if (_lastLayout != null &&
+            _lastLayoutProject == _state.projectPath &&
+            _state.result != null &&
+            identical(_state.result, _lastLayout) &&
+            _sameDocument(_lastLayoutDocument, layoutDocument)) {
+          layout = _lastLayout;
+        } else {
+          layout = LayoutResult.fromJson(layoutDocument);
+        }
+        _lastLayoutDocument = layoutDocument;
+        _lastLayout = layout;
+        _lastLayoutProject = _state.projectPath;
       } on FormatException {
         layout = null;
+        _lastLayoutDocument = null;
+        _lastLayout = null;
       }
+    }
+    var projectJson = reportSession.projectJson;
+    final previousJson = _state.projectJson;
+    if (projectJson != null && previousJson != null && projectJson == previousJson) {
+      projectJson = previousJson;
     }
     _state.updateDocuments(
       layout: layout,
       project: reportSession.projectDocument,
-      projectJson: reportSession.projectJson,
+      projectJson: projectJson,
     );
     _state.setHistory(
       canUndo: reportSession.canUndo,
@@ -1702,6 +1724,28 @@ class ReportService {
     if (directory.endsWith(separator)) return '$directory$name';
     return '$directory$separator$name';
   }
+}
+
+bool _sameDocument(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) ||
+          !_sameDocument(entry.value, b[entry.key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameDocument(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }
 
 class _PendingGeometry {

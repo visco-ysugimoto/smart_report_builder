@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -475,8 +476,61 @@ class _SlideBoardState extends State<_SlideBoard> {
     onSelectFrame(id, part: part, additive: additive);
   }
 
+  Widget? _cachedBoard;
+  List<Object?>? _boardDependencies;
+  ThemeData? _boardTheme;
+  Locale? _boardLocale;
+  bool _boardDeferred = false;
+
+  @override
+  void setState(VoidCallback fn) {
+    _cachedBoard = null;
+    super.setState(fn);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visible = TickerMode.valuesOf(context).enabled;
+    final theme = Theme.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    // 保持されている非表示の画面は、再表示するときに最新の配置へ更新する。
+    if (!visible &&
+        _cachedBoard != null &&
+        _boardDependencies != null &&
+        _boardTheme == theme &&
+        _boardLocale == locale) {
+      _boardDeferred = true;
+      return _cachedBoard!;
+    }
+    final dependencies = <Object?>[
+      result,
+      scale,
+      selectedFrameId,
+      selectedPart,
+      selectedFrameIds.length,
+      ...selectedFrameIds,
+      widget.onDropLibraryImage != null,
+      widget.onMoveZoomRegion != null,
+      widget.onMoveText != null,
+      widget.onCaptionHeight != null,
+      widget.onResizeFrame != null,
+      theme,
+      locale,
+    ];
+    if (!_boardDeferred &&
+        _cachedBoard != null &&
+        _boardDependencies != null &&
+        listEquals(_boardDependencies, dependencies)) {
+      return _cachedBoard!;
+    }
+    _boardDeferred = false;
+    _boardTheme = theme;
+    _boardLocale = locale;
+    _boardDependencies = dependencies;
+    return _cachedBoard = _buildBoard(context);
+  }
+
+  Widget _buildBoard(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {

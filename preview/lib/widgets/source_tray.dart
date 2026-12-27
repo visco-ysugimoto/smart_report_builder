@@ -15,6 +15,7 @@ import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/disabled_reason.dart';
 import 'package:smart_report_preview/widgets/notice_bar.dart';
+import 'package:smart_report_preview/widgets/rebuild_cache.dart';
 import 'package:smart_report_preview/widgets/workflow_guide.dart';
 
 AppLocalizations get _l => AppLocale.current;
@@ -227,9 +228,34 @@ class _SourceTrayState extends State<SourceTray> {
     );
   }
 
+  Widget? _cachedTray;
+  String? _cachedProject;
+  Locale? _cachedLocale;
+
+  @override
+  void setState(VoidCallback fn) {
+    // 検索や読み込みなど、この一覧自身の変更は非表示中でも反映する。
+    _cachedTray = null;
+    super.setState(fn);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.stateOf(context);
+    final visible = TickerMode.valuesOf(context).enabled;
+    final locale = Localizations.maybeLocaleOf(context);
+    if (!visible &&
+        _cachedTray != null &&
+        _cachedProject == state.projectPath &&
+        _cachedLocale == locale) {
+      return _cachedTray!;
+    }
+    _cachedProject = state.projectPath;
+    _cachedLocale = locale;
+    return _cachedTray = _buildTray(context, state);
+  }
+
+  Widget _buildTray(BuildContext context, AppState state) {
     final scheme = Theme.of(context).colorScheme;
     final filter = _search.text.trim().toLowerCase();
     final visibleIds = filter.isEmpty
@@ -1588,21 +1614,11 @@ class _InclusionBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: DropdownButton<int>(
+                child: _OrdinalSelector(
                   key: Key('$scope-ordinal'),
                   value: shown,
-                  isDense: true,
-                  isExpanded: true,
-                  items: [
-                    for (var number = 1; number <= maxOrdinal; number++)
-                      DropdownMenuItem(
-                        value: number,
-                        child: Text(_l.nthImage(number)),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) onOrdinal(value);
-                  },
+                  count: maxOrdinal,
+                  onChanged: onOrdinal,
                 ),
               ),
               _CompactButton(
@@ -1622,6 +1638,158 @@ class _InclusionBar extends StatelessWidget {
         ],
         const SizedBox(height: 6),
       ],
+    );
+  }
+}
+
+/// 閉じている間は選択中の番号だけを作り、開いたときも見える番号だけを作る。
+class _OrdinalSelector extends StatefulWidget {
+  const _OrdinalSelector({
+    super.key,
+    required this.value,
+    required this.count,
+    required this.onChanged,
+  });
+
+  final int value;
+  final int count;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_OrdinalSelector> createState() => _OrdinalSelectorState();
+}
+
+class _OrdinalSelectorState extends State<_OrdinalSelector> {
+  final MenuController _menu = MenuController();
+  ScrollController? _scroll;
+  static const double _itemHeight = 48;
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (_menu.isOpen) {
+      _menu.close();
+    } else {
+      _menu.open();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final screenHeight = MediaQuery.sizeOf(context).height;
+        final maxHeight = (screenHeight * 0.6).clamp(48.0, 384.0);
+        final height = (widget.count * _itemHeight + 16).clamp(0.0, maxHeight);
+        return MenuAnchor(
+          controller: _menu,
+          alignmentOffset: const Offset(0, 2),
+          style: MenuStyle(
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            backgroundColor: WidgetStatePropertyAll(theme.canvasColor),
+          ),
+          onOpen: () {
+            _scroll?.dispose();
+            final initial = ((widget.value - 1) * _itemHeight - height / 2 + _itemHeight / 2)
+                .clamp(0.0, double.infinity);
+            _scroll = ScrollController(initialScrollOffset: initial);
+            setState(() {});
+          },
+          onClose: () {
+            if (mounted) setState(() {});
+          },
+          menuChildren: [
+            if (_menu.isOpen && _scroll != null)
+              SizedBox(
+                width: width,
+                height: height,
+                child: Scrollbar(
+                  controller: _scroll,
+                  thumbVisibility: true,
+                  child: ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemExtent: _itemHeight,
+                    itemCount: widget.count,
+                    itemBuilder: (context, index) {
+                      final number = index + 1;
+                      final selected = number == widget.value;
+                      return Semantics(
+                        selected: selected,
+                        button: true,
+                        child: InkWell(
+                          autofocus: selected,
+                          onTap: () {
+                            _menu.close();
+                            if (number != widget.value) widget.onChanged(number);
+                          },
+                          child: Container(
+                            alignment: AlignmentDirectional.centerStart,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            color: selected
+                                ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                                : null,
+                            child: Text(
+                              _l.nthImage(number),
+                              style: theme.textTheme.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+          ],
+          builder: (context, controller, child) {
+            return Semantics(
+              button: true,
+              expanded: controller.isOpen,
+              label: _l.nthImage(widget.value),
+              onTap: _toggle,
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: _toggle,
+                enableFeedback: false,
+                child: Container(
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFFBDBDBD), width: 0),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _l.nthImage(widget.value),
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down,
+                        color: theme.brightness == Brightness.light
+                            ? Colors.grey.shade700
+                            : Colors.white70,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -2122,6 +2290,22 @@ class _Thumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return RebuildCache<_Thumbnail>(
+      value: this,
+      dependencies: [
+        scope,
+        image,
+        selected,
+        linked,
+        highlighted,
+        source.zipCatalog,
+        trayThumbnailSize.value,
+      ],
+      builder: _buildThumbnail,
+    );
+  }
+
+  Widget _buildThumbnail(BuildContext context, Latest<_Thumbnail> latest) {
     final scheme = Theme.of(context).colorScheme;
     final emphasize = highlighted || linked || selected;
     final borderColor = emphasize ? scheme.primary : scheme.outlineVariant;
@@ -2161,7 +2345,7 @@ class _Thumbnail extends StatelessWidget {
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              onTap();
+              latest.value.onTap();
               return null;
             },
           ),
@@ -2183,7 +2367,7 @@ class _Thumbnail extends StatelessWidget {
                     value: image.included,
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (value) => onIncluded(value ?? false),
+                    onChanged: (value) => latest.value.onIncluded(value ?? false),
                   ),
                 ),
               ),
@@ -2198,7 +2382,7 @@ class _Thumbnail extends StatelessWidget {
                     child: InkWell(
                       key: Key('$scope-delete:${image.id}'),
                       customBorder: const CircleBorder(),
-                      onTap: onDelete,
+                      onTap: () => latest.value.onDelete(),
                       child: const Padding(
                         padding: EdgeInsets.all(5),
                         child: Icon(Icons.close, size: 14),
