@@ -863,6 +863,25 @@ class AppState extends ChangeNotifier {
     var changed = false;
     for (var index = 0; index < _librarySources.length; index++) {
       final source = _librarySources[index];
+      List<LibraryGroup>? groups;
+      for (var g = 0; g < source.groups.length; g++) {
+        final group = source.groups[g];
+        List<LibraryImage>? images;
+        for (var i = 0; i < group.images.length; i++) {
+          final image = group.images[i];
+          final hit = imageIds.contains(image.id);
+          final next = onlyThese ? hit : (hit ? included : image.included);
+          if (next == image.included) continue;
+          images ??= List<LibraryImage>.of(group.images);
+          images[i] = image.copyWith(included: next);
+        }
+        if (images != null) {
+          groups ??= List<LibraryGroup>.of(source.groups);
+          groups[g] = LibraryGroup(id: group.id, label: group.label, images: images);
+        }
+      }
+      if (groups == null) continue;
+      changed = true;
       _librarySources[index] = LibrarySource(
         id: source.id,
         kind: source.kind,
@@ -870,42 +889,14 @@ class AppState extends ChangeNotifier {
         origin: source.origin,
         zipCatalog: source.zipCatalog,
         truncated: source.truncated,
-        groups: [
-          for (final group in source.groups)
-            LibraryGroup(
-              id: group.id,
-              label: group.label,
-              images: [
-                for (final image in group.images)
-                  _withInclusion(
-                    image,
-                    imageIds.contains(image.id),
-                    included: included,
-                    onlyThese: onlyThese,
-                    changed: () => changed = true,
-                  ),
-              ],
-            ),
-        ],
+        groups: groups,
       );
     }
     if (changed) notifyListeners();
   }
 
-  LibraryImage _withInclusion(
-    LibraryImage image,
-    bool hit, {
-    required bool included,
-    required bool onlyThese,
-    required void Function() changed,
-  }) {
-    final next = onlyThese ? hit : (hit ? included : image.included);
-    if (next == image.included) return image;
-    changed();
-    return image.copyWith(included: next);
-  }
-
   void selectLibraryImage(String? id) {
+    if (_selectedLibraryImageId == id) return;
     _selectedLibraryImageId = id;
     notifyListeners();
   }

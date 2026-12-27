@@ -585,7 +585,7 @@ class _SourceTrayState extends State<SourceTray> {
     // 大量画像時は全サムネを同時構築せず、スクロール可視範囲だけデコードする。
     _tuneImageCache(state.totalLibraryImages);
 
-    final slivers = <Widget>[];
+    final slivers = <_TraySection>[];
     for (final source in sources) {
       final keepEmpty = query.isEmpty && sourceGroupsByComment(source);
       final visibleById = <String, LibraryGroup>{};
@@ -606,7 +606,10 @@ class _SourceTrayState extends State<SourceTray> {
       if (visibleById.isEmpty) continue;
 
       slivers.add(
-        SliverToBoxAdapter(child: _buildSourceHeader(context, state, source)),
+        _TraySection.header(
+          () => _buildSourceHeader(context, state, source),
+          ValueKey('source-header:${source.id}'),
+        ),
       );
       for (final group in source.groups) {
         final visible = visibleById[group.id];
@@ -614,8 +617,7 @@ class _SourceTrayState extends State<SourceTray> {
         final images = visible.images;
 
         slivers.add(
-          SliverToBoxAdapter(
-            child: DragTarget<LibraryImage>(
+          _TraySection.header(() => DragTarget<LibraryImage>(
               key: Key('${widget.scope}-drop:${group.id}'),
               onWillAcceptWithDetails: (details) {
                 final image = details.data;
@@ -664,29 +666,15 @@ class _SourceTrayState extends State<SourceTray> {
                   ),
                 );
               },
-            ),
-          ),
+            ), ValueKey('group-header:${source.id}:${group.id}')),
         );
 
         if (images.isEmpty) continue;
 
         slivers.add(
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            sliver: SliverLayoutBuilder(
-              builder: (context, constraints) {
-                final columns = trayThumbnailColumns(
-                  constraints.crossAxisExtent,
-                  trayThumbnailSize.value,
-                );
-                return SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
-                    childAspectRatio: 1,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
+          _TraySection.images(
+            images.length,
+            ValueKey('group-images:${source.id}:${group.id}'),
                     (context, index) {
                       final image = images[index];
                       return DragTarget<LibraryImage>(
@@ -730,12 +718,6 @@ class _SourceTrayState extends State<SourceTray> {
                         },
                       );
                     },
-                    childCount: images.length,
-                    addAutomaticKeepAlives: false,
-                  ),
-                );
-              },
-            ),
           ),
         );
       }
@@ -778,10 +760,66 @@ class _SourceTrayState extends State<SourceTray> {
     // Scrollbar は Material の標準表示に任せ、二重表示しない。
     return Padding(
       padding: const EdgeInsets.only(right: 16),
-      child: CustomScrollView(
-        key: Key('${widget.scope}-list'),
-        controller: _listScroll,
-        slivers: slivers,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth - 8;
+          final columns = trayThumbnailColumns(width, trayThumbnailSize.value);
+          final cell = (width - 6 * (columns - 1)) / columns;
+          // グループ数が多い場合も、表示範囲の見出しと画像行だけを構築する。
+          final rows = <(_TraySection, int)>[];
+          for (final section in slivers) {
+            if (section.header != null) {
+              rows.add((section, 0));
+            } else {
+              for (var start = 0; start < section.count; start += columns) {
+                rows.add((section, start));
+              }
+            }
+          }
+          return CustomScrollView(
+            key: Key('${widget.scope}-list'),
+            controller: _listScroll,
+            slivers: [
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final (section, start) = rows[index];
+                    final header = section.header;
+                    if (header != null) {
+                      return KeyedSubtree(
+                        key: ValueKey((section.key, start)),
+                        child: header(),
+                      );
+                    }
+                    final end = (start + columns).clamp(0, section.count);
+                    final last = end == section.count;
+                    return Padding(
+                      key: ValueKey((section.key, start)),
+                      padding: EdgeInsets.fromLTRB(4, 0, 4, last ? 8 : 6),
+                      child: SizedBox(
+                        height: cell,
+                        child: Row(
+                          children: [
+                            for (var i = start; i < end; i++) ...[
+                              if (i > start) const SizedBox(width: 6),
+                              SizedBox(
+                                width: cell,
+                                height: cell,
+                                child: section.imageBuilder!(context, i),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  childCount: rows.length,
+                  addAutomaticKeepAlives: false,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -877,9 +915,9 @@ class _SourceTrayState extends State<SourceTray> {
   void _tuneImageCache(int totalImages) {
     final cache = PaintingBinding.instance.imageCache;
     if (totalImages > 200) {
-      // 可視サムネ + スライド側の余裕。全件保持しない。
-      cache.maximumSize = 96;
-      cache.maximumSizeBytes = 48 << 20;
+      // 縮小デコードした画像を保持し、戻るスクロールでの再デコードを減らす。
+      cache.maximumSize = 300;
+      cache.maximumSizeBytes = 96 << 20;
     } else {
       cache.maximumSize = 200;
       cache.maximumSizeBytes = 80 << 20;
@@ -1954,6 +1992,19 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
       ],
     );
   }
+}
+
+class _TraySection {
+  _TraySection.header(this.header, this.key)
+      : count = 0,
+        imageBuilder = null;
+
+  _TraySection.images(this.count, this.key, this.imageBuilder) : header = null;
+
+  final Widget Function()? header;
+  final Key key;
+  final int count;
+  final IndexedWidgetBuilder? imageBuilder;
 }
 
 class _GroupHeader extends StatelessWidget {

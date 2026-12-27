@@ -10,6 +10,9 @@
 from __future__ import annotations
 
 import os
+import threading
+from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +29,8 @@ from .theme import LayoutTheme
 
 SVG_ROOT_ENV = "OPTICAL_LAYOUT_SVG_ROOT"
 DEFAULT_PORTRAIT = (540.0, 720.0, (7.0, 76.0, 525.0, 528.0))
+_region_cache: OrderedDict = OrderedDict()
+_region_lock = threading.Lock()
 
 
 def resolve_svg_root(spec: LayoutSpec | None = None, svg_root: str | Path | None = None) -> Path:
@@ -119,7 +124,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
     out_path を省くと pptx_path に上書きする。前に描いた OL_ の図形は消してから描き直す。
     xlsm_path があれば、左上の視野情報(検査視野・分解能)を Slide_FOV と同じ表から埋める。
     """
-    from pptx import Presentation
+    from smart_report_builder.pptx_io import open_presentation, save_presentation
 
     from .camera_info import fill_layout_info_text, format_camera_info_text, load_fov_by_cam
 
@@ -131,7 +136,7 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         raise SpecError("カメラのあるステージがありません")
     lib = library(spec, svg_root)
     fov_by_cam = load_fov_by_cam(xlsm_path)
-    prs = Presentation(str(src))
+    prs = open_presentation(src)
     sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
     names = slide_names or {}
     if isinstance(names, list):
@@ -182,7 +187,12 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
                                    scene.notes))
     dst = Path(out_path) if out_path else src
     dst.parent.mkdir(parents=True, exist_ok=True)
-    prs.save(str(dst))
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix=".srb-pptx-", dir=dst.parent) as directory:
+        temporary = Path(directory) / dst.name
+        save_presentation(prs, temporary)
+        os.replace(temporary, dst)
     return results
 
 
@@ -215,18 +225,39 @@ def stage_scene(spec: LayoutSpec, stage: str, template_pptx: str | Path | None =
     sw, sh, area = DEFAULT_PORTRAIT
     obst, arr = [], None
     if template_pptx:
-        from pptx import Presentation
-        prs = Presentation(str(template_pptx))
-        sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
-        slides = layout_slides(prs)
-        target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
-        target = target or (slides[0] if slides else None)
-        if target is not None:
-            if info_text:
-                fill_layout_info_text(target, info_text)
-            area, obst, arr = _region(target, sw, sh, None)
-            if st.pattern == "直角":
-                area, obst = right_angle_region(target, sw, sh, area, obst, arr)
+        from smart_report_builder.pptx_io import file_signature, preview_presentation
+
+        path = Path(template_pptx)
+        key = None
+        if path.is_file():
+            key = (
+                str(path.resolve()), file_signature(path),
+                slide_name or st.slide_name, info_text, st.pattern == "直角",
+            )
+        with _region_lock:
+            cached = _region_cache.get(key) if key is not None else None
+            if cached is not None:
+                _region_cache.move_to_end(key)
+        if cached is not None:
+            sw, sh, area, obst, arr = deepcopy(cached)
+        else:
+            prs = preview_presentation(template_pptx)
+            sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
+            slides = layout_slides(prs)
+            target = find_slide(prs, slide_name or st.slide_name) if (slide_name or st.slide_name) else None
+            target = target or (slides[0] if slides else None)
+            if target is not None:
+                if info_text:
+                    fill_layout_info_text(target, info_text)
+                area, obst, arr = _region(target, sw, sh, None)
+                if st.pattern == "直角":
+                    area, obst = right_angle_region(target, sw, sh, area, obst, arr)
+            if key is not None and path.is_file() and file_signature(path) == key[1]:
+                with _region_lock:
+                    _region_cache[key] = deepcopy((sw, sh, area, obst, arr))
+                    _region_cache.move_to_end(key)
+                    while len(_region_cache) > 16:
+                        _region_cache.popitem(last=False)
     # area_pt はテンプレ無しのテスト用。テンプレがあるときはスライド実測を優先
     if st.area_pt and not template_pptx:
         area, obst, arr = _region(None, sw, sh, st.area_pt)

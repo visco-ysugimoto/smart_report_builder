@@ -32,6 +32,7 @@ from smart_report_builder.imaging_template import (
 )
 from smart_report_builder.image_marks import VERDICT_LABELS
 from smart_report_builder.models import LayoutResult, PlacedElement, Rect
+from smart_report_builder.pptx_io import indexed_images, open_presentation, save_presentation
 from smart_report_builder.units import pt_to_emu
 
 _ROI_COLOR = RGBColor(0xFF, 0x00, 0x00)
@@ -66,8 +67,9 @@ def write_pptx_slides(
     presentation = Presentation()
     presentation.slide_width = Emu(pt_to_emu(results[0].slide_width_pt))
     presentation.slide_height = Emu(pt_to_emu(results[0].slide_height_pt))
-    for result in results:
-        _fill_slide(presentation.slides.add_slide(_blank_layout(presentation)), result)
+    with indexed_images(presentation):
+        for result in results:
+            _fill_slide(presentation.slides.add_slide(_blank_layout(presentation)), result)
     _save_presentation(presentation, destination)
 
 
@@ -77,42 +79,39 @@ def _write_into_template(
     template: Path,
     prior: Path | None,
 ) -> None:
-    base = _template_base(template, prior)
-    presentation = Presentation(str(base))
+    presentation = None
+    if prior is not None and prior.is_file():
+        try:
+            candidate = open_presentation(prior)
+        except Exception:
+            candidate = None
+        if candidate is not None and imaging_slide_indexes(candidate):
+            presentation = candidate
+        del candidate
+    if presentation is None:
+        if not template.is_file():
+            raise ValueError("撮像スライドのテンプレートが見つからない")
+        presentation = open_presentation(template)
     _ensure_imaging_count(presentation, len(results))
     indexes = imaging_slide_indexes(presentation)
     if len(indexes) != len(results):
         raise ValueError("撮像スライドの枚数が揃わない")
-    for number, (index, result) in enumerate(zip(indexes, results, strict=True), start=1):
-        slide = presentation.slides[index]
-        set_slide_c_name(slide, f"Slide_Image{number}")
-        title = _title_shape(slide, result.title_shape_name)
-        replace_shape_text(title, result.title_text or DEFAULT_PAGE_TITLE)
-        _fill_slide(slide, result, prefix=APP_SHAPE_PREFIX, font_name=result.title_font)
+    slides = list(presentation.slides)
+    with indexed_images(presentation):
+        for number, (index, result) in enumerate(zip(indexes, results, strict=True), start=1):
+            slide = slides[index]
+            set_slide_c_name(slide, f"Slide_Image{number}")
+            title = _title_shape(slide, result.title_shape_name)
+            replace_shape_text(title, result.title_text or DEFAULT_PAGE_TITLE)
+            _fill_slide(slide, result, prefix=APP_SHAPE_PREFIX, font_name=result.title_font)
     _save_presentation(presentation, destination)
 
 
 def _save_presentation(presentation, destination: Path) -> None:
     with TemporaryDirectory(prefix=".srb-pptx-", dir=destination.parent) as directory:
         temporary = Path(directory) / destination.name
-        presentation.save(temporary)
+        save_presentation(presentation, temporary)
         replace(temporary, destination)
-
-
-def _template_base(template: Path, prior: Path | None) -> Path:
-    if prior is not None and prior.is_file() and _has_prototype(prior):
-        return prior
-    if template.is_file():
-        return template
-    raise ValueError("撮像スライドのテンプレートが見つからない")
-
-
-def _has_prototype(path: Path) -> bool:
-    try:
-        presentation = Presentation(str(path))
-    except Exception:
-        return False
-    return bool(imaging_slide_indexes(presentation))
 
 
 def _ensure_imaging_count(presentation: Presentation, count: int) -> None:

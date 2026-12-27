@@ -502,25 +502,22 @@ def _axis_box(it) -> tuple[float, float, float, float] | None:
 
 
 def _item_box(it) -> tuple[float, float, float, float] | None:
-    if isinstance(it, Pic):
-        pts = []
+    if isinstance(it, (Pic, Text)):
+        if isinstance(it, Pic):
+            cx, cy = it.cx, it.cy
+        else:
+            cx, cy = it.x + it.w / 2, it.y + it.h / 2
         t = math.radians(it.rot)
+        cos_t, sin_t = math.cos(t), math.sin(t)
+        pts = []
         for sx in (-1, 1):
             for sy in (-1, 1):
                 x, y = sx * it.w / 2, sy * it.h / 2
-                pts.append((it.cx + x * math.cos(t) - y * math.sin(t), it.cy + x * math.sin(t) + y * math.cos(t)))
+                pts.append((cx + x * cos_t - y * sin_t, cy + x * sin_t + y * cos_t))
     elif isinstance(it, Box):
         pts = [(it.x, it.y), (it.x + it.w, it.y + it.h)]
     elif isinstance(it, Line):
         pts = [(it.x1, it.y1), (it.x2, it.y2)]
-    elif isinstance(it, Text):
-        cx, cy = it.x + it.w / 2, it.y + it.h / 2
-        t = math.radians(it.rot)
-        pts = []
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                x, y = sx * it.w / 2, sy * it.h / 2
-                pts.append((cx + x * math.cos(t) - y * math.sin(t), cy + x * math.sin(t) + y * math.cos(t)))
     else:
         return None
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -3067,9 +3064,13 @@ DIM_TEXT_PAD = 1.5        # 寸法値どうしの最小のすき間(pt)
 
 def _boxes_hit(a, b, pad: float = DIM_TEXT_PAD) -> float:
     """2 つの枠の重なり面積(pad だけ広げて測る)。"""
-    w = min(a[2], b[2]) + pad - max(a[0], b[0])
-    h = min(a[3], b[3]) + pad - max(a[1], b[1])
-    return w * h if w > 0 and h > 0 else 0.0
+    a0, a1, a2, a3 = a
+    b0, b1, b2, b3 = b
+    w = (a2 if a2 <= b2 else b2) + pad - (a0 if a0 >= b0 else b0)
+    if w <= 0:
+        return 0.0
+    h = (a3 if a3 <= b3 else b3) + pad - (a1 if a1 >= b1 else b1)
+    return w * h if h > 0 else 0.0
 
 
 def _place_dim_texts(texts, obstacles=()) -> list:

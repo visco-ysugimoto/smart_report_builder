@@ -51,10 +51,21 @@ class ReportService {
       );
       final projectFile = File(_joinPath(workspace, 'project.json'));
       if (await projectFile.exists()) {
-        if (!await isReadableWorkspaceProject(workspace)) {
+        Object? existing;
+        try {
+          existing = jsonDecode(await projectFile.readAsString());
+        } on FormatException {
+          existing = null;
+        } on IOException {
+          existing = null;
+        }
+        if (existing is! Map) {
           throw FormatException('project.json を読めません。ワークスペースを自動置換しません。');
         }
-        final existingPaper = await readWorkspacePaper(workspace);
+        final design = existing['designMaster'];
+        final orientation = design is Map ? design['orientation'] : null;
+        final trimmed = orientation is String ? orientation.trim() : '';
+        final String? existingPaper = trimmed.isEmpty ? null : trimmed;
         if (existingPaper != null && existingPaper != _state.paper) {
           _state.setPaper(existingPaper);
         }

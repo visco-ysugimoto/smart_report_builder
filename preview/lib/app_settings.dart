@@ -431,9 +431,10 @@ Future<void> rememberEvaluationDirectory({
 }) async {
   final directory = Directory(workspace);
   await directory.create(recursive: true);
-  await File(
-    '${directory.path}${Platform.pathSeparator}$evaluationDirectoryFileName',
-  ).writeAsString(evaluationDirectory);
+  await _writeIfChanged(
+    File('${directory.path}${Platform.pathSeparator}$evaluationDirectoryFileName'),
+    evaluationDirectory,
+  );
 }
 
 /// 作業フォルダに、表紙を書いた評価レポートを覚えておく。
@@ -443,9 +444,21 @@ Future<void> rememberEvaluationReport({
 }) async {
   final directory = Directory(workspace);
   await directory.create(recursive: true);
-  await File(
-    '${directory.path}${Platform.pathSeparator}$evaluationReportFileName',
-  ).writeAsString(reportPath);
+  await _writeIfChanged(
+    File('${directory.path}${Platform.pathSeparator}$evaluationReportFileName'),
+    reportPath,
+  );
+}
+
+Future<void> _writeIfChanged(File file, String content) async {
+  try {
+    if (await file.exists() && await file.readAsString() == content) return;
+  } on FileSystemException {
+    // 読めない場合は通常どおり書き込む。
+  } on FormatException {
+    // 文字コードが不正な場合も書き直す。
+  }
+  await file.writeAsString(content);
 }
 
 /// 作業フォルダに覚えた評価レポート。無い、または消えているときは null。

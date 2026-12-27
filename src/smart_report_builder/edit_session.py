@@ -21,6 +21,7 @@ deepcopy は使わない。失敗時・undo/redo はそのバイト列の JSON �
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -84,12 +85,14 @@ def _shared_fingerprint(project) -> str:
     """全スライドの配置に効く入力（デザインと素材）。"""
     from smart_report_builder.models import _asset_to_dict, _design_to_dict
 
-    return json.dumps(
+    # 全スライドのキーに全素材の JSON を複製しない。
+    encoded = json.dumps(
         [_design_to_dict(project.design_master), [_asset_to_dict(a) for a in project.assets]],
         sort_keys=True,
         ensure_ascii=False,
         default=str,
     )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _slide_fingerprint(shared: str, master, item, index: int) -> str:
@@ -101,6 +104,19 @@ def _slide_fingerprint(shared: str, master, item, index: int) -> str:
         ensure_ascii=False,
         default=str,
     )
+
+
+def _reuse_save_data(function):
+    from functools import wraps
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        from smart_report_builder.pptx_io import reuse_export_data
+
+        with reuse_export_data():
+            return function(*args, **kwargs)
+
+    return wrapper
 
 
 class EditSession:
@@ -305,6 +321,7 @@ class EditSession:
             results.append(computed)
         return results
 
+    @_reuse_save_data
     def save(self, export_path: str | None = None, base_path: str | None = None) -> dict[str, Any]:
         self._bind()
         if not self.active or self.project is None or self.project_path is None:

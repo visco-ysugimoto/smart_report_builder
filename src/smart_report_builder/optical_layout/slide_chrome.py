@@ -321,7 +321,9 @@ def template_background(template_pptx: str | Path, stage_slide_name: str | None,
     if cached is not None:
         return cached.copy()
 
-    prs = Presentation(str(path))
+    from smart_report_builder.pptx_io import preview_presentation
+
+    prs = preview_presentation(path)
     slides = layout_slides(prs)
     target = find_slide(prs, stage_slide_name) if stage_slide_name else None
     target = target or (slides[0] if slides else None)

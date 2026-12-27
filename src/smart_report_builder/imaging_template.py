@@ -308,10 +308,27 @@ def imaging_slide_indexes(presentation: Presentation) -> list[int]:
 
 def prepare_imaging_shell(slide, slide_width_emu: int, slide_height_emu: int) -> None:
     """アプリが描いた図形と、ページの外に置かれた見本を外す。タイトルは残す。"""
+    removed: set[str] = set()
     for shape in list(slide.shapes):
         name = shape.name or ""
         if name.startswith(APP_SHAPE_PREFIX) or not _on_slide(shape, slide_width_emu, slide_height_emu):
+            for node in shape._element.iter():
+                for key, value in node.attrib.items():
+                    if key.startswith(f"{{{_R_NS}}}"):
+                        removed.add(value)
             _remove_shape(shape)
+    if removed:
+        # 削除した図形だけが使っていた画像は、保存時に残さない。
+        # 他のスライドやレイアウトから参照される画像は、パッケージ側で保持される。
+        referenced: set[str] = set()
+        for node in slide._element.iter():
+            referenced.update(node.attrib.values())
+            if node.text:
+                referenced.add(node.text.strip())
+        for rid in removed - referenced:
+            rels = slide.part.rels
+            if rid in rels and rels[rid].reltype == RT.IMAGE:
+                rels.pop(rid)
 
 
 def duplicate_slide(presentation: Presentation, index: int):

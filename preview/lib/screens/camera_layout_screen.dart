@@ -75,6 +75,29 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   bool _writing = false;
   Timer? _debounce;
   int _previewToken = 0;
+  String? _renderedPreviewKey;
+
+  Future<String> _previewKey(OpticalSpec spec, String? stage) async {
+    Future<String> stamp(String path) async {
+      try {
+        final stat = await File(path).stat();
+        return '${stat.type}|${stat.size}|${stat.modified.microsecondsSinceEpoch}|${stat.changed.microsecondsSinceEpoch}';
+      } on FileSystemException {
+        return 'missing';
+      }
+    }
+
+    final snapshot = spec.toJsonText();
+    return [
+      snapshot,
+      stage,
+      widget.reportPath,
+      await stamp(widget.reportPath),
+      widget.xlsmPath,
+      await stamp(widget.xlsmPath),
+      widget.svgRoot,
+    ].join('\u0000');
+  }
   final Map<String, TextEditingController> _fields = {};
   final TransformationController _previewTransform = TransformationController();
   String? _resolvedSpecPath;
@@ -401,13 +424,18 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   bool get _invalidFields =>
       _fields.values.any((field) => invalidOpticalNumber(field.text));
 
-  void _scheduleSave() {
+  void _scheduleSave({bool immediate = false}) {
     _debounce?.cancel();
     ++_previewToken;
     setState(() => _previewing = false);
     if (_invalidFields) return;
     _applyFields();
-    _debounce = Timer(const Duration(milliseconds: 400), () {
+    if (immediate) {
+      unawaited(_saveAndPreview(reusePreviewToken: true));
+      return;
+    }
+    // 連続入力だけを短くまとめ、選択操作はすぐに反映する。
+    _debounce = Timer(const Duration(milliseconds: 120), () {
       unawaited(_saveAndPreview(reusePreviewToken: true));
     });
   }
@@ -481,7 +509,11 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     if (name == null) return;
     setState(() => _previewing = true);
     Directory? temporary;
+    _renderedPreviewKey = null;
     try {
+      final spec = _spec;
+      final key = spec == null ? null : await _previewKey(spec, name);
+      if (!mounted || token != _previewToken) return;
       temporary = await Directory.systemTemp.createTemp('srb-optical-');
       final png = File('${temporary.path}${Platform.pathSeparator}preview.png');
       final result = await _run([
@@ -513,6 +545,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       );
       final image = await png.exists() ? await png.readAsBytes() : null;
       if (!mounted || token != _previewToken) return;
+      _renderedPreviewKey = key;
       setState(() {
         _previewImage = image;
         _preview = preview;
@@ -567,7 +600,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       _setField('angle-$index', '');
     }
     setState(() {});
-    _scheduleSave();
+    _scheduleSave(immediate: true);
   }
 
   void _setView(String view, bool enabled) {
@@ -575,7 +608,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     if (stage == null) return;
     stage.setView(view, enabled);
     setState(() {});
-    _scheduleSave();
+    _scheduleSave(immediate: true);
   }
 
   void _setShowLwd(bool enabled) {
@@ -583,7 +616,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     if (spec == null || spec.showLwd == enabled) return;
     spec.showLwd = enabled;
     setState(() {});
-    _scheduleSave();
+    _scheduleSave(immediate: true);
   }
 
   void _setShowWd(bool enabled) {
@@ -591,7 +624,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     if (spec == null || spec.showWd == enabled) return;
     spec.showWd = enabled;
     setState(() {});
-    _scheduleSave();
+    _scheduleSave(immediate: true);
   }
 
   Future<void> _resetStage() async {
@@ -614,7 +647,21 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       _error = null;
     });
     try {
-      await _saveAndPreview(propagateError: true);
+      final spec = _spec;
+      var reusePreview = false;
+      if (spec != null && _renderedPreviewKey != null && _error == null) {
+        _applyFields();
+        _applyAppearance(spec);
+        final key = await _previewKey(spec, _stageName);
+        reusePreview = key == _renderedPreviewKey;
+      }
+      if (!mounted) return false;
+      if (reusePreview && spec != null) {
+        // 表示中のプレビューが最新なら、保存だけ行って書き込みへ進む。
+        await _persistSpec(spec);
+      } else {
+        await _saveAndPreview(propagateError: true);
+      }
       final specPath = await _ensureSpecPath();
       final result = await _run([
         'fill-layout',
@@ -1015,7 +1062,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
               stage.lightXyOrigin = next;
               _syncStageFields();
               setState(() {});
-              _scheduleSave();
+              _scheduleSave(immediate: true);
             },
           ),
         ),
@@ -1149,7 +1196,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                         }
                         cameras[index].orientation = value;
                         setState(() {});
-                        _scheduleSave();
+                        _scheduleSave(immediate: true);
                       },
                     ),
                   ),
@@ -1216,7 +1263,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                         if (value == null) return;
                         lights[index].base = value;
                         setState(() {});
-                        _scheduleSave();
+                        _scheduleSave(immediate: true);
                       },
                     ),
                   ),
@@ -1246,7 +1293,7 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                         if (value == null) return;
                         lights[index].kind = value;
                         setState(() {});
-                        _scheduleSave();
+                        _scheduleSave(immediate: true);
                       },
                     ),
                   ),

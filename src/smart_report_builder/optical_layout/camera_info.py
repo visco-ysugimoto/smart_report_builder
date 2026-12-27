@@ -50,6 +50,9 @@ def load_fov_by_cam(xlsm_path: str | Path | None) -> dict[str, dict[str, str]]:
         return {}
     try:
         items = read_camera_fov(path)
+    except ValueError:
+        # 対象シートのないブックも、ファイルが変わるまでは読み直さない。
+        items = []
     except Exception:
         return {}
     out: dict[str, dict[str, str]] = {}

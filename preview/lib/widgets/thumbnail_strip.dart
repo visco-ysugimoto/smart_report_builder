@@ -106,14 +106,43 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
     return _parsedSlides;
   }
 
+  bool _thumbnailsAvailable = false;
+
+  bool _sameExceptActiveSlide(String? previous, String current) {
+    if (previous == null) return false;
+    try {
+      final a = decodeProjectJson(previous);
+      final b = decodeProjectJson(current);
+      if (a is! Map || b is! Map || a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (key == 'activeSlideId') {
+          if (!b.containsKey(key)) return false;
+          continue;
+        }
+        if (!b.containsKey(key) || !_sameJson(a[key], b[key])) return false;
+      }
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
   void _scheduleThumbnails(String? projectJson) {
     if (projectJson == null || projectJson == _loadedFor) return;
+    final previous = _loadedFor;
+    if (_thumbnailsAvailable && _sameExceptActiveSlide(previous, projectJson)) {
+      // 表示ページの切替だけでは、各ページの縮小図は変わらない。
+      _loadedFor = projectJson;
+      return;
+    }
     _loadedFor = projectJson;
+    _thumbnailsAvailable = false;
     final generation = ++_generation;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || generation != _generation) return;
       final raw = await AppScope.serviceOf(context).loadThumbnails();
       if (!mounted || generation != _generation || raw == null) return;
+      _thumbnailsAvailable = true;
       setState(() => _thumbs = SlideThumb.parseAll(raw));
     });
   }
@@ -128,6 +157,7 @@ class _ThumbnailStripState extends State<ThumbnailStrip> {
       _loadedProject = state.projectPath;
       _loadedFor = null;
       _thumbs = const {};
+      _thumbnailsAvailable = false;
       _generation++;
     }
     if (slides.length > 1 || slides.any((slide) => slide.kind != 'auto')) {
@@ -688,4 +718,25 @@ class _ThumbImage extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _sameJson(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) || !_sameJson(entry.value, b[entry.key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

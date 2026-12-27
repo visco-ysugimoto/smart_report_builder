@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 import unicodedata
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,8 +172,66 @@ def _list_columns(header, sub, no_i, category_i, name_i, model_i, common_i, tota
     return columns
 
 
+_fast_strings = ContextVar("srb_fast_workbook_strings", default=False)
+_strings_lock = threading.Lock()
+_strings_installed = False
+
+
+def _read_shared_strings(xml_source) -> list[str]:
+    """書式情報をオブジェクトにせず、共有文字列の本文だけを読む。"""
+    from openpyxl.xml.constants import SHEET_MAIN_NS
+
+    string_tag = "{%s}si" % SHEET_MAIN_NS
+    strings = []
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.parse(xml_source, parser).getroot()
+    nodes = root.iter(string_tag)
+    for node in nodes:
+        plain = None
+        runs = []
+        for child in node:
+            tag = child.tag
+            if not isinstance(tag, str):
+                continue
+            local = tag.rsplit("}", 1)[-1]
+            if local == "t":
+                plain = child.text
+            elif local == "r":
+                run = None
+                for part in child:
+                    if isinstance(part.tag, str) and part.tag.rsplit("}", 1)[-1] == "t":
+                        run = part.text
+                if run is not None:
+                    runs.append(run)
+        text = (plain or "") + "".join(runs)
+        strings.append(text.replace("x005F_", ""))
+    return strings
+
+
+def _load_fov_workbook(path: str | Path):
+    global _strings_installed
+    from openpyxl.reader import excel
+
+    with _strings_lock:
+        if not _strings_installed:
+            original = excel.read_string_table
+
+            def reader(xml_source):
+                if _fast_strings.get():
+                    return _read_shared_strings(xml_source)
+                return original(xml_source)
+
+            excel.read_string_table = reader
+            _strings_installed = True
+    token = _fast_strings.set(True)
+    try:
+        return load_workbook(Path(path), data_only=True, read_only=True)
+    finally:
+        _fast_strings.reset(token)
+
+
 def read_camera_fov(path: str | Path) -> list[dict[str, str]]:
-    workbook = load_workbook(Path(path), data_only=True, read_only=True)
+    workbook = _load_fov_workbook(path)
     try:
         if _FOV_SHEET not in workbook.sheetnames:
             raise ValueError(f"シート「{_FOV_SHEET}」が見つかりません")

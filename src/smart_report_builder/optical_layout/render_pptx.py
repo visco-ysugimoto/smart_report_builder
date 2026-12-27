@@ -18,7 +18,10 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import threading
+from contextvars import ContextVar
 from copy import deepcopy
+from functools import wraps
 from dataclasses import replace
 
 from lxml import etree
@@ -575,6 +578,45 @@ def _add_model_texts(shapes, t: Text, used: set[str]) -> None:
         row += rows
 
 
+_deferred_groups: ContextVar[dict | None] = ContextVar("srb_deferred_groups", default=None)
+_group_hook_lock = threading.Lock()
+_group_hook_installed = False
+
+
+def _defer_group_extents(function):
+    """図形を追加するたびの再計算を省き、グループごとに最後に一度だけ求める。"""
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        global _group_hook_installed
+        from pptx.shapes.shapetree import GroupShapes
+
+        with _group_hook_lock:
+            if not _group_hook_installed:
+                original = GroupShapes._recalculate_extents
+
+                def recalculate(self):
+                    pending = _deferred_groups.get()
+                    if pending is None:
+                        return original(self)
+                    pending[self._grpSp] = self
+
+                GroupShapes._recalculate_extents = recalculate
+                _group_hook_installed = True
+
+        pending: dict = {}
+        token = _deferred_groups.set(pending)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _deferred_groups.reset(token)
+            for group in pending:
+                group.recalculate_extents()
+
+    return wrapper
+
+
+@_defer_group_extents
 def write_scene(prs, slide, scene: Scene, svgs: _SvgParts | None = None) -> None:
     """シーンをスライドに書く。前に作った OL_ の図形は先に消す。"""
     clear_generated(slide)

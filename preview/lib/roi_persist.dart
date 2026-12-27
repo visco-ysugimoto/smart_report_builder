@@ -37,7 +37,7 @@ class _SessionWaiter {
 
   final int requestId;
   final int generation;
-  final Completer<String> completer;
+  final Completer<Map<String, dynamic>> completer;
 }
 
 class ReportSession {
@@ -222,7 +222,16 @@ class ReportSession {
           if (waiter == null || waiter.completer.isCompleted || line.isEmpty) {
             return;
           }
-          final replyId = SessionReplyGate.replyIdFromLine(line);
+          // 大量画像の応答を ID 確認と本文取得で二度デコードしない。
+          Object? decoded;
+          try {
+            decoded = jsonDecode(line);
+          } on FormatException {
+            return;
+          }
+          if (decoded is! Map) return;
+          final id = decoded['id'];
+          final int? replyId = id is int ? id : (id is num ? id.toInt() : null);
           if (!_ipc.shouldAcceptReply(
             replyId: replyId,
             expectedRequestId: waiter.requestId,
@@ -230,7 +239,7 @@ class ReportSession {
           )) {
             return;
           }
-          waiter.completer.complete(line);
+          waiter.completer.complete(Map<String, dynamic>.from(decoded));
         });
     process.stderr.drain<void>();
     process.exitCode.then((_) {
@@ -258,7 +267,7 @@ class ReportSession {
       throw FormatException(_l.errEditorNotRunning);
     }
     final requestId = _ipc.allocateRequestId();
-    final waiter = Completer<String>();
+    final waiter = Completer<Map<String, dynamic>>();
     final pending = _SessionWaiter(
       requestId: requestId,
       generation: _ipc.generation,
@@ -278,18 +287,12 @@ class ReportSession {
       },
     );
     process.stdin.writeln(jsonEncode({...body, 'id': requestId}));
-    final String line;
     try {
       final results = await Future.wait<Object?>([response, process.stdin.flush()], eagerError: true);
-      line = results.first as String;
+      return results.first as Map<String, dynamic>;
     } finally {
       _waiter = null;
     }
-    final decoded = jsonDecode(line);
-    if (decoded is! Map) {
-      throw FormatException(_l.errEditorReply);
-    }
-    return Map<String, dynamic>.from(decoded);
   }
 
   void _takeDocuments(Map<String, dynamic> reply) {
