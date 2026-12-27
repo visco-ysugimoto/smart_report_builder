@@ -8,6 +8,9 @@ from dataclasses import dataclass, replace
 
 from .labels import TagPlacer, text_width
 
+# 描画範囲の下端は注釈の 4pt 上。さらに 10pt 空け、注釈から 14pt 離す。
+BOTTOM_EXTRA_GAP = 10.0
+
 
 @dataclass
 class _Block:
@@ -147,7 +150,10 @@ def portrait_right_angle(ctx):
 
     ctx = _normalized(ctx)
     P = ctx.P
+    original_area = ctx.area
     L, T, W, H = ctx.area
+    H = max(1.0, H - min(BOTTOM_EXTRA_GAP, H * 0.1))
+    ctx.area = (L, T, W, H)
     grid = _Grid(ctx.area)
     obstacles = [tuple(o) for o in ctx.obstacles]
     base = grid.mask(obstacles, L, T, pad=3.0, clip=True)
@@ -191,8 +197,12 @@ def portrait_right_angle(ctx):
         dims = ctx.make_dims(s) if ctx.make_dims else ctx.dims
         S._front(tmp, ctx.layout, dims, s, 0.0, 0.0, TagPlacer(-5000, 5000, -5000, 5000), P)
         S._split_camera_cable_dims(tmp, ctx.layout, P)
+        _separate_wd_from_lights(tmp.items, ctx)
         _clear_labels(tmp.items)
         _compact_front(tmp.items, ctx)
+        _separate_front_annotations(tmp.items, ctx)
+        if len(ctx.layout.lights) > 1:
+            _restore_dimension_proximity(tmp.items, ctx)
         result["front"] = block("front", caption(tmp.items, "front", "正面図(横から)"), rectangle=False)
 
         if ctx.do_top:
@@ -290,7 +300,14 @@ def portrait_right_angle(ctx):
         for x in sorted(xs, reverse=True):
             for y in sorted(ys):
                 m = grid.shift(front, x, y)
-                if not (m & base):
+                left, upper_y = L + x * grid.c, T + y * grid.c
+                # カメラ情報との間隔は実際の座標で判定し、格子による余白の増加を防ぐ。
+                hits_template = any(
+                    b[0] + left < o[2] + 3.0 and o[0] - 3.0 < b[2] + left
+                    and b[1] + upper_y < o[3] + 3.0 and o[1] - 3.0 < b[3] + upper_y
+                    for o in obstacles for b in front_boxes
+                )
+                if not hits_template:
                     front_positions.append((x, y, m))
 
         # 上から使い、右側を優先する。
@@ -435,6 +452,7 @@ def portrait_right_angle(ctx):
 
     s, placed = chosen
     sc = ctx.new_scene(s, "stack")
+    sc.area = original_area
     for key, b, pos in placed:
         x, y = L + pos[0] * grid.c, T + pos[1] * grid.c
         S._nudge_items(b.items, x, y)
@@ -773,3 +791,355 @@ def _place_front_caption(cap, items, ctx):
                     or any(_overlap(cb, o) for o in _obstacle_list(items))):
                 label.y = top
                 cap.y = original_cap_y
+
+
+def _move_text_to(label, x: float, y: float) -> None:
+    from . import scene as S
+
+    b = S._item_box(label)
+    label.x += x - b[0]
+    label.y += y - b[1]
+
+
+def _annotation_candidates(label, anchor, allow_horizontal: bool = False):
+    """寸法線や機器の周囲で、文字を置ける候補 (x, y, 横書きにするか)。"""
+    from . import scene as S
+
+    out = []
+    variants = [(S._item_box(label), False)]
+    if allow_horizontal and abs(label.rot % 180.0) > 1.0:
+        variants.append(((0.0, 0.0, label.w, label.h), True))
+    ax, ay = (anchor[0] + anchor[2]) / 2, (anchor[1] + anchor[3]) / 2
+    for box, horizontal in variants:
+        w, h = box[2] - box[0], box[3] - box[1]
+        if label.kind == "dim":
+            vertical = (anchor[3] - anchor[1]) > (anchor[2] - anchor[0])
+            if vertical:
+                ys = [ay - h / 2]
+                for f in (0.0, 0.25, 0.75, 1.0):
+                    ys.append(anchor[1] + (anchor[3] - anchor[1]) * f - h / 2)
+                ys += [anchor[1] - h - 3.0, anchor[3] + 3.0]
+                for gap in (2.5, 5.0, 9.0, 14.0, 20.0):
+                    for y in ys[:5]:
+                        out.append((anchor[0] - gap - w, y, horizontal))
+                        out.append((anchor[2] + gap, y, horizontal))
+                for y in ys[5:]:
+                    for dx in (0.0, -w / 2 - 3.0, w / 2 + 3.0):
+                        out.append((ax - w / 2 + dx, y, horizontal))
+            else:
+                xs = [ax - w / 2]
+                for f in (0.0, 0.25, 0.75, 1.0):
+                    xs.append(anchor[0] + (anchor[2] - anchor[0]) * f - w / 2)
+                for gap in (2.5, 5.0, 9.0, 14.0, 20.0):
+                    for x in xs:
+                        out.append((x, anchor[1] - gap - h, horizontal))
+                        out.append((x, anchor[3] + gap, horizontal))
+                for x in (anchor[0] - w - 3.0, anchor[2] + 3.0):
+                    for dy in (0.0, -h / 2 - 3.0, h / 2 + 3.0):
+                        out.append((x, ay - h / 2 + dy, horizontal))
+        else:
+            for gap in (3.0, 6.0, 10.0, 15.0, 21.0, 28.0, 36.0):
+                for x in (anchor[0], ax - w / 2, anchor[2] - w,
+                          anchor[2] + 3.0, anchor[0] - w - 3.0):
+                    out.append((x, anchor[1] - gap - h, horizontal))
+                    out.append((x, anchor[3] + gap, horizontal))
+                for y in (anchor[1], ay - h / 2, anchor[3] - h,
+                          anchor[1] - h - 3.0, anchor[3] + 3.0):
+                    out.append((anchor[0] - gap - w, y, horizontal))
+                    out.append((anchor[2] + gap, y, horizontal))
+    return out
+
+
+def _annotation_obstacles(label, items):
+    from . import scene as S
+
+    own = label.name.replace("寸法値", "寸法線") if label.kind == "dim" and "寸法値" in label.name else None
+    out = []
+    for other in items:
+        if other is label:
+            continue
+        if isinstance(other, S.Text):
+            pad = 3.0
+        elif isinstance(other, S.Line):
+            pad = 1.2 if other.name == own else 2.5
+        else:
+            pad = 2.0
+        for b in _segments(other):
+            if isinstance(other, S.Text):
+                # 横に並ぶ二つのラベルが一つの文字列に見えないよう間隔を取る。
+                b = (b[0] - 3.0, b[1], b[2] + 3.0, b[3])
+            out.append((b, pad))
+    return out
+
+
+def _clearance_penalty(b, obstacles) -> float:
+    total = 0.0
+    for o, pad in obstacles:
+        if b[0] >= o[2] + pad or o[0] >= b[2] + pad or b[1] >= o[3] + pad or o[1] >= b[3] + pad:
+            continue
+        wx = min(b[2], o[2] + pad) - max(b[0], o[0] - pad)
+        wy = min(b[3], o[3] + pad) - max(b[1], o[1] - pad)
+        if wx > 0.05 and wy > 0.05:
+            total += wx * wy + 2.0 * _overlap(b, o)
+    return total
+
+
+def _separate_wd_from_lights(items, ctx) -> None:
+    """照明を横切る作動距離の寸法線を、照明の外側へ移す。"""
+    from . import scene as S
+
+    by_name = {it.name: it for it in items}
+    lights = [it for it in items if isinstance(it, S.Pic) and it.name.endswith("_照明")]
+    for cam in ctx.layout.cameras:
+        owner = f"{ctx.P}{cam.id}_WD"
+        main = by_name.get(f"{owner}_寸法線1")
+        label = by_name.get(f"{owner}_寸法値1")
+        exts = [by_name.get(f"{owner}_寸法線{i}") for i in (2, 3)]
+        if not isinstance(main, S.Line) or not isinstance(label, S.Text):
+            continue
+        if not all(isinstance(e, S.Line) for e in exts):
+            continue
+        horizontal = abs(main.y2 - main.y1) < 0.5 and abs(main.x2 - main.x1) > 0.5
+        vertical = abs(main.x2 - main.x1) < 0.5 and abs(main.y2 - main.y1) > 0.5
+        if not (horizontal or vertical):
+            continue
+
+        def n(x, y):
+            return y if horizontal else x
+
+        m = n(main.x1, main.y1)
+        outer = [abs(n(e.x1, e.y1) - m) < abs(n(e.x2, e.y2) - m) for e in exts]
+        dirs = [
+            m - (n(e.x2, e.y2) if first else n(e.x1, e.y1))
+            for e, first in zip(exts, outer)
+        ]
+        direction = max(dirs, key=abs)
+        if abs(direction) < 0.5:
+            continue
+        sign = 1.0 if direction > 0 else -1.0
+        mb = S._item_box(main)
+        lb = S._item_box(label)
+
+        def crosses(a, b, pad=2.0):
+            return (a[0] < b[2] + pad and b[0] < a[2] + pad
+                    and a[1] < b[3] + pad and b[1] < a[3] + pad)
+
+        hit = [S._item_box(l) for l in lights
+               if crosses(mb, S._item_box(l)) or crosses(lb, S._item_box(l))]
+        if not hit:
+            continue
+
+        # 寸法線と寸法値の両方を、照明から離れた外側に置く。
+        boxes = [S._item_box(l) for l in lights]
+        relevant = []
+        for b in boxes:
+            if horizontal:
+                common = min(mb[2], b[2]) - max(mb[0], b[0])
+            else:
+                common = min(mb[3], b[3]) - max(mb[1], b[1])
+            if common > 0 and _distance(mb, b) < 30.0:
+                relevant.append(b)
+        if not relevant:
+            relevant = hit
+        if horizontal:
+            edge = min(b[1] for b in relevant) if sign < 0 else max(b[3] for b in relevant)
+        else:
+            edge = min(b[0] for b in relevant) if sign < 0 else max(b[2] for b in relevant)
+        target = edge + sign * 5.0
+        shift = target - m
+        if shift * sign <= 0 or abs(shift) > 60.0:
+            continue
+        dx, dy = (0.0, shift) if horizontal else (shift, 0.0)
+        S._nudge_items([main], dx, dy)
+        for e, first in zip(exts, outer):
+            if horizontal:
+                if first:
+                    e.y1 += dy
+                else:
+                    e.y2 += dy
+            else:
+                if first:
+                    e.x1 += dx
+                else:
+                    e.x2 += dx
+
+        anchor = S._item_box(main)
+        obstacles = _annotation_obstacles(label, items)
+        best = None
+        for x, y, _ in _annotation_candidates(label, anchor):
+            b = (x, y, x + lb[2] - lb[0], y + lb[3] - lb[1])
+            if _distance(b, anchor) > 12.0:
+                continue
+            # 寸法値は寸法線の外側を優先する。
+            center = n((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+            value = 12.0 * _clearance_penalty(b, obstacles) + 0.3 * _distance(b, anchor)
+            if (center - target) * sign < 0:
+                value += 4.0
+            value += 0.05 * abs(((b[0] + b[2]) / 2) - ((anchor[0] + anchor[2]) / 2))
+            value += 0.05 * abs(((b[1] + b[3]) / 2) - ((anchor[1] + anchor[3]) / 2))
+            if best is None or value < best[0]:
+                best = (value, x, y)
+        if best is not None:
+            _move_text_to(label, best[1], best[2])
+        else:
+            S._nudge_items([label], dx, dy)
+
+
+def _separate_front_annotations(items, ctx) -> None:
+    """下端に出る文字を図の内側へ移し、密集した照明周辺の文字の間隔を広げる。"""
+    from . import scene as S
+
+    texts = [it for it in items if isinstance(it, S.Text) and it.kind in ("dim", "label")]
+    body = [S._item_box(it) for it in items if isinstance(it, (S.Pic, S.Box))]
+    if not body:
+        return
+    body_bottom = max(b[3] for b in body)
+    multiple_lights = sum(1 for it in items if isinstance(it, S.Pic) and it.name.endswith("_照明")) > 1
+
+    for _ in range(2):
+        for label in sorted(texts, key=lambda t: -S._item_box(t)[3]):
+            anchor = _anchor(label, items)
+            if anchor is None:
+                continue
+            others = [it for it in items if it is not label]
+            current = S._item_box(label)
+            line_bottoms = [S._item_box(it)[3] for it in others if isinstance(it, S.Line)]
+            lower = max([body_bottom, *line_bottoms])
+            protrudes = current[3] > lower + 0.5
+            crowded = False
+            if multiple_lights:
+                # 照明の周囲にある文字だけ、より広い間隔を確認する。
+                light_boxes = [S._item_box(it) for it in items
+                               if isinstance(it, S.Pic) and it.name.endswith("_照明")]
+                near_light = any(_distance(current, b) < 35.0 for b in light_boxes)
+                if near_light:
+                    obstacles = _annotation_obstacles(label, others)
+                    crowded = _clearance_penalty(current, obstacles) > 0.5
+            if not protrudes and not crowded:
+                continue
+            obstacles = _annotation_obstacles(label, others)
+            base_u = S._ra_union(S._ra_boxes(others))
+            old_u = S._ra_union([base_u, current])
+
+            def cost(b, horizontal=False):
+                u = S._ra_union([base_u, b])
+                value = 15.0 * _clearance_penalty(b, obstacles)
+                value += 5.0 * max(0.0, b[3] - lower)
+                value += 2.0 * max(0.0, (u[2] - u[0]) - (old_u[2] - old_u[0]))
+                value += 2.0 * max(0.0, old_u[1] - u[1])
+                value += 0.45 * _distance(b, anchor)
+                value += 0.04 * math.hypot(b[0] - current[0], b[1] - current[1])
+                if horizontal:
+                    value += 2.0
+                return value
+
+            best_cost = cost(current)
+            best = None
+            limit = 24.0 if label.kind == "dim" else 36.0
+            limit = max(limit, _distance(current, anchor))
+            for x, y, horizontal in _annotation_candidates(
+                    label, anchor, allow_horizontal=label.kind == "dim" and protrudes):
+                w, h = (label.w, label.h) if horizontal else (
+                    current[2] - current[0], current[3] - current[1])
+                b = (x, y, x + w, y + h)
+                if _distance(b, anchor) > limit:
+                    continue
+                value = cost(b, horizontal)
+                if value < best_cost - 1.0:
+                    if any(_overlap(b, o) > 0 for o, _ in obstacles):
+                        continue
+                    best_cost = value
+                    best = (x, y, horizontal)
+            if best is not None:
+                if best[2]:
+                    label.rot = 0.0
+                _move_text_to(label, best[0], best[1])
+
+
+
+def _restore_dimension_proximity(items, ctx) -> None:
+    """離れた寸法値を寸法線の近くへ戻し、その場所の文字は別の空きへ移す。"""
+    from . import scene as S
+
+    texts = [it for it in items if isinstance(it, S.Text) and it.kind in ("dim", "label")]
+
+    def free(label, b):
+        return _clearance_penalty(b, _annotation_obstacles(label, items)) <= 0.5
+
+    def size(label):
+        b = S._item_box(label)
+        return b[2] - b[0], b[3] - b[1]
+
+    for label in texts:
+        if label.kind != "dim":
+            continue
+        anchor = _anchor(label, items)
+        if anchor is None:
+            continue
+        current = S._item_box(label)
+        old_distance = _distance(current, anchor)
+        if old_distance <= 6.0:
+            continue
+        bounds = S._ra_union(S._ra_boxes(items))
+        w, h = size(label)
+        candidates = []
+        for x, y, _ in _annotation_candidates(label, anchor):
+            b = (x, y, x + w, y + h)
+            d = _distance(b, anchor)
+            if d > 4.0:
+                continue
+            if b[0] < bounds[0] or b[1] < bounds[1] or b[2] > bounds[2] or b[3] > bounds[3]:
+                continue
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            ax, ay = (anchor[0] + anchor[2]) / 2, (anchor[1] + anchor[3]) / 2
+            candidates.append((d + 0.1 * math.hypot(cx - ax, cy - ay), x, y, b))
+        candidates.sort(key=lambda c: c[0])
+
+        for _, x, y, b in candidates:
+            conflicts = []
+            blocked = False
+            for other in items:
+                if other is label:
+                    continue
+                ob = S._item_box(other)
+                if ob is None:
+                    continue
+                if any(_overlap(b, seg) or _distance(b, seg) < 1.5 for seg in _segments(other)):
+                    if isinstance(other, S.Text) and other.kind in ("dim", "label"):
+                        conflicts.append(other)
+                    elif not (isinstance(other, S.Line)
+                              and other.name == label.name.replace("寸法値", "寸法線")):
+                        blocked = True
+                        break
+            if blocked or len(conflicts) > 1:
+                continue
+            saved = [(t, t.x, t.y) for t in [label, *conflicts]]
+            _move_text_to(label, x, y)
+            success = free(label, S._item_box(label))
+            if success and conflicts:
+                other = conflicts[0]
+                other_anchor = _anchor(other, items)
+                success = False
+                if other_anchor is not None:
+                    ow, oh = size(other)
+                    obstacles = _annotation_obstacles(other, items)
+                    best = None
+                    limit = 24.0 if other.kind == "dim" else 40.0
+                    for xx, yy, _ in _annotation_candidates(other, other_anchor):
+                        bb = (xx, yy, xx + ow, yy + oh)
+                        d = _distance(bb, other_anchor)
+                        if d > limit:
+                            continue
+                        if bb[0] < bounds[0] or bb[1] < bounds[1] or bb[2] > bounds[2] or bb[3] > bounds[3]:
+                            continue
+                        if _clearance_penalty(bb, obstacles) > 0.5:
+                            continue
+                        if best is None or d < best[0]:
+                            best = (d, xx, yy)
+                    if best is not None:
+                        _move_text_to(other, best[1], best[2])
+                        success = True
+            if success:
+                break
+            for t, tx, ty in saved:
+                t.x, t.y = tx, ty

@@ -37,6 +37,45 @@ def _hit(a, b, tol=0.5):
     return a[0] < b[2] - tol and b[0] < a[2] - tol and a[1] < b[3] - tol and b[1] < a[3] - tol
 
 
+def _exported_boxes(shapes):
+    """出力した PPTX の図形を、回転を考慮した外接矩形にする。"""
+    import math
+
+    for shp in shapes:
+        if shp.shape_type == 6:
+            yield from _exported_boxes(shp.shapes)
+            continue
+        if not (shp.name or "").startswith("OL_"):
+            continue
+        x, y = shp.left / 12700, shp.top / 12700
+        w, h = (shp.width or 0) / 12700, (shp.height or 0) / 12700
+        angle = math.radians(shp.rotation or 0)
+        cx, cy = x + w / 2, y + h / 2
+        hw = (abs(w * math.cos(angle)) + abs(h * math.sin(angle))) / 2
+        hh = (abs(w * math.sin(angle)) + abs(h * math.cos(angle))) / 2
+        yield shp.name, (cx - hw, cy - hh, cx + hw, cy + hh)
+
+
+def _assert_clear_of_notes(slide, sc, gap=12.0):
+    notes = [
+        s for s in slide.shapes
+        if s.has_text_frame and "注釈" in s.text and not (s.name or "").startswith("OL_")
+    ]
+    assert notes
+    exported = list(_exported_boxes(slide.shapes))
+    assert exported
+    preview = [(it.name, scene._item_box(it)) for it in sc.items if scene._item_box(it) is not None]
+    for note in notes:
+        nb = (
+            note.left / 12700, note.top / 12700,
+            (note.left + note.width) / 12700, (note.top + note.height) / 12700,
+        )
+        for name, b in preview + exported:
+            assert not _hit(b, nb, tol=0), (name, b, nb)
+            if b[0] < nb[2] and nb[0] < b[2]:
+                assert b[3] <= nb[1] - gap, (name, b, nb)
+
+
 def _group(it):
     if getattr(it, "kind", "") == "settings":
         return "settings"
@@ -75,6 +114,7 @@ def test_portrait_right_angle_views_share_scale_without_overlap(portrait, tmp_pa
     prs = Presentation(dst)
     slide = prs.slides[filled.slide_index - 1]
     sw, sh = prs.slide_width / 12700, prs.slide_height / 12700
+    _assert_clear_of_notes(slide, preview)
     area, obstacles, _ = layout_region(slide, sw, sh)
     L, T, W, H = area
     groups = {}
@@ -162,3 +202,27 @@ def test_landscape_right_angle_keeps_existing_layout(tmp_path, monkeypatch, size
     sc = stage_scene(spec, "ST2", path, svg_root=SVG_ROOT)
     assert sc.arrangement == "columns"
     fill_layout_slides(path, spec, svg_root=SVG_ROOT)
+
+
+@pytest.mark.parametrize("views", [["front", "top"], ["front", "rear"], ["front", "top", "rear"]])
+def test_portrait_right_angle_keeps_gap_when_notes_move_up(portrait, tmp_path, views):
+    prs = Presentation(portrait)
+    for slide in prs.slides:
+        for shp in slide.shapes:
+            if shp.has_text_frame and "注釈" in shp.text:
+                shp.top -= Pt(40)
+    prs.save(portrait)
+
+    spec = _spec(views)
+    info = format_camera_info_text(spec.cameras_of("ST2"), None)
+    preview = stage_scene(spec, "ST2", portrait, svg_root=SVG_ROOT, info_text=info)
+    dst = tmp_path / "moved_notes.pptx"
+    filled = fill_layout_slides(portrait, spec, dst, svg_root=SVG_ROOT)[0]
+    slide = Presentation(dst).slides[filled.slide_index - 1]
+    assert filled.scale == pytest.approx(preview.scale)
+    _assert_clear_of_notes(slide, preview)
+
+    texts = [it for it in preview.items if isinstance(it, scene.Text)]
+    for i, a in enumerate(texts):
+        for b in texts[i + 1:]:
+            assert not _hit(scene._item_box(a), scene._item_box(b)), (a.name, b.name)
