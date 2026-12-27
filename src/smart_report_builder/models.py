@@ -395,6 +395,8 @@ class Project:
     asset_relations: list[AssetRelation] = field(default_factory=list)
     active_slide_id: str | None = None
     schema_version: int = SCHEMA_VERSION
+    # 画像ソース一覧。未使用画像や空の分類も含む。旧プロジェクトには存在しない。
+    image_library: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -474,6 +476,8 @@ def project_to_dict(project: Project) -> dict[str, Any]:
         "assets": [_asset_to_dict(asset) for asset in project.assets],
         "slide": _slide_to_dict(project.slide),
     }
+    if project.image_library is not None:
+        payload["imageLibrary"] = project.image_library
     if project.datasets:
         payload["datasets"] = [_dataset_to_dict(item) for item in project.datasets]
     if project.asset_relations:
@@ -678,7 +682,51 @@ def project_from_dict(data: dict[str, Any]) -> Project:
             _asset_relation_from_dict(item) for item in data.get("assetRelations", [])
         ],
         active_slide_id=active_slide_id,
+        image_library=_image_library_from_dict(data.get("imageLibrary")),
     )
+
+
+def _image_library_from_dict(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    error = "画像ソースの保存データが正しくありません"
+    if not isinstance(value, dict) or value.get("version") != 1:
+        raise ValueError(error)
+    sources = value.get("sources")
+    if not isinstance(sources, list):
+        raise ValueError(error)
+    source_ids: set[str] = set()
+    for source in sources:
+        if not isinstance(source, dict) or not isinstance(source.get("id"), str):
+            raise ValueError(error)
+        if source["id"] in source_ids or source.get("kind") not in {"folder", "files", "vtv", "taskFile"}:
+            raise ValueError(error)
+        source_ids.add(source["id"])
+        if not isinstance(source.get("label"), str) or not isinstance(source.get("origin"), str):
+            raise ValueError(error)
+        groups = source.get("groups")
+        if not isinstance(groups, list):
+            raise ValueError(error)
+        group_ids: set[str] = set()
+        for group in groups:
+            if (
+                not isinstance(group, dict)
+                or not isinstance(group.get("id"), str)
+                or not isinstance(group.get("label"), str)
+                or not isinstance(group.get("images"), list)
+            ):
+                raise ValueError(error)
+            if group["id"] in group_ids:
+                raise ValueError(error)
+            group_ids.add(group["id"])
+            for image in group["images"]:
+                if (
+                    not isinstance(image, dict)
+                    or not isinstance(image.get("id"), str)
+                    or not isinstance(image.get("name"), str)
+                ):
+                    raise ValueError(error)
+    return value
 
 
 def _layout_to_dict(layout: LayoutDefinition) -> dict[str, Any]:

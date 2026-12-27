@@ -40,6 +40,7 @@ class LibraryImage {
     this.assetId,
     this.filePath,
     this.archiveEntry,
+    this.importedPath,
     this.group = '',
     this.task = '',
     this.listName = '',
@@ -56,6 +57,7 @@ class LibraryImage {
   final String? assetId;
   final String? filePath;
   final String? archiveEntry;
+  final String? importedPath;
   final String group;
   final String task;
   final String listName;
@@ -78,6 +80,7 @@ class LibraryImage {
       assetId: assetId,
       filePath: filePath,
       archiveEntry: archiveEntry,
+      importedPath: importedPath,
       group: group,
       task: task,
       listName: listName,
@@ -110,6 +113,7 @@ class LibrarySource {
     required this.origin,
     required this.groups,
     this.zipCatalog,
+    this.zipPath,
     this.truncated = false,
   });
 
@@ -119,6 +123,7 @@ class LibrarySource {
   final String origin;
   final List<LibraryGroup> groups;
   final ZipCatalog? zipCatalog;
+  final String? zipPath;
   final bool truncated;
 
   int get imageCount =>
@@ -241,7 +246,7 @@ String? libraryImageIdForBoundFrame({
   for (final source in sources) {
     for (final group in source.groups) {
       for (final image in group.images) {
-        final path = image.filePath;
+        final path = image.filePath ?? image.importedPath;
         if (path != null && _normalizedPath(path) == resolved) {
           return image.id;
         }
@@ -329,6 +334,9 @@ String _projectAssetLabel(Map raw) {
   if (group.isNotEmpty || task.isNotEmpty) return '$group / $task';
   return '画像';
 }
+
+String resolveLibraryPath(String stored, String directory) =>
+    _resolveStoredPath(stored, directory);
 
 String _resolveStoredPath(String stored, String directory) {
   final normalized = stored.replaceAll('\\', '/');

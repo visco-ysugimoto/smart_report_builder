@@ -36,6 +36,7 @@ import smart_report_builder.roi_edit as roi_edit
 from smart_report_builder.layout import layout_slide
 from smart_report_builder.models import Project, layout_result_to_dict, project_to_dict
 from smart_report_builder.project_store import (
+    convert_library_paths,
     project_from_stored_dict,
     reuse_opening_paths,
     _to_stored_path,
@@ -275,6 +276,91 @@ class EditSession:
             include_project=not omit_project,
         )
 
+    def update_library(self, request: dict[str, Any]) -> dict[str, Any]:
+        """画像ソース一覧を、スライドの再計算をせずに編集セッションへ記録する。"""
+        self._bind()
+        if not self.active or self.project is None or self.project_path is None:
+            return self._error("プロジェクトを開いていません")
+        try:
+            from smart_report_builder.models import _image_library_from_dict
+
+            if not self.accepts(str(request.get("project") or "")):
+                raise ValueError("Project path differs from the open session")
+            library = _image_library_from_dict(request.get("library"))
+            if library is None:
+                raise ValueError("画像ソースの保存データが正しくありません")
+            unbind = request.get("unbind") or []
+            targets = []
+            for slide_id, frame_id, asset_id in unbind:
+                slides = (
+                    [item.slide for item in self.project.report_slides if item.id == slide_id]
+                    if self.project.report_slides
+                    else ([self.project.slide] if self.project.slide.id == slide_id else [])
+                )
+                binding = next(
+                    (item for slide in slides for item in slide.bindings if item.element_id == frame_id),
+                    None,
+                )
+                if binding is None or binding.asset_id != asset_id:
+                    raise ValueError("画像枠の割当が変更されています")
+                targets.append(binding)
+
+            previous = self.project.image_library
+            if request.get("metadataOnly"):
+                if previous is not None:
+                    self.project.image_library = library
+                return self._library_reply()
+            before = self._token()
+            if previous == library and not targets:
+                return self._library_reply()
+
+            if previous is None:
+                legacy = request.get("before")
+                if legacy is None:
+                    legacy = getattr(self.project, "_legacy_library", None)
+                if legacy is not None:
+                    legacy = _image_library_from_dict(legacy)
+                    payload = json.loads(before.decode("utf-8"))
+                    payload["imageLibraryRestore"] = convert_library_paths(
+                        legacy, self.project_path.parent, store=True
+                    )
+                    before = _encode_payload(payload)
+
+            self.project.image_library = library
+            try:
+                if targets:
+                    for binding in targets:
+                        binding.asset_id = None
+                    self.note_save(self.project, record_undo=True)
+            except Exception:
+                self.project = self._restore(before)
+                raise
+            self.undo.append(before)
+            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
+            self.redo.clear()
+            if targets:
+                return self.reply(0, "library updated\n", "")
+            return self._library_reply()
+        except Exception as exc:
+            return self._error(str(exc))
+
+    def _library_reply(self) -> dict[str, Any]:
+        assert self.project is not None and self.project_path is not None
+        return {
+            "ok": True,
+            "code": 0,
+            "stdout": "",
+            "stderr": "",
+            "dirty": self.dirty(),
+            "canUndo": bool(self.undo),
+            "canRedo": bool(self.redo),
+            "project": None,
+            "layout": None,
+            "imageLibrary": convert_library_paths(
+                self.project.image_library, self.project_path.parent, store=True
+            ),
+        }
+
     def check_export(self) -> dict[str, Any]:
         """メモリ上の配置から出力前チェック。フル project/layout は返さない。"""
         self._bind()
@@ -443,28 +529,42 @@ class EditSession:
     def _history(self, operation: str) -> dict[str, Any]:
         if not self.active or self.project is None or self.project_path is None:
             return self._error("プロジェクトを開いていません")
-        if operation == "undo":
-            if not self.undo:
-                return self._error("戻せる操作がありません")
-            current = self._token()
-            previous = self.undo.pop()
-            self.redo.append(current)
-            self.redo = self.redo[-roi_edit._HISTORY_LIMIT :]
-            self.project = self._restore(previous)
-            label = "undone\n"
-        else:
-            if not self.redo:
-                return self._error("やり直せる操作がありません")
-            current = self._token()
-            nxt = self.redo.pop()
-            self.undo.append(current)
-            self.undo = self.undo[-roi_edit._HISTORY_LIMIT :]
-            self.project = self._restore(nxt)
-            label = "redone\n"
+        old_project = self.project
+        source_stack = self.undo if operation == "undo" else self.redo
+        target_stack = self.redo if operation == "undo" else self.undo
+        if not source_stack:
+            return self._error(
+                "戻せる操作がありません" if operation == "undo" else "やり直せる操作がありません"
+            )
+        current = self._token()
+        legacy_current = getattr(old_project, "_legacy_library", None)
+        if old_project.image_library is None and legacy_current is not None:
+            payload = json.loads(current.decode("utf-8"))
+            payload["imageLibraryRestore"] = convert_library_paths(
+                legacy_current, self.project_path.parent, store=True
+            )
+            current = _encode_payload(payload)
+        target = source_stack[-1]
+        restored = self._restore(target)
+        source_stack.pop()
+        target_stack.append(current)
+        target_stack[:] = target_stack[-roi_edit._HISTORY_LIMIT :]
+        self.project = restored
+        label = "undone\n" if operation == "undo" else "redone\n"
         self._layout_cache.clear()
         self.result = layout_slide(self.project)
         self._store_active_layout(self.result)
-        return self.reply(0, label, "")
+        reply = self.reply(0, label, "")
+        old_library = old_project.image_library
+        new_library = restored.image_library
+        if old_library != new_library:
+            reply["imageLibraryChanged"] = True
+            if new_library is not None:
+                reply["imageLibrary"] = new_library
+            else:
+                reply["imageLibrary"] = getattr(restored, "_legacy_library", None)
+            reply["imageLibraryAbsolute"] = True
+        return reply
 
     def _token(self) -> bytes:
         if self.project is None or self.project_path is None:
@@ -479,11 +579,18 @@ class EditSession:
         assert self.project_path is not None
         if len(self._loaded_paths) > 10000:
             self._loaded_paths.clear()
-        return project_from_stored_dict(
-            json.loads(payload.decode("utf-8")),
+        data = json.loads(payload.decode("utf-8"))
+        legacy = data.pop("imageLibraryRestore", None)
+        project = project_from_stored_dict(
+            data,
             self.project_path.parent,
             self._loaded_paths,
         )
+        if legacy is not None:
+            project._legacy_library = convert_library_paths(
+                legacy, self.project_path.parent, store=False
+            )
+        return project
 
     def _project_payload(self) -> dict[str, Any] | None:
         if self.project is None or self.project_path is None:
@@ -574,6 +681,8 @@ def _dispatch(session: EditSession, request: dict[str, Any]) -> dict[str, Any]:
         return session.run([str(item) for item in args])
     if operation == "save":
         return session.save(request.get("export"), request.get("base"))
+    if operation == "library":
+        return session.update_library(request)
     return session._error("不明な操作です")
 
 
@@ -648,6 +757,8 @@ def _stored_payload(
     path_cache: dict[tuple[Path, str], str] | None = None,
 ) -> dict[str, Any]:
     payload = project_to_dict(project)
+    if project.image_library is not None:
+        payload["imageLibrary"] = convert_library_paths(project.image_library, directory, store=True)
     assets = payload.get("assets")
     if isinstance(assets, list):
         for stored, asset in zip(assets, project.assets, strict=True):

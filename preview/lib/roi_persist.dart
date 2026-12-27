@@ -54,6 +54,8 @@ class ReportSession {
   bool canUndo = false;
   bool canRedo = false;
   bool _opened = false;
+  bool imageLibraryChanged = false;
+  Map<String, dynamic>? restoredImageLibrary;
 
   String? get openedLayoutPath => _layoutPath;
 
@@ -187,12 +189,48 @@ class ReportSession {
       }
       final reply = await _request({'op': 'run', 'args': args});
       _takeDocuments(reply);
+      if (command == 'undo' || command == 'redo') {
+        imageLibraryChanged =
+            reply['code'] == 0 && reply['imageLibraryChanged'] == true;
+        final library = reply['imageLibrary'];
+        restoredImageLibrary = library is Map
+            ? Map<String, dynamic>.from(library)
+            : null;
+      }
       return ProcessResult(
         _process?.pid ?? 0,
         reply['code'] is int ? reply['code'] as int : 1,
         reply['stdout']?.toString() ?? '',
         reply['stderr']?.toString() ?? '',
       );
+    });
+  }
+
+  Future<void> updateLibrary({
+    required String projectPath,
+    required Map<String, Object?> library,
+    Map<String, Object?>? before,
+    List<List<String>> unbind = const [],
+    bool metadataOnly = false,
+  }) {
+    return _enqueue(() async {
+      await _requireProcess();
+      final reply = await _request({
+        'op': 'library',
+        'project': projectPath,
+        'library': library,
+        if (metadataOnly) 'metadataOnly': true,
+        if (before != null) 'before': before,
+        if (unbind.isNotEmpty) 'unbind': unbind,
+      });
+      _takeDocuments(reply);
+      if (reply['code'] != 0) {
+        throw FormatException(_replyError(reply, _l.errSaveFailed));
+      }
+      if (reply.containsKey('imageLibrary') && projectDocument != null) {
+        projectDocument!['imageLibrary'] = reply['imageLibrary'];
+        _projectJson = null;
+      }
     });
   }
 

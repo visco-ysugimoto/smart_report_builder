@@ -31,6 +31,8 @@ def save_project(project: Project, path: str | Path) -> None:
     project_dir = destination.parent
     for stored, asset in zip(payload["assets"], project.assets, strict=True):
         stored["path"] = _to_stored_path(asset.path, project_dir)
+    if project.image_library is not None:
+        payload["imageLibrary"] = convert_library_paths(project.image_library, project_dir, store=True)
     _write_json(destination, payload)
 
 
@@ -66,7 +68,64 @@ def project_from_stored_dict(
                         resolved = _from_stored_path(stored_path, project_dir)
                         path_cache[key] = resolved
                     asset["path"] = resolved
+    if payload.get("imageLibrary") is not None:
+        payload["imageLibrary"] = convert_library_paths(payload["imageLibrary"], project_dir, store=False)
     return project_from_dict(payload)
+
+
+def convert_library_paths(library: Any, project_dir: Path, *, store: bool) -> Any:
+    """画像ソースのパスを、プロジェクトと一緒に移動できる形へ変換する。"""
+    if not isinstance(library, dict) or not isinstance(library.get("sources"), list):
+        return library
+
+    def convert(value: Any) -> Any:
+        if not isinstance(value, str) or not value:
+            return value
+        path = Path(value)
+        if store:
+            if not path.is_absolute():
+                return value
+            try:
+                return Path(os.path.relpath(value, project_dir)).as_posix()
+            except (OSError, ValueError):
+                return value
+        if path.is_absolute():
+            return value
+        return os.path.normpath(os.path.join(str(project_dir), value))
+
+    sources = []
+    for source in library["sources"]:
+        if not isinstance(source, dict):
+            sources.append(source)
+            continue
+        copied = dict(source)
+        if copied.get("zipPath"):
+            copied["zipPath"] = convert(copied["zipPath"])
+        if copied.get("kind") in {"folder", "vtv", "taskFile"} and copied.get("origin"):
+            copied["origin"] = convert(copied["origin"])
+        groups = copied.get("groups")
+        if isinstance(groups, list):
+            new_groups = []
+            for group in groups:
+                if not isinstance(group, dict) or not isinstance(group.get("images"), list):
+                    new_groups.append(group)
+                    continue
+                new_group = dict(group)
+                images = []
+                for image in group["images"]:
+                    if isinstance(image, dict):
+                        image = dict(image)
+                        for key in ("filePath", "importedPath"):
+                            if image.get(key):
+                                image[key] = convert(image[key])
+                    images.append(image)
+                new_group["images"] = images
+                new_groups.append(new_group)
+            copied["groups"] = new_groups
+        sources.append(copied)
+    result = dict(library)
+    result["sources"] = sources
+    return result
 
 
 def missing_asset_paths(project: Project) -> list[str]:

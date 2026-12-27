@@ -211,8 +211,17 @@ void main() {
       find.descendant(
         of: find.byKey(const Key('expand:0')),
         matching: find.byWidgetPredicate(
-          (w) => w is Tooltip && w.message == 'photo-1-new-0.png',
+          (w) =>
+              w is Tooltip &&
+              (w.message ?? '').split('\n').first == 'photo-1-new-0.png',
         ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('expand:0')),
+        matching: find.text('photo-1-new-0.png'),
       ),
       findsOneWidget,
     );

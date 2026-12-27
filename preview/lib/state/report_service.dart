@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:smart_report_preview/app_settings.dart';
 import 'package:smart_report_preview/image_library.dart';
+import 'package:smart_report_preview/library_storage.dart';
 import 'package:smart_report_preview/layout_result.dart';
 import 'package:smart_report_preview/project_json.dart';
 import 'package:smart_report_preview/roi_persist.dart';
@@ -19,6 +20,111 @@ AppLocalizations get _l => AppLocale.current;
 class ReportService {
   ReportService(this._state) {
     reportLayoutReady = (_) {};
+    _state.onLibraryChanged = _onLibraryChanged;
+  }
+
+  String? _libraryProject;
+  Future<void> _librarySync = Future<void>.value();
+  int _libraryPending = 0;
+  Object? _librarySyncError;
+  Map<String, Object?>? _failedLibraryBefore;
+
+  Map<String, Object?> _encodeCurrentLibrary([List<LibrarySource>? sources]) {
+    final project = _state.projectPath ?? '';
+    return encodeLibrary(
+      sources ?? _state.librarySources,
+      importedPath: (image) => _importedPaths[(project, image.id)],
+    );
+  }
+
+  void _onLibraryChanged(List<LibrarySource> previous) {
+    final project = _libraryProject;
+    if (project == null || project != _state.projectPath) return;
+    final library = _encodeCurrentLibrary();
+    final before = _failedLibraryBefore ?? _encodeCurrentLibrary(previous);
+    _queueLibrarySync(project, library, before);
+  }
+
+  void _queueLibrarySync(
+    String project,
+    Map<String, Object?> library,
+    Map<String, Object?> before,
+  ) {
+    _libraryPending++;
+    // 送信前から未保存として扱い、閉じるときの確認を省かない。
+    reportSession.dirty = true;
+    final operation = reportSession.updateLibrary(
+      projectPath: project,
+      library: library,
+      before: before,
+    );
+    _librarySync = _librarySync.then((_) async {
+      try {
+        await operation;
+        _librarySyncError = null;
+        _failedLibraryBefore = null;
+        if (_state.projectPath == project) {
+          _state.setHistory(
+            canUndo: reportSession.canUndo,
+            canRedo: reportSession.canRedo,
+          );
+          _state.updateStoredLibraryDocument(reportSession.projectJson);
+        }
+      } catch (exc) {
+        _librarySyncError = exc;
+        _failedLibraryBefore ??= before;
+        if (_state.projectPath == project) {
+          reportSession.dirty = true;
+          _state.setError('画像ソースの変更を記録できませんでした。保存をやり直してください。\n$exc');
+        }
+      } finally {
+        _libraryPending--;
+      }
+    });
+  }
+
+  bool _importedLibraryChanged = false;
+
+  Future<void> _syncImportedLibraryPaths() async {
+    await _flushLibrary();
+    if (!_importedLibraryChanged) return;
+    final project = _libraryProject;
+    if (project == null ||
+        project != _state.projectPath ||
+        reportSession.projectDocument?['imageLibrary'] == null) {
+      return;
+    }
+    await reportSession.updateLibrary(
+      projectPath: project,
+      library: _encodeCurrentLibrary(),
+      metadataOnly: true,
+    );
+    _importedLibraryChanged = false;
+  }
+
+  Future<void> _flushLibrary() async {
+    while (_libraryPending > 0) {
+      await _librarySync;
+    }
+    if (_librarySyncError != null) {
+      final project = _libraryProject;
+      if (project == null || project != _state.projectPath) {
+        throw FormatException(_librarySyncError.toString());
+      }
+      final library = _encodeCurrentLibrary();
+      final before = _failedLibraryBefore ?? library;
+      _queueLibrarySync(project, library, before);
+      await _librarySync;
+      if (_librarySyncError != null) {
+        throw FormatException(_librarySyncError.toString());
+      }
+    }
+  }
+
+  void _enableLibraryTracking() {
+    _libraryProject = _state.projectPath;
+    _librarySyncError = null;
+    _failedLibraryBefore = null;
   }
 
   final AppState _state;
@@ -129,6 +235,11 @@ class ReportService {
       _state.setEvaluationDirectory(await readEvaluationDirectory(directory));
       _state.setEvaluationReportPath(await readEvaluationReport(directory));
       await _refresh();
+      if (_libraryProject != null && _libraryProject != projectPath) {
+        _libraryProject = null;
+        _state.restoreLibrarySources([]);
+      }
+      _enableLibraryTracking();
       _state.setPreset(preset);
       if (preset != 'horizontal-2') {
         await pickLayout(preset: preset);
@@ -170,7 +281,13 @@ class ReportService {
       _state.setEvaluationDirectory(await readEvaluationDirectory(directory));
       _state.setEvaluationReportPath(await readEvaluationReport(directory));
       await _refresh();
+      if (_libraryProject != null && _libraryProject != projectPath) {
+        _libraryProject = null;
+        _state.restoreLibrarySources([]);
+      }
+      _libraryProject = null;
       restoreLibraryFromProject();
+      _enableLibraryTracking();
       final opened = (_state.slideCount > 1)
           ? WorkflowStep.expand
           : WorkflowStep.master;
@@ -192,12 +309,16 @@ class ReportService {
   Future<void> undo() async {
     if (!_state.hasOpenProject ||
         _state.busy ||
-        (!_state.canUndo && !_state.hasPendingSlideEdit))
+        (!_state.canUndo &&
+            !_state.hasPendingSlideEdit &&
+            _libraryPending == 0 &&
+            _librarySyncError == null))
       return;
     final projectPath = _state.projectPath!;
     final python = _requirePython(_state.projectDirectory!);
     _state.setBusy(true, status: _l.undoing);
     try {
+      await _flushLibrary();
       await _state.flushSlideEdit();
       final res = await reportSession.run(python, [
         'undo',
@@ -209,6 +330,7 @@ class ReportService {
       ]);
       _throwOnError(res, _l.cannotUndo);
       await _refresh();
+      _restoreLibraryAfterHistory();
       final active = _activeSlideId();
       if (active != null) _state.selectSlide(active);
       _state.setStatus(_l.undone);
@@ -225,6 +347,7 @@ class ReportService {
     final python = _requirePython(_state.projectDirectory!);
     _state.setBusy(true, status: _l.redoing);
     try {
+      await _flushLibrary();
       await _state.flushSlideEdit();
       if (!_state.canRedo) return;
       final res = await reportSession.run(python, [
@@ -237,6 +360,7 @@ class ReportService {
       ]);
       _throwOnError(res, _l.cannotRedo);
       await _refresh();
+      _restoreLibraryAfterHistory();
       final active = _activeSlideId();
       if (active != null) _state.selectSlide(active);
       _state.setStatus(_l.redone);
@@ -253,6 +377,7 @@ class ReportService {
     try {
       await _flushPendingGeometryNow();
       await _state.flushSlideEdit();
+      await _syncImportedLibraryPaths();
       await reportSession.save();
       await _refresh();
       _state.setStatus(_l.saved);
@@ -788,22 +913,49 @@ class ReportService {
     await activateSlide(id);
   }
 
-  /// トレイが空のとき、登録済み素材から画像一覧を作り直す。
+  /// トレイが空のとき、保存した画像ソースまたは登録済み素材から一覧を作り直す。
   void restoreLibraryFromProject() {
     if (_state.librarySources.isNotEmpty) return;
     final projectJson = _state.projectJson;
     final directory = _state.projectDirectory;
     if (projectJson == null || directory == null) return;
     try {
+      final decoded = decodeProjectJson(projectJson);
+      final saved = decoded is Map ? decoded['imageLibrary'] : null;
+      if (saved is Map) {
+        _state.restoreLibrarySources(decodeLibrary(saved, directory));
+        return;
+      }
       final source = librarySourceFromProject(
         projectJson: projectJson,
         projectDirectory: directory,
       );
       if (source == null) return;
-      _state.addLibrarySource(source);
+      _state.restoreLibrarySources([source]);
     } on FormatException {
       return;
     }
+  }
+
+  void _restoreLibraryAfterHistory() {
+    if (!reportSession.imageLibraryChanged) return;
+    final directory = _state.projectDirectory;
+    if (directory == null) return;
+    final saved = reportSession.restoredImageLibrary;
+    if (saved != null) {
+      _state.restoreLibrarySources(
+        decodeLibrary(saved, directory, existing: _state.librarySources),
+      );
+      return;
+    }
+    final projectJson = _state.projectJson;
+    final source = projectJson == null
+        ? null
+        : librarySourceFromProject(
+            projectJson: projectJson,
+            projectDirectory: directory,
+          );
+    _state.restoreLibrarySources(source == null ? [] : [source]);
   }
 
   /// 現在のテンプレートとソースを使って N 枚のスライドへ展開する。
@@ -1278,6 +1430,7 @@ class ReportService {
     _state.setBusy(true, status: _l.exportingPptx);
     try {
       await _state.flushSlideEdit();
+      await _syncImportedLibraryPaths();
       final base = _state.evaluationReportPath;
       await reportSession.save(export: destination, base: base);
       await _refresh();
@@ -1296,16 +1449,97 @@ class ReportService {
         for (final group in source.groups)
           for (final image in group.images) image,
     ];
-    if (!await _unbindLibraryImages(images)) return;
-    _state.clearLibrary();
+    await _removeWithLibrary(images, _state.clearLibrary);
   }
 
   /// 一覧から画像を外し、レイアウト上でその画像を使っている枠の割当も解除する。
   Future<void> removeLibraryImage(String imageId) async {
     final image = _state.libraryImageById(imageId);
     if (image == null) return;
-    if (!await _unbindLibraryImages([image])) return;
-    _state.removeLibraryImage(imageId);
+    await _removeWithLibrary([image], () => _state.removeLibraryImage(imageId));
+  }
+
+  Future<bool> removeLibraryImages(Set<String> imageIds) async {
+    final images = [
+      for (final source in _state.librarySources)
+        for (final group in source.groups)
+          for (final image in group.images)
+            if (imageIds.contains(image.id)) image,
+    ];
+    if (images.isEmpty) return true;
+    return _removeWithLibrary(images, () {
+      _state.replaceLibrarySources(_state.libraryWithoutImages(imageIds));
+    });
+  }
+
+  /// 削除対象が使われているスライドの数。判定できない場合は null。
+  int? libraryRemovalSlideCount(Set<String> imageIds) {
+    try {
+      final images = [
+        for (final source in _state.librarySources)
+          for (final group in source.groups)
+            for (final image in group.images)
+              if (imageIds.contains(image.id)) image,
+      ];
+      return _bindingsUsingAssets(
+        _assetIdsForLibraryImages(images),
+      ).map((target) => target.slideId).toSet().length;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 一覧からの削除とスライドの割当解除を、1回の取り消し操作にまとめる。
+  Future<bool> _removeWithLibrary(
+    List<LibraryImage> images,
+    void Function() remove,
+  ) async {
+    final project = _state.projectPath;
+    if (project == null || _libraryProject != project) {
+      if (!await _unbindLibraryImages(images)) return false;
+      remove();
+      return true;
+    }
+    try {
+      await _state.flushSlideEdit();
+      await _flushLibrary();
+      if (_state.projectPath != project) return false;
+      final targets = _bindingsUsingAssets(_assetIdsForLibraryImages(images));
+      if (targets.isEmpty) {
+        remove();
+        return true;
+      }
+      _state.setBusy(true, status: _l.updatingSlide);
+      final before = _encodeCurrentLibrary();
+      final next = _state.calculateLibraryChange(remove);
+      await reportSession.updateLibrary(
+        projectPath: project,
+        library: _encodeCurrentLibrary(next),
+        before: before,
+        unbind: [
+          for (final target in targets)
+            [target.slideId, target.frameId, target.assetId],
+        ],
+      );
+      if (_state.projectPath != project) return false;
+      _state.restoreLibrarySources(next);
+      await _refresh();
+      if (targets.any(
+        (target) =>
+            target.frameId == _state.selectedFrameId &&
+            target.slideId == (_state.selectedSlideId ?? _firstSlideId()),
+      )) {
+        _state.selectFrame(null);
+      }
+      return true;
+    } catch (exc) {
+      _state.setError(exc.toString());
+      return false;
+    } finally {
+      if (_state.projectPath == project && _state.busy) {
+        _state.setBusy(false);
+      }
+    }
   }
 
   /// VTV ソースなど、一覧のソースごと外す。1 枚目を含む全スライドの割当も外す。
@@ -1322,8 +1556,10 @@ class ReportService {
       for (final group in source.groups)
         for (final image in group.images) image,
     ];
-    if (!await _unbindLibraryImages(images)) return;
-    _state.removeLibrarySource(sourceId);
+    await _removeWithLibrary(
+      images,
+      () => _state.removeLibrarySource(sourceId),
+    );
   }
 
   /// ライブラリ画像に対応する素材を、全スライドの画像枠から外す。
@@ -1384,24 +1620,42 @@ class ReportService {
     }
 
     final byPath = <String, List<String>>{};
+    final byId = <String, String>{};
     for (final asset in (decoded['assets'] as List).whereType<Map>()) {
       final path = asset['path'];
       final id = asset['id'];
       if (path is String && id is String) {
-        (byPath[canonical(path)] ??= []).add(id);
+        final key = canonical(path);
+        (byPath[key] ??= []).add(id);
+        byId[id] = key;
       }
     }
     final ids = <String>{};
     for (final image in images) {
       final recorded =
           _registeredIds[(_state.projectPath ?? '', image.id)] ?? image.assetId;
+      final target =
+          image.filePath ??
+          _importedPaths[(_state.projectPath ?? '', image.id)] ??
+          image.importedPath;
       if (recorded != null && recorded.isNotEmpty) {
+        // 同名ファイルや、再登録で変わった素材 ID を取り違えない。
+        if (target == null) {
         ids.add(recorded);
         continue;
       }
-      final target =
-          image.filePath ??
-          _importedPaths[(_state.projectPath ?? '', image.id)];
+        final recordedPath = byId[recorded];
+        if (recordedPath != null && recordedPath == canonical(target)) {
+          ids.add(recorded);
+          continue;
+        }
+        final matching = byPath[canonical(target)] ?? const <String>[];
+        if (matching.isEmpty && recordedPath != null) {
+          // パス表記だけが異なる既存素材は、従来どおり記録された ID を使う。
+          ids.add(recorded);
+          continue;
+        }
+      }
       if (target == null) continue;
       final candidates = byPath[canonical(target)] ?? const [];
       if (candidates.length == 1) {
@@ -1704,17 +1958,24 @@ class ReportService {
       throw FormatException(_l.missingSource);
     }
     final catalog = sources.first.zipCatalog;
+    final extracted = image.importedPath;
+    if (catalog == null &&
+        extracted != null &&
+        await File(extracted).exists()) {
+      return extracted;
+    }
     if (catalog == null) {
       throw FormatException(_l.missingTaskCatalog);
     }
     final key = (_state.projectPath!, image.id);
-    final priorPath = _importedPaths[key];
+    final priorPath = _importedPaths[key] ?? image.importedPath;
     if (priorPath != null && await File(priorPath).exists()) return priorPath;
     final assets = Directory(
       _joinPath(_state.projectDirectory!, 'imported-images'),
     );
     final target = await materializeZipImage(assets, catalog, entry);
     _importedPaths[key] = target;
+    _importedLibraryChanged = true;
     return target;
   }
 
