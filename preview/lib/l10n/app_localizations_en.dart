@@ -18,6 +18,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageEnglish => 'English';
 
   @override
+  String get appearanceTitle => 'Screen brightness';
+
+  @override
+  String get appearanceHint =>
+      'Changes the app screens only. Slides and exported files stay light.';
+
+  @override
+  String get appearanceSystem => 'Match system';
+
+  @override
+  String get appearanceLight => 'Light';
+
+  @override
+  String get appearanceDark => 'Dark';
+
+  @override
   String get cancel => 'Cancel';
 
   @override

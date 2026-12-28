@@ -18,6 +18,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get languageEnglish => 'English';
 
   @override
+  String get appearanceTitle => '画面の明るさ';
+
+  @override
+  String get appearanceHint => '操作画面だけを切り替えます。スライドと出力は白のままです。';
+
+  @override
+  String get appearanceSystem => 'システムに合わせる';
+
+  @override
+  String get appearanceLight => 'ライト';
+
+  @override
+  String get appearanceDark => 'ダーク';
+
+  @override
   String get cancel => 'キャンセル';
 
   @override

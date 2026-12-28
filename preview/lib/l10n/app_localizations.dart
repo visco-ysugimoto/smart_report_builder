@@ -116,6 +116,36 @@ abstract class AppLocalizations {
   /// **'English'**
   String get languageEnglish;
 
+  /// No description provided for @appearanceTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'画面の明るさ'**
+  String get appearanceTitle;
+
+  /// No description provided for @appearanceHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'操作画面だけを切り替えます。スライドと出力は白のままです。'**
+  String get appearanceHint;
+
+  /// No description provided for @appearanceSystem.
+  ///
+  /// In ja, this message translates to:
+  /// **'システムに合わせる'**
+  String get appearanceSystem;
+
+  /// No description provided for @appearanceLight.
+  ///
+  /// In ja, this message translates to:
+  /// **'ライト'**
+  String get appearanceLight;
+
+  /// No description provided for @appearanceDark.
+  ///
+  /// In ja, this message translates to:
+  /// **'ダーク'**
+  String get appearanceDark;
+
   /// No description provided for @cancel.
   ///
   /// In ja, this message translates to:

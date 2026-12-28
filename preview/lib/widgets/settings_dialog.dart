@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/app_settings.dart';
+import 'package:smart_report_preview/theme/app_appearance.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
 import 'package:smart_report_preview/roi_persist.dart'
@@ -97,6 +98,34 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(l10n.settingsBody),
+              const SizedBox(height: 16),
+              Text(l10n.appearanceTitle, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(l10n.appearanceHint, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              SegmentedButton<AppAppearanceMode>(
+                key: const Key('settings-appearance'),
+                segments: [
+                  ButtonSegment(
+                    value: AppAppearanceMode.system,
+                    label: Text(l10n.appearanceSystem),
+                  ),
+                  ButtonSegment(
+                    value: AppAppearanceMode.light,
+                    label: Text(l10n.appearanceLight),
+                  ),
+                  ButtonSegment(
+                    value: AppAppearanceMode.dark,
+                    label: Text(l10n.appearanceDark),
+                  ),
+                ],
+                selected: {AppAppearance.instance.mode},
+                onSelectionChanged: (next) {
+                  if (next.isEmpty) return;
+                  AppAppearance.instance.use(next.first);
+                  setState(() {});
+                },
+              ),
               const SizedBox(height: 16),
               _PathField(
                 label: l10n.settingsCaseRoot,

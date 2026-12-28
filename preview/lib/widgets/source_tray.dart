@@ -602,7 +602,7 @@ class _SourceTrayState extends State<SourceTray> {
             if (_loading)
               Positioned.fill(
                 child: ColoredBox(
-                  color: Colors.white.withValues(alpha: 0.72),
+                  color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.72),
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -3026,7 +3026,7 @@ class _Thumbnail extends StatelessWidget {
       decoration: BoxDecoration(
         color: linked
             ? scheme.primaryContainer.withValues(alpha: 0.55)
-            : Colors.grey.shade100,
+            : scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: borderColor, width: emphasize ? 2 : 1),
       ),
@@ -3142,7 +3142,7 @@ class _Thumbnail extends StatelessWidget {
                 left: 2,
                 bottom: 2,
                 child: Material(
-                  color: Colors.white.withValues(alpha: 0.92),
+                  color: scheme.surface.withValues(alpha: 0.92),
                   shape: const CircleBorder(),
                   child: Tooltip(
                     message: _l.removeFromList,
@@ -3482,12 +3482,12 @@ class _Fallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.grey.shade200,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       alignment: Alignment.center,
-      child: const Icon(
+      child: Icon(
         Icons.image_not_supported_outlined,
         size: 20,
-        color: Colors.grey,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     );
   }

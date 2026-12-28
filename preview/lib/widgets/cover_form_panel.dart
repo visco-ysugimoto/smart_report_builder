@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
 import 'package:smart_report_preview/widgets/notice_banner.dart';
 
@@ -307,7 +308,7 @@ class _CoverSlidePreview extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.slideSurface,
         border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(8),
         boxShadow: [

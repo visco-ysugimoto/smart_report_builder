@@ -48,7 +48,7 @@ class StepHeader extends StatelessWidget {
       height: AppDims.stepHeaderHeight,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
       ),
       child: Row(
@@ -312,7 +312,7 @@ class _StepDot extends StatelessWidget {
         ? scheme.primary
         : completed
         ? scheme.primaryContainer
-        : Colors.white;
+        : scheme.surface;
     final border = active || completed ? scheme.primary : scheme.outlineVariant;
     final numberColor = active
         ? Colors.white

@@ -263,7 +263,7 @@ class _FitWarningBadgeState extends State<FitWarningBadge> {
       label: label,
       button: true,
       child: Material(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           key: const Key('canvas-violations'),
