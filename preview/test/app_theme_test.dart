@@ -14,6 +14,7 @@ void main() {
     expect(dark.colorScheme.brightness, Brightness.dark);
     expect(dark.scaffoldBackgroundColor, isNot(Colors.white));
     expect(AppTheme.slideSurface, Colors.white);
+    expect(AppTheme.slideInk, const Color(0xFF1F2A44));
     expect(AppTheme.light().brightness, Brightness.light);
   });
 

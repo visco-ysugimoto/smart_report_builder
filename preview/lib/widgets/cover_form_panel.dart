@@ -323,51 +323,59 @@ class _CoverSlidePreview extends StatelessWidget {
         aspectRatio: 4 / 3,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.coverPreviewHeading,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: AppTheme.slideInk),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.coverPreviewHeading,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: AppTheme.slideInk,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                _line(l10n.coverAccount, values.account),
-                _line(l10n.coverContact, values.contact),
-                _line(l10n.coverProject, values.project),
-                _line(l10n.coverEdition, values.edition),
-                _line(l10n.coverCreated, values.createdOn),
-                _line(l10n.coverUpdated, values.updatedOn),
-                const Divider(height: 18),
-                _line(l10n.coverProduct, values.productName),
-                _line(l10n.coverSize, values.productSize),
-                _line(l10n.coverInspection, values.inspection),
-                const SizedBox(height: 14),
-                Text(
-                  l10n.coverSectionResult,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  values.result.isEmpty
-                      ? l10n.coverPreviewEmptyResult
-                      : values.result,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    height: 1.35,
+                  const SizedBox(height: 10),
+                  _line(l10n.coverAccount, values.account),
+                  _line(l10n.coverContact, values.contact),
+                  _line(l10n.coverProject, values.project),
+                  _line(l10n.coverEdition, values.edition),
+                  _line(l10n.coverCreated, values.createdOn),
+                  _line(l10n.coverUpdated, values.updatedOn),
+                  const Divider(height: 18, color: Color(0xFFD0D7E2)),
+                  _line(l10n.coverProduct, values.productName),
+                  _line(l10n.coverSize, values.productSize),
+                  _line(l10n.coverInspection, values.inspection),
+                  const SizedBox(height: 14),
+                  Text(
+                    l10n.coverSectionResult,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: AppTheme.slideInk,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  values.opinion.isEmpty
-                      ? l10n.coverPreviewEmptyOpinion
-                      : '${l10n.coverOpinion}：${values.opinion}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    height: 1.35,
+                  const SizedBox(height: 6),
+                  Text(
+                    values.result.isEmpty
+                        ? l10n.coverPreviewEmptyResult
+                        : values.result,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppTheme.slideInk,
+                      height: 1.35,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  Text(
+                    values.opinion.isEmpty
+                        ? l10n.coverPreviewEmptyOpinion
+                        : '${l10n.coverOpinion}：${values.opinion}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppTheme.slideInk,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -380,7 +388,11 @@ class _CoverSlidePreview extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 3),
       child: Text(
         '$label：${value.isEmpty ? '　' : value}',
-        style: const TextStyle(fontSize: 12, height: 1.25),
+        style: const TextStyle(
+          fontSize: 12,
+          height: 1.25,
+          color: AppTheme.slideInk,
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

@@ -11,6 +11,9 @@ class AppTheme {
   /// スライド面。操作画面のテーマに関係なく、出力と同じ白を保つ。
   static const Color slideSurface = Colors.white;
 
+  /// 白いスライド面上の文字。ライト時の本文色と同じ濃さにする。
+  static const Color slideInk = Color(0xFF1F2A44);
+
   static ThemeData light() => _build(
         brightness: Brightness.light,
         surface: Colors.white,
