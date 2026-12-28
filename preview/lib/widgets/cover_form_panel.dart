@@ -305,10 +305,16 @@ class _CoverSlidePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    // 表紙イメージは実スライドではない。ダーク時だけ面と文字を画面に合わせる。
+    final surface = dark ? scheme.surfaceContainerLow : AppTheme.slideSurface;
+    final ink = dark ? scheme.onSurface : AppTheme.slideInk;
+    final rule = dark ? scheme.outlineVariant : const Color(0xFFD0D7E2);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppTheme.slideSurface,
+        color: surface,
         border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(8),
         boxShadow: [
@@ -324,43 +330,41 @@ class _CoverSlidePreview extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: AppTheme.slideInk),
+            style: TextStyle(color: ink),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     l10n.coverPreviewHeading,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: AppTheme.slideInk,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: ink,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  _line(l10n.coverAccount, values.account),
-                  _line(l10n.coverContact, values.contact),
-                  _line(l10n.coverProject, values.project),
-                  _line(l10n.coverEdition, values.edition),
-                  _line(l10n.coverCreated, values.createdOn),
-                  _line(l10n.coverUpdated, values.updatedOn),
-                  const Divider(height: 18, color: Color(0xFFD0D7E2)),
-                  _line(l10n.coverProduct, values.productName),
-                  _line(l10n.coverSize, values.productSize),
-                  _line(l10n.coverInspection, values.inspection),
+                  _line(l10n.coverAccount, values.account, ink),
+                  _line(l10n.coverContact, values.contact, ink),
+                  _line(l10n.coverProject, values.project, ink),
+                  _line(l10n.coverEdition, values.edition, ink),
+                  _line(l10n.coverCreated, values.createdOn, ink),
+                  _line(l10n.coverUpdated, values.updatedOn, ink),
+                  Divider(height: 18, color: rule),
+                  _line(l10n.coverProduct, values.productName, ink),
+                  _line(l10n.coverSize, values.productSize, ink),
+                  _line(l10n.coverInspection, values.inspection, ink),
                   const SizedBox(height: 14),
                   Text(
                     l10n.coverSectionResult,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: AppTheme.slideInk,
-                    ),
+                    style: theme.textTheme.labelLarge?.copyWith(color: ink),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     values.result.isEmpty
                         ? l10n.coverPreviewEmptyResult
                         : values.result,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppTheme.slideInk,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: ink,
                       height: 1.35,
                     ),
                   ),
@@ -369,8 +373,8 @@ class _CoverSlidePreview extends StatelessWidget {
                     values.opinion.isEmpty
                         ? l10n.coverPreviewEmptyOpinion
                         : '${l10n.coverOpinion}：${values.opinion}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppTheme.slideInk,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: ink,
                       height: 1.35,
                     ),
                   ),
@@ -383,15 +387,15 @@ class _CoverSlidePreview extends StatelessWidget {
     );
   }
 
-  Widget _line(String label, String value) {
+  Widget _line(String label, String value, Color ink) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Text(
         '$label：${value.isEmpty ? '　' : value}',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           height: 1.25,
-          color: AppTheme.slideInk,
+          color: ink,
         ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

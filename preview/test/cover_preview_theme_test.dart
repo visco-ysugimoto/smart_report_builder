@@ -1,8 +1,4 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
@@ -20,16 +16,12 @@ void main() {
 検査内容(Inspection contents)：02:寸法検査
 ''';
 
-  testWidgets('dark cover preview keeps placeholder text as dark as light mode', (
-    tester,
-  ) async {
+  Future<void> pumpCover(WidgetTester tester, ThemeMode mode) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-
     final request = parseEvaluationRequest(requestText)!;
-    final previewKey = GlobalKey();
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('ja'),
@@ -37,46 +29,55 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: mode,
         home: Scaffold(
-          body: RepaintBoundary(
-            key: previewKey,
-            child: CoverFormPanel(
-              request: request,
-              reportName: request.reportNameFor(DateTime(2026, 11, 25)),
-            ),
+          body: CoverFormPanel(
+            request: request,
+            reportName: request.reportNameFor(DateTime(2026, 11, 25)),
           ),
         ),
       ),
     );
     await tester.pump();
+  }
 
-    Color? colorOf(String text) {
-      final widget = tester.widget<Text>(find.text(text).first);
-      return widget.style?.color ??
-          DefaultTextStyle.of(tester.element(find.text(text).first)).style.color;
-    }
+  Color? textColor(WidgetTester tester, String text) {
+    return tester.widget<Text>(find.text(text).first).style?.color;
+  }
 
-    expect(colorOf('（未記入）'), AppTheme.slideInk);
-    expect(colorOf('（見解は未記入）'), AppTheme.slideInk);
-    expect(colorOf('評価レポート'), AppTheme.slideInk);
+  Color previewSurface(WidgetTester tester) {
+    final box = tester.widget<DecoratedBox>(
+      find.ancestor(
+        of: find.text('評価レポート'),
+        matching: find.byType(DecoratedBox),
+      ).first,
+    );
+    return (box.decoration as BoxDecoration).color!;
+  }
+
+  testWidgets('light cover preview stays white with dark text', (tester) async {
+    await pumpCover(tester, ThemeMode.light);
+    expect(previewSurface(tester), AppTheme.slideSurface);
+    expect(textColor(tester, '（未記入）'), AppTheme.slideInk);
+    expect(textColor(tester, '（見解は未記入）'), AppTheme.slideInk);
+    expect(textColor(tester, '評価レポート'), AppTheme.slideInk);
+  });
+
+  testWidgets('dark cover preview uses a dark surface and light text', (
+    tester,
+  ) async {
+    await pumpCover(tester, ThemeMode.dark);
+    final surface = previewSurface(tester);
+    final ink = textColor(tester, '（未記入）');
+    expect(surface, isNot(AppTheme.slideSurface));
+    expect(surface.computeLuminance(), lessThan(0.2));
+    expect(ink, isNot(AppTheme.slideInk));
+    expect(ink!.computeLuminance(), greaterThan(0.6));
+    expect(textColor(tester, '（見解は未記入）'), ink);
+    expect(textColor(tester, '評価レポート'), ink);
     expect(
       tester.widget<Text>(find.textContaining('取引先：').first).style?.color,
-      AppTheme.slideInk,
+      ink,
     );
-
-    final destination = Platform.environment['COVER_PREVIEW_PNG'];
-    if (destination != null && destination.isNotEmpty) {
-      await tester.runAsync(() async {
-        final boundary =
-            previewKey.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final image = await boundary.toImage(pixelRatio: 1);
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        final file = File(destination);
-        await file.parent.create(recursive: true);
-        await file.writeAsBytes(bytes!.buffer.asUint8List());
-      });
-    }
   });
 }
