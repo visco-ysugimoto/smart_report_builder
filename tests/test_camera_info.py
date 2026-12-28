@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from pptx import Presentation
@@ -18,6 +19,7 @@ from smart_report_builder.optical_layout.camera_info import (
 from smart_report_builder.optical_layout.model import Camera
 
 _DOCS = Path(__file__).resolve().parents[1] / "docs"
+_TEMPLATES = Path(__file__).resolve().parents[1] / "src" / "smart_report_builder" / "templates"
 _XLSM = _DOCS / "機器リスト.xlsm"
 
 
@@ -87,3 +89,65 @@ def test_fill_layout_info_text_writes_left_aligned_box_and_removes_placeholder(t
     out = tmp_path / "filled.pptx"
     prs.save(out)
     assert out.is_file()
+
+
+def _shape_with(slide, needle: str):
+    return next(
+        shape for shape in slide.shapes
+        if getattr(shape, "has_text_frame", False) and needle in (shape.text_frame.text or "")
+    )
+
+
+def test_portrait_info_moves_to_note_left_and_unit_top(tmp_path):
+    from smart_report_builder.optical_layout.camera_info import _header_bottom
+    from smart_report_builder.optical_layout.render_pptx import layout_region, layout_slides
+
+    path = tmp_path / "portrait.pptx"
+    shutil.copyfile(_TEMPLATES / "jp_portrait.pptx", path)
+    prs = Presentation(path)
+    slide = layout_slides(prs)[0]
+    note = _shape_with(slide, "注釈")
+    unit = _shape_with(slide, "単位")
+    info = format_camera_info_text(_cameras("Cam1-1"), load_fov_by_cam(_XLSM))
+    assert fill_layout_info_text(slide, info)
+    shape = find_layout_info_shape(slide)
+    assert shape.left == note.left
+    assert shape.top == unit.top
+    assert shape.top / 12700 >= _header_bottom(slide, 720) - 0.1
+    unit_box = (
+        unit.left / 12700, unit.top / 12700,
+        (unit.left + unit.width) / 12700, (unit.top + unit.height) / 12700,
+    )
+    info_box = (
+        shape.left / 12700, shape.top / 12700,
+        (shape.left + shape.width) / 12700, (shape.top + shape.height) / 12700,
+    )
+    assert not (
+        info_box[0] < unit_box[2] and unit_box[0] < info_box[2]
+        and info_box[1] < unit_box[3] and unit_box[1] < info_box[3]
+    )
+    # 1 台分の短い視野情報でも、題名の帯を押し下げない
+    _area, _obst, arrangement = layout_region(slide, 540, 720)
+    assert arrangement == "portrait"
+    assert _area[1] < 90
+
+
+def test_landscape_info_stays_on_template_placeholder(tmp_path):
+    from smart_report_builder.optical_layout.render_pptx import layout_slides
+
+    path = tmp_path / "landscape.pptx"
+    shutil.copyfile(_TEMPLATES / "jp_landscape.pptx", path)
+    prs = Presentation(path)
+    slide = layout_slides(prs)[0]
+    placeholder = next(
+        shape for shape in slide.shapes
+        if getattr(shape, "is_placeholder", False) and shape.placeholder_format.idx == 1
+    )
+    left, top = int(placeholder.left), int(placeholder.top)
+    info = format_camera_info_text(_cameras("Cam1-1"), load_fov_by_cam(_XLSM))
+    assert fill_layout_info_text(slide, info)
+    shape = find_layout_info_shape(slide)
+    assert (int(shape.left), int(shape.top)) == (left, top)
+    assert fill_layout_info_text(slide, info)
+    again = find_layout_info_shape(slide)
+    assert (int(again.left), int(again.top)) == (left, top)
