@@ -179,6 +179,11 @@ def fill_layout_slides(pptx_path: str | Path, spec: LayoutSpec, out_path: str | 
         info = format_camera_info_text(spec.cameras_of(st_name), fov_by_cam)
         if info:
             fill_layout_info_text(slide, info)
+            overflow = getattr(slide, "_info_overflow", None) or []
+            if overflow:
+                extra = duplicate_slide(prs, slide)
+                fill_layout_info_text(extra, "\n".join(overflow))
+                pool.append(extra)
         move_portrait_template_samples(slide, sw, sh, stage)
         # 実スライドの範囲を使う(area_pt が残っていても視野テキスト下に固定しない)
         area, obst, arr = _region(slide, sw, sh, None)

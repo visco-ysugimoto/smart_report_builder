@@ -19,7 +19,18 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 
-PATTERNS = ("並列", "対向(上下)", "対向(左右)", "直角", "V字")
+PATTERNS = (
+    "並列", "対向(上下)", "対向(左右)", "直角", "V字",
+    "T字(側面)", "T字(上面)",
+    "Y字(側面)", "Y字(上面)",
+    "X字(側面)", "X字(上面)",
+    "X字斜め(側面)", "X字斜め(上面)",
+    "自由配置", "自由配置(上面)",
+)
+TOP_PATTERNS = (
+    "T字(上面)", "Y字(上面)", "X字(上面)", "X字斜め(上面)", "自由配置(上面)",
+)
+MAX_CAMERAS_PER_STAGE = 8
 VIEWS = ("front", "top", "rear")
 ORIENTATIONS = (0, 90, 180)
 LIGHT_KINDS = ("front", "backlight")
@@ -48,7 +59,19 @@ _PATTERN_ALIASES = {
     "対向(左右)": "対向(左右)", "左右対向": "対向(左右)", "対向左右": "対向(左右)", "OPPOSED-LR": "対向(左右)",
     "直角": "直角", "上と横": "直角", "RIGHT": "直角", "RIGHT-ANGLE": "直角",
     "V字": "V字", "V": "V字", "V字型": "V字",
+    "T字(側面)": "T字(側面)", "T字側面": "T字(側面)",
+    "T字(上面)": "T字(上面)", "T字上面": "T字(上面)",
+    "Y字(側面)": "Y字(側面)", "Y字側面": "Y字(側面)",
+    "Y字(上面)": "Y字(上面)", "Y字上面": "Y字(上面)",
+    "X字(側面)": "X字(側面)", "X字側面": "X字(側面)", "十字(側面)": "X字(側面)",
+    "X字(上面)": "X字(上面)", "X字上面": "X字(上面)", "十字(上面)": "X字(上面)",
+    "X字斜め(側面)": "X字斜め(側面)", "X字斜め(上面)": "X字斜め(上面)",
+    "自由配置": "自由配置", "自由配置(上面)": "自由配置(上面)",
 }
+
+
+def is_top_pattern(pattern: str | None) -> bool:
+    return (pattern or "") in TOP_PATTERNS
 
 
 class SpecError(ValueError):
@@ -62,7 +85,13 @@ def normalize_pattern(text: str | None) -> str:
     for alias, name in _PATTERN_ALIASES.items():
         if key == _narrow(alias).upper():
             return name
-    raise SpecError(f"配置パターン「{raw}」は使えません(並列/対向(上下)/対向(左右)/直角/V字)")
+    raise SpecError(
+        "配置パターン「"
+        + raw
+        + "」は使えません("
+        + "/".join(PATTERNS)
+        + ")"
+    )
 
 
 def _narrow(text: str) -> str:
@@ -84,6 +113,8 @@ class Camera:
     wd_catalog_mm: float | None = None    # Master(レンズ) の WD(図面に WD がないときだけ使う)
     tilt_deg: float | None = None         # None = ステージの配置パターンが決める
     offset_x_mm: float | None = None      # ピント面中心の左右位置。None = パターンが決める
+    azimuth_deg: float | None = None      # 上面配置の方位。0 = 手前、正 = 上から見て時計回り。None = パターン
+    offset_y_mm: float | None = None      # 上面配置のピント面の奥行き。None = ワーク中心
     orientation: int = 0                  # 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転、180 = 反転
     flags: list[str] = field(default_factory=list)
 
@@ -193,6 +224,11 @@ class LayoutSpec:
         if len(set(names)) != len(names):
             errors.append("ステージ名が重複しています")
         for stage in self.stages:
+            count = len(self.cameras_of(stage.name))
+            if count > MAX_CAMERAS_PER_STAGE:
+                errors.append(
+                    f"{stage.name}: カメラは {MAX_CAMERAS_PER_STAGE} 台までです({count} 台)"
+                )
             try:
                 stage.pattern = normalize_pattern(stage.pattern)
             except SpecError as exc:
@@ -322,6 +358,7 @@ def json_schema() -> dict[str, Any]:
                     "cable_model": {"type": ["string", "null"]}, "table_cable_model": {"type": ["string", "null"]},
                     "wd_mm": num_or_null, "wd_catalog_mm": num_or_null,
                     "tilt_deg": num_or_null, "offset_x_mm": num_or_null,
+                    "azimuth_deg": num_or_null, "offset_y_mm": num_or_null,
                     "orientation": {"enum": list(ORIENTATIONS), "default": 0,
                                     "description": "取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転(ケーブル図 2、背面図を 90° 回す)、180 = 反転(上下向きは左右反転、左右向きは上下反転。背面図は 180° 回す)"},
                     "flags": {"type": "array", "items": {"type": "string"}},

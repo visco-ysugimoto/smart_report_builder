@@ -342,6 +342,10 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
     _ACTIVE_THEME = theme or DEFAULT_THEME
     try:
         views = list(views or layout.stage.views or ["front"])
+        from .model import is_top_pattern
+
+        if is_top_pattern(layout.stage.pattern) and "top" not in views:
+            views.append("top")
         do_front = "front" in views
         do_top = "top" in views
         do_rear = "rear" in views
@@ -4056,12 +4060,34 @@ def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, 
             continue
         # 横向きは先端と焦点の左右が離れる。縦向きは同じ点になるので線を引かない
         x1, x2 = ox + s * c.tip[0], ox + s * c.focus[0]
-        if abs(x2 - x1) > 1.0:
+        if c.azimuth is None and abs(x2 - x1) > 1.0:
             it.append(Line(f"{P}平面_{c.id}_光軸", x1, oy, x2, oy, _axis(), dash=True))
+        if c.azimuth is not None:
+            az = math.radians(float(c.azimuth))
+            dx, dy = math.sin(az), math.cos(az)
+            fx, fy = float(c.offset_x or 0.0), float(c.offset_y or 0.0)
+            tip_x, tip_y = fx + dx * c.wd_used, fy + dy * c.wd_used
+            it.append(Line(
+                f"{P}平面_{c.id}_WD寸法",
+                ox + s * tip_x, oy + s * tip_y, ox + s * fx, oy + s * fy,
+                _dim(), arrows=True,
+            ))
+            label = f"WD:{c.wd_used:.1f}"
+            tw = text_width(label, 9)
+            it.append(Text(
+                f"{P}平面_{c.id}_WD寸法値", label,
+                ox + s * (tip_x + fx) / 2 - tw / 2, oy + s * (tip_y + fy) / 2 - 12,
+                tw + 4, 12, 9, _dim(),
+            ))
     for c in layout.cameras:
         if c.ok:
-            tag = placer.place(ox + s * c.rear[0], oy + s * hmax + 2, 2, f"{c.id} {fmt_signed(c.tilt)}°", _axis(), 10,
-                               f"{P}平面_{c.id}_ラベル", dy=1)
+            if c.azimuth is not None:
+                text = f"{c.id} {fmt_signed(c.azimuth)}°"
+                lx, ly = ox + s * float(c.offset_x or 0.0), oy + s * float(c.offset_y or 0.0) + s * hmax + 2
+            else:
+                text = f"{c.id} {fmt_signed(c.tilt)}°"
+                lx, ly = ox + s * c.rear[0], oy + s * hmax + 2
+            tag = placer.place(lx, ly, 2, text, _axis(), 10, f"{P}平面_{c.id}_ラベル", dy=1)
             it.append(_tag_text(tag))
 
 

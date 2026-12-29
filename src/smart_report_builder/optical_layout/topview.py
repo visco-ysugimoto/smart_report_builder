@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -121,12 +122,52 @@ def _top_view_parts(lib: PartLibrary, c: CameraResult) -> tuple[Placed, Placed |
     return placed, cable
 
 
+def _surround_camera(lib: PartLibrary, c: CameraResult) -> list[TopItem]:
+    """上面配置。方位 0° は手前(+y)。カメラはワークの外側に置き、レンズを中心へ向ける。"""
+    az = float(c.azimuth or 0.0)
+    rad = math.radians(az)
+    dx, dy = math.sin(rad), math.cos(rad)
+    focus_x = float(c.offset_x or 0.0)
+    focus_y = float(c.offset_y or 0.0)
+    wd = float(c.wd_used or 0.0)
+    tip_x = focus_x + dx * wd
+    tip_y = focus_y + dy * wd
+    cam = c.camera
+    lens = c.lens
+    items: list[TopItem] = []
+    # 側面図の光軸は +y。上面では方位へ回す。0°(手前)なら回転 0。
+    rot_deg = az
+    if lens is not None:
+        lx = tip_x + dx * (lens.part.w * 0.15)
+        ly = tip_y + dy * (lens.part.w * 0.15)
+        items.append(TopItem(
+            "picture", f"{c.id}_レンズ(上から)", lx, ly, lens.part.w, lens.part.h,
+            rot_deg, -ly, lens.part, owner=c.id,
+        ))
+    if cam is not None:
+        body = (lens.part.w if lens is not None else 0.0) + cam.part.w * 0.5
+        cx = tip_x + dx * body
+        cy = tip_y + dy * body
+        items.append(TopItem(
+            "picture", f"{c.id}_カメラ(上から)", cx, cy, cam.part.w, cam.part.h,
+            rot_deg, -cy, cam.part, owner=c.id,
+        ))
+    items.append(TopItem(
+        "rect", f"{c.id}_WD", (tip_x + focus_x) / 2, (tip_y + focus_y) / 2,
+        0.4, max(wd, 1.0), rot_deg, 0, color=(0, 112, 192), owner=c.id,
+    ))
+    return items
+
+
 def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = None) -> list[TopItem]:
     notes = notes if notes is not None else layout.notes
     ww = layout.work_width
     items = [TopItem("rect", "ワーク", 0, 0, ww, ww, 0, 0, color=WORK_COLOR)]
     for c in layout.cameras:
         if not c.ok:
+            continue
+        if c.azimuth is not None:
+            items.extend(_surround_camera(lib, c))
             continue
         cs = abs(c.axis[1])
         if is_tilted_for_top(c):

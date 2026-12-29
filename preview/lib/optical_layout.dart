@@ -2,7 +2,37 @@ import 'dart:convert';
 import 'dart:io';
 
 /// 配置パターン。コアの PATTERNS と同じ並び。
-const opticalLayoutPatterns = ['並列', '対向(上下)', '対向(左右)', '直角', 'V字'];
+const opticalLayoutPatterns = [
+  '並列',
+  '対向(上下)',
+  '対向(左右)',
+  '直角',
+  'V字',
+  'T字(側面)',
+  'T字(上面)',
+  'Y字(側面)',
+  'Y字(上面)',
+  'X字(側面)',
+  'X字(上面)',
+  'X字斜め(側面)',
+  'X字斜め(上面)',
+  '自由配置',
+  '自由配置(上面)',
+];
+
+List<String> patternsForCameraCount(int count) {
+  const base = ['並列', '対向(上下)', '対向(左右)', '直角', 'V字'];
+  if (count <= 2) return base;
+  if (count == 3) {
+    return [...base, 'T字(側面)', 'T字(上面)', 'Y字(側面)', 'Y字(上面)', '自由配置', '自由配置(上面)'];
+  }
+  if (count == 4) {
+    return [...base, 'X字(側面)', 'X字(上面)', 'X字斜め(側面)', 'X字斜め(上面)', '自由配置', '自由配置(上面)'];
+  }
+  return ['並列', '自由配置', '自由配置(上面)'];
+}
+
+bool isTopPattern(String pattern) => pattern.endsWith('(上面)');
 
 const opticalLayoutFileName = 'optical_layout.json';
 
@@ -295,6 +325,8 @@ class OpticalCamera {
     this.wdCatalogMm,
     this.tiltDeg,
     this.offsetXMm,
+    this.azimuthDeg,
+    this.offsetYMm,
     this.orientation = 0,
     List<String>? flags,
   }) : flags = flags ?? [];
@@ -310,6 +342,8 @@ class OpticalCamera {
   double? wdCatalogMm;
   double? tiltDeg;
   double? offsetXMm;
+  double? azimuthDeg;
+  double? offsetYMm;
 
   /// 取り付け向き(光軸まわり)。0 = 通常、90 = 90° 回転、180 = 反転。
   int orientation;
@@ -330,6 +364,8 @@ class OpticalCamera {
       wdCatalogMm: _asDouble(json['wd_catalog_mm']),
       tiltDeg: _asDouble(json['tilt_deg']),
       offsetXMm: _asDouble(json['offset_x_mm']),
+      azimuthDeg: _asDouble(json['azimuth_deg']),
+      offsetYMm: _asDouble(json['offset_y_mm']),
       orientation: normalizeCameraOrientation(_asInt(json['orientation'])),
       flags: _asStringList(json['flags']),
     );
@@ -348,6 +384,8 @@ class OpticalCamera {
       'wd_catalog_mm': wdCatalogMm,
       'tilt_deg': tiltDeg,
       'offset_x_mm': offsetXMm,
+      'azimuth_deg': azimuthDeg,
+      'offset_y_mm': offsetYMm,
       'orientation': orientation,
       'flags': flags,
     };
@@ -643,6 +681,24 @@ List<double> defaultAngles(String pattern, int count) {
             (index - (count + 1) / 2) * 30,
         ];
       }
+    case 'T字(側面)':
+      base = [0, -90, 90];
+    case 'Y字(側面)':
+      base = [0, 135, -135];
+    case 'X字(側面)':
+      base = [0, 90, 180, -90];
+    case 'X字斜め(側面)':
+      base = [45, 135, -135, -45];
+    case 'T字(上面)':
+      base = [180, -90, 90];
+    case 'Y字(上面)':
+      base = [0, 120, 240];
+    case 'X字(上面)':
+      base = [0, 90, 180, 270];
+    case 'X字斜め(上面)':
+      base = [45, 135, 225, 315];
+    case '自由配置(上面)':
+      return [for (var index = 0; index < count; index++) index * (360 / count)];
     default:
       base = List<double>.filled(count, 0);
   }
