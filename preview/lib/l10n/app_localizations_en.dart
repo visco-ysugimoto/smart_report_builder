@@ -18,6 +18,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageEnglish => 'English';
 
   @override
+  String get appearanceTitle => 'Screen brightness';
+
+  @override
+  String get appearanceHint =>
+      'Changes the app screens only. Slides and exported files stay light.';
+
+  @override
+  String get appearanceSystem => 'Match system';
+
+  @override
+  String get appearanceLight => 'Light';
+
+  @override
+  String get appearanceDark => 'Dark';
+
+  @override
   String get cancel => 'Cancel';
 
   @override
@@ -55,6 +71,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stepNext => 'Next';
+
+  @override
+  String get stepSkip => 'Skip';
+
+  @override
+  String get stepSkipHint =>
+      'Opens the next step without writing. Existing case data and output stay unchanged.';
 
   @override
   String get startHeadline => 'Build a report quickly';

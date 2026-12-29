@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:smart_report_preview/evaluation_request.dart';
 import 'package:smart_report_preview/l10n/app_localizations.dart';
+import 'package:smart_report_preview/theme/app_theme.dart';
 import 'package:smart_report_preview/widgets/cover_form_dialog.dart';
 import 'package:smart_report_preview/widgets/notice_banner.dart';
 
@@ -304,10 +305,16 @@ class _CoverSlidePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    // 表紙イメージは実スライドではない。ダーク時だけ面と文字を画面に合わせる。
+    final surface = dark ? scheme.surfaceContainerLow : AppTheme.slideSurface;
+    final ink = dark ? scheme.onSurface : AppTheme.slideInk;
+    final rule = dark ? scheme.outlineVariant : const Color(0xFFD0D7E2);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surface,
         border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(8),
         boxShadow: [
@@ -322,51 +329,57 @@ class _CoverSlidePreview extends StatelessWidget {
         aspectRatio: 4 / 3,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.coverPreviewHeading,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: ink),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.coverPreviewHeading,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: ink,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                _line(l10n.coverAccount, values.account),
-                _line(l10n.coverContact, values.contact),
-                _line(l10n.coverProject, values.project),
-                _line(l10n.coverEdition, values.edition),
-                _line(l10n.coverCreated, values.createdOn),
-                _line(l10n.coverUpdated, values.updatedOn),
-                const Divider(height: 18),
-                _line(l10n.coverProduct, values.productName),
-                _line(l10n.coverSize, values.productSize),
-                _line(l10n.coverInspection, values.inspection),
-                const SizedBox(height: 14),
-                Text(
-                  l10n.coverSectionResult,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  values.result.isEmpty
-                      ? l10n.coverPreviewEmptyResult
-                      : values.result,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    height: 1.35,
+                  const SizedBox(height: 10),
+                  _line(l10n.coverAccount, values.account, ink),
+                  _line(l10n.coverContact, values.contact, ink),
+                  _line(l10n.coverProject, values.project, ink),
+                  _line(l10n.coverEdition, values.edition, ink),
+                  _line(l10n.coverCreated, values.createdOn, ink),
+                  _line(l10n.coverUpdated, values.updatedOn, ink),
+                  Divider(height: 18, color: rule),
+                  _line(l10n.coverProduct, values.productName, ink),
+                  _line(l10n.coverSize, values.productSize, ink),
+                  _line(l10n.coverInspection, values.inspection, ink),
+                  const SizedBox(height: 14),
+                  Text(
+                    l10n.coverSectionResult,
+                    style: theme.textTheme.labelLarge?.copyWith(color: ink),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  values.opinion.isEmpty
-                      ? l10n.coverPreviewEmptyOpinion
-                      : '${l10n.coverOpinion}：${values.opinion}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    height: 1.35,
+                  const SizedBox(height: 6),
+                  Text(
+                    values.result.isEmpty
+                        ? l10n.coverPreviewEmptyResult
+                        : values.result,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: ink,
+                      height: 1.35,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  Text(
+                    values.opinion.isEmpty
+                        ? l10n.coverPreviewEmptyOpinion
+                        : '${l10n.coverOpinion}：${values.opinion}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: ink,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -374,12 +387,16 @@ class _CoverSlidePreview extends StatelessWidget {
     );
   }
 
-  Widget _line(String label, String value) {
+  Widget _line(String label, String value, Color ink) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Text(
         '$label：${value.isEmpty ? '　' : value}',
-        style: const TextStyle(fontSize: 12, height: 1.25),
+        style: TextStyle(
+          fontSize: 12,
+          height: 1.25,
+          color: ink,
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

@@ -372,6 +372,14 @@ def template_obstacles(slide, slide_w: float, slide_h: float) -> list[tuple[floa
     return out
 
 
+def _info_origin(slide) -> tuple[float, float] | None:
+    """カメラ視野情報の左上(pt)。題名の帯の判定から外すために使う。"""
+    for shp in slide.shapes:
+        if (shp.name or "") == "カメラ視野情報" and shp.left is not None and shp.top is not None:
+            return shp.left / 12700, shp.top / 12700
+    return None
+
+
 def layout_region(slide, slide_w: float, slide_h: float):
     """(範囲, 避ける文字, 並べ方)。
     縦向きのスライド: 左右・下端(<注釈> の上)は detect_area。上端は題名の帯の下にし、
@@ -386,7 +394,10 @@ def layout_region(slide, slide_w: float, slide_h: float):
         obst = template_obstacles(slide, slide_w, slide_h)
         band = slide_h * 0.12
         top = 40.0
+        info_origin = _info_origin(slide)
         for (x0, y0, x1, y1) in obst:
+            if (x0, y0) == info_origin:
+                continue
             if y0 < band and (y1 - y0) <= band:
                 top = max(top, y1)
         top += 4
@@ -401,7 +412,10 @@ def layout_region(slide, slide_w: float, slide_h: float):
     # (含めると描画域の上端がその下端まで下がり、図が下に小さく押し込まれる)。
     band = slide_h * 0.12
     top = 40.0
+    info_origin = _info_origin(slide)
     for (x0, y0, x1, y1) in obst:
+        if (x0, y0) == info_origin:
+            continue
         if y0 < band and (y1 - y0) <= band:
             top = max(top, y1)
     top += 4
@@ -445,6 +459,9 @@ def move_portrait_template_samples(slide, slide_w: float, slide_h: float, stage)
     if info is None or info.left is None or info.top is None:
         return False
     ib = (info.left, info.top, info.left + (info.width or 0), info.top + (info.height or 0))
+    # 視野情報を左上へ寄せた後も、従来の位置で重なっていた見本は移す。
+    legacy_l, legacy_t = max(int(info.left), int(Pt(37))), max(int(info.top), int(Pt(89)))
+    legacy = (legacy_l, legacy_t, legacy_l + (info.width or 0), legacy_t + (info.height or 0))
     moved = False
     for shp in list(slide.shapes):
         if shp.left is None or shp.top is None:
@@ -455,8 +472,9 @@ def move_portrait_template_samples(slide, slide_w: float, slide_h: float, stage)
                     and shp.left < Pt(20))
         if not (is_label or is_group):
             continue
-        if not (shp.left < ib[2] and ib[0] < shp.left + (shp.width or 0)
-                and shp.top < ib[3] and ib[1] < shp.top + (shp.height or 0)):
+        if not any(shp.left < b[2] and b[0] < shp.left + (shp.width or 0)
+                   and shp.top < b[3] and b[1] < shp.top + (shp.height or 0)
+                   for b in (ib, legacy)):
             continue
         right = max([int(Pt(slide_w))] + [
             int(s.left + (s.width or 0)) for s in slide.shapes if s.left is not None

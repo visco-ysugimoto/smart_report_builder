@@ -467,7 +467,7 @@ class _ZoomToolbar extends StatelessWidget {
     return Material(
       elevation: 2,
       borderRadius: BorderRadius.circular(8),
-      color: Colors.white.withValues(alpha: 0.94),
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.94),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         child: Row(
@@ -665,7 +665,7 @@ class _SlideBoardState extends State<_SlideBoard> {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.slideSurface,
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.08),
@@ -1065,7 +1065,7 @@ class _SlideBoardState extends State<_SlideBoard> {
             width: size,
             height: size,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.slideSurface,
               border: Border.all(
                 color: Theme.of(context).colorScheme.primary,
                 width: 2,
@@ -1188,7 +1188,7 @@ class _SlideBoardState extends State<_SlideBoard> {
         : (stroke == null ? null : Border.all(color: stroke, width: 1));
     final box = element.textFormat != null && text.isNotEmpty
         ? Container(
-            decoration: const BoxDecoration(color: Colors.white),
+            decoration: const BoxDecoration(color: AppTheme.slideSurface),
             foregroundDecoration: BoxDecoration(border: border),
             child: FormattedSlideText(
               key: Key('formatted-text:${element.elementId}'),
@@ -1199,7 +1199,7 @@ class _SlideBoardState extends State<_SlideBoard> {
         : Container(
             padding: EdgeInsets.all(6 * scale),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.slideSurface,
               border: selected
                   ? Border.all(color: scheme.primary, width: 2)
                   : (stroke == null
@@ -1325,7 +1325,7 @@ class _SlideBoardState extends State<_SlideBoard> {
             width: size,
             height: size,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.slideSurface,
               border: Border.all(
                 color: Theme.of(context).colorScheme.primary,
                 width: 2,
@@ -1436,7 +1436,7 @@ class _SlideBoardState extends State<_SlideBoard> {
       element.frame,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.slideSurface,
           border: Border.all(
             color: Theme.of(context).colorScheme.outlineVariant,
           ),
@@ -1532,7 +1532,7 @@ class _SlideBoardState extends State<_SlideBoard> {
             width: size,
             height: size,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.slideSurface,
               border: Border.all(
                 color: parseHexColor(element.strokeColor) ?? _zoomColor,
                 width: 2,
@@ -2645,7 +2645,7 @@ class _ViolationBadge extends StatelessWidget {
       label: _l.issueCount(violations.length),
       button: true,
       child: Material(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           key: const Key('canvas-violations'),

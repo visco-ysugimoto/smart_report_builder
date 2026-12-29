@@ -121,4 +121,38 @@ void main() {
     await tester.pump();
     expect(state.step, WorkflowStep.documents);
   });
+
+  testWidgets('skip opens the next step without changing project data', (
+    tester,
+  ) async {
+    final state = AppState();
+    state.setProject(
+      directory: '/tmp/demo',
+      projectPath: '/tmp/demo/project.json',
+      layoutPath: '/tmp/demo/layout.json',
+      pptxPath: '/tmp/demo/report.pptx',
+    );
+    state.updateDocuments(
+      layout: _emptyLayout(),
+      projectJson: '{"slides":[{"id":"slide-1"}]}',
+    );
+    await pumpAtDesktopSize(tester, state);
+
+    for (final expected in [
+      WorkflowStep.documents,
+      WorkflowStep.camera,
+      WorkflowStep.master,
+      WorkflowStep.expand,
+    ]) {
+      await tester.tap(find.byKey(const Key('header-skip')));
+      await tester.pump();
+      expect(state.step, expected);
+      expect(state.canOpen(expected), isTrue);
+    }
+    expect(find.byKey(const Key('header-skip')), findsNothing);
+    expect(state.projectPath, '/tmp/demo/project.json');
+    expect(state.pptxPath, '/tmp/demo/report.pptx');
+    expect(state.projectJson, '{"slides":[{"id":"slide-1"}]}');
+    expect(state.reached, WorkflowStep.expand);
+  });
 }

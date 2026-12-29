@@ -358,6 +358,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 今の手順の書き込みをせず、次の手順だけ開けるようにして移動する。
+  void skipForward() {
+    final next = switch (_step) {
+      WorkflowStep.start => WorkflowStep.documents,
+      WorkflowStep.documents => WorkflowStep.camera,
+      WorkflowStep.camera => WorkflowStep.master,
+      WorkflowStep.master => WorkflowStep.expand,
+      WorkflowStep.expand => null,
+    };
+    if (next == null || _busy) return;
+    if (next.index > _reached.index) {
+      _reached = next;
+    }
+    _step = next;
+    notifyListeners();
+  }
+
   /// 作業中に出した状態表示。完了メッセージへ置き換わっていなければ、作業終了で消す。
   String? _progressStatus;
 

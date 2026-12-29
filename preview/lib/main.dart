@@ -16,7 +16,9 @@ import 'package:smart_report_preview/state/app_scope.dart';
 import 'package:smart_report_preview/state/app_state.dart';
 import 'package:smart_report_preview/state/report_service.dart';
 import 'package:smart_report_preview/svg_list_update.dart';
+import 'package:smart_report_preview/theme/app_appearance.dart';
 import 'package:smart_report_preview/theme/app_theme.dart';
+import 'package:smart_report_preview/theme/window_theme.dart';
 import 'package:smart_report_preview/widgets/busy_overlay.dart';
 import 'package:smart_report_preview/widgets/step_header.dart';
 
@@ -24,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLocale.instance.load();
   await AppSettings.instance.load();
+  await AppAppearance.instance.load();
   // 上書き途中停止の previous を起動時に復旧／掃除する。
   final caseRoot = AppSettings.instance.defaults.caseRootOrDefault.trim();
   if (caseRoot.isNotEmpty) {
@@ -43,14 +46,17 @@ class PreviewApp extends StatefulWidget {
   State<PreviewApp> createState() => _PreviewAppState();
 }
 
-class _PreviewAppState extends State<PreviewApp> {
+class _PreviewAppState extends State<PreviewApp> with WidgetsBindingObserver {
   late final AppState _state = AppState();
   late final ReportService _service = ReportService(_state);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AppLocale.instance.addListener(_onLocale);
+    AppAppearance.instance.addListener(_onAppearance);
+    _syncTitleBar();
     // SharePoint 差分はバックグラウンド。失敗時は印を出さず起動を妨げない。
     Future<void>(() async {
       final diff = await checkSvgListUpdates(allowLoginPrompt: false);
@@ -63,13 +69,31 @@ class _PreviewAppState extends State<PreviewApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     AppLocale.instance.removeListener(_onLocale);
+    AppAppearance.instance.removeListener(_onAppearance);
     super.dispose();
   }
 
   void _onLocale() {
     _state.clearMessages();
     setState(() {});
+  }
+
+  void _onAppearance() {
+    _syncTitleBar();
+    setState(() {});
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    _syncTitleBar();
+  }
+
+  void _syncTitleBar() {
+    final platform =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    WindowTheme.setDark(titleBarDark(AppAppearance.instance.mode, platform));
   }
 
   @override
@@ -81,6 +105,8 @@ class _PreviewAppState extends State<PreviewApp> {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: AppAppearance.instance.themeMode,
       home: AppScope(
         state: _state,
         service: _service,

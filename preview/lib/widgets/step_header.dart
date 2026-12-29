@@ -48,7 +48,7 @@ class StepHeader extends StatelessWidget {
       height: AppDims.stepHeaderHeight,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
       ),
       child: Row(
@@ -80,6 +80,18 @@ class StepHeader extends StatelessWidget {
           ),
           const SizedBox(width: 32),
           Expanded(child: _StepIndicator(step: state.step)),
+          if (state.step != WorkflowStep.expand) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: l10n.stepSkipHint,
+              child: OutlinedButton.icon(
+                key: const Key('header-skip'),
+                onPressed: state.busy ? null : state.skipForward,
+                icon: const Icon(Icons.skip_next, size: 16),
+                label: Text(l10n.stepSkip),
+              ),
+            ),
+          ],
           const SizedBox(width: 16),
           if (state.hasOpenProject) ...[
             IconButton(
@@ -312,7 +324,7 @@ class _StepDot extends StatelessWidget {
         ? scheme.primary
         : completed
         ? scheme.primaryContainer
-        : Colors.white;
+        : scheme.surface;
     final border = active || completed ? scheme.primary : scheme.outlineVariant;
     final numberColor = active
         ? Colors.white

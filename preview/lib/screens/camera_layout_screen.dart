@@ -372,6 +372,8 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       _setField('tilt-${camera.id}', formatOptionalNumber(camera.tiltDeg));
       _setField('wd-${camera.id}', formatOptionalNumber(camera.wdMm));
       _setField('x-${camera.id}', formatOptionalNumber(camera.offsetXMm));
+      _setField('az-${camera.id}', formatOptionalNumber(camera.azimuthDeg));
+      _setField('y-${camera.id}', formatOptionalNumber(camera.offsetYMm));
     }
     for (final light in spec.lightsOf(name)) {
       _setField('dist-${light.id}', formatOptionalNumber(light.distanceMm));
@@ -405,6 +407,12 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
       camera.wdMm = parseOptionalNumber(_fields['wd-${camera.id}']?.text ?? '');
       camera.offsetXMm = parseOptionalNumber(
         _fields['x-${camera.id}']?.text ?? '',
+      );
+      camera.azimuthDeg = parseOptionalNumber(
+        _fields['az-${camera.id}']?.text ?? '',
+      );
+      camera.offsetYMm = parseOptionalNumber(
+        _fields['y-${camera.id}']?.text ?? '',
       );
     }
     for (final light in spec.lightsOf(name)) {
@@ -595,6 +603,9 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
     _applyFields();
     stage.pattern = pattern;
     stage.params = [];
+    if (isTopPattern(pattern) && !stage.views.contains('top')) {
+      stage.views = [...stage.views, 'top'];
+    }
     _setField('spacing', '');
     final cameras = spec.camerasOf(stage.name);
     for (var index = 0; index < cameras.length; index++) {
@@ -1006,9 +1017,10 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
   ) {
     final theme = Theme.of(context);
     final angles = defaultAngles(stage.pattern, cameras.length);
-    final patternValue = opticalLayoutPatterns.contains(stage.pattern)
+    final choices = patternsForCameraCount(cameras.length);
+    final patternValue = choices.contains(stage.pattern)
         ? stage.pattern
-        : opticalLayoutPatterns.first;
+        : choices.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1023,14 +1035,14 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
           children: [
             SizedBox(
               key: ValueKey('layout-pattern-host-${stage.name}-$patternValue'),
-              width: 168,
+              width: 196,
               child: DropdownButtonFormField<String>(
                 key: const Key('layout-pattern'),
                 initialValue: patternValue,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: l10n.layoutPattern),
                 items: [
-                  for (final pattern in opticalLayoutPatterns)
+                  for (final pattern in choices)
                     DropdownMenuItem(value: pattern, child: Text(pattern)),
                 ],
                 onChanged: (value) {
@@ -1213,6 +1225,28 @@ class _CameraLayoutScreenState extends State<CameraLayoutScreen> {
                     ),
                     onChanged: (_) => _scheduleSave(),
                   ),
+                  if (isTopPattern(_currentStage?.pattern ?? ''))
+                    _NumberField(
+                      label: '方位°',
+                      controller: _field(
+                        'az-${cameras[index].id}',
+                        formatOptionalNumber(cameras[index].azimuthDeg),
+                      ),
+                      hint: formatOptionalNumber(
+                        defaultAngles(_currentStage?.pattern ?? '', cameras.length)[index],
+                      ),
+                      onChanged: (_) => _scheduleSave(),
+                    ),
+                  if (isTopPattern(_currentStage?.pattern ?? ''))
+                    _NumberField(
+                      label: '位置Y mm',
+                      controller: _field(
+                        'y-${cameras[index].id}',
+                        formatOptionalNumber(cameras[index].offsetYMm),
+                      ),
+                      hint: '0',
+                      onChanged: (_) => _scheduleSave(),
+                    ),
                   _DropdownBox(
                     key: ValueKey(
                       'layout-orientation-host-${cameras[index].id}:${cameras[index].orientation}',

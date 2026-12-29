@@ -111,6 +111,8 @@ class CameraResult:
     message: str = ""
     tilt: float = 0.0
     offset_x: float = 0.0
+    azimuth: float | None = None
+    offset_y: float = 0.0
     wd_used: float = 0.0
     wd_source: str = ""
     camera: Placed | None = None
@@ -202,6 +204,32 @@ def _cam_span(lib: PartLibrary, cam: Camera, lights: list[Light]) -> float:
     return w
 
 
+def _top_azimuths(pattern: str, count: int) -> list[float]:
+    if pattern == "T字(上面)":
+        return [180.0, -90.0, 90.0]
+    if pattern == "Y字(上面)":
+        return [0.0, 120.0, 240.0]
+    if pattern == "X字(上面)":
+        return [0.0, 90.0, 180.0, 270.0]
+    if pattern == "X字斜め(上面)":
+        return [45.0, 135.0, 225.0, 315.0]
+    return [i * (360.0 / max(count, 1)) for i in range(count)]
+
+
+def camera_azimuth(stage: Stage, cam: Camera, index: int, count: int) -> float | None:
+    """上面配置の方位。側面配置では None。"""
+    from .model import is_top_pattern
+
+    if cam.azimuth_deg is not None:
+        return float(cam.azimuth_deg)
+    if not is_top_pattern(stage.pattern):
+        return None
+    azimuths = list(stage.params) or _top_azimuths(stage.pattern, count)
+    if index < len(azimuths):
+        return float(azimuths[index])
+    return float(azimuths[-1]) if azimuths else 0.0
+
+
 def apply_pattern(lib: PartLibrary, stage: Stage, cams: list[Camera], lights: list[Light],
                   notes: list[str]) -> tuple[dict[str, tuple[float, float, str]], str]:
     """角度・位置X が空欄のカメラに、ステージの配置パターンで値を決める。
@@ -216,6 +244,19 @@ def apply_pattern(lib: PartLibrary, stage: Stage, cams: list[Camera], lights: li
     n = len(free)
     if n == 0:
         return out, note + "(全カメラの角度・位置は個別の入力値)"
+    if pat in ("T字(上面)", "Y字(上面)", "X字(上面)", "X字斜め(上面)", "自由配置(上面)"):
+        azimuths = list(stage.params) or _top_azimuths(pat, n)
+        parts = []
+        for k, cam in enumerate(free, 1):
+            az = azimuths[k - 1] if k <= len(azimuths) else azimuths[-1]
+            if cam.azimuth_deg is not None:
+                az = float(cam.azimuth_deg)
+            # 側面図を足したときは、代表として水平の 1 方向を描く。
+            out[cam.id] = (90.0, 0.0, f"方位=配置({pat})")
+            parts.append(f"{cam.id} {az:g}°")
+        if pat == "自由配置(上面)":
+            return out, note + " (" + ", ".join(parts) + ") / 上面の自由配置。既定は円周に等間隔、光軸はワーク中心へ向ける"
+        return out, note + " (" + ", ".join(parts) + ") / 上面配置。光軸はワーク中心へ向ける"
     if pat == "並列":
         sp = stage.params[0] if stage.params else 0.0
         if sp <= 0:
@@ -236,15 +277,36 @@ def apply_pattern(lib: PartLibrary, stage: Stage, cams: list[Camera], lights: li
             angles = [0.0, 90.0]
         elif pat == "V字":
             angles = [0.0, 30.0] if n <= 2 else [(j - (n + 1) / 2) * 30 for j in range(1, n + 1)]
+        elif pat == "T字(側面)":
+            angles = [0.0, -90.0, 90.0]
+        elif pat == "Y字(側面)":
+            # 上下方向の Y。上の 1 台と、下側の左右。角度は params で変えられる。
+            angles = [0.0, 135.0, -135.0]
+        elif pat == "X字(側面)":
+            angles = [0.0, 90.0, 180.0, -90.0]
+        elif pat == "X字斜め(側面)":
+            angles = [45.0, 135.0, -135.0, -45.0]
+        elif pat == "自由配置":
+            angles = [0.0] * n
     parts = []
+    span = 0.0
+    if pat == "自由配置" and n > 1:
+        if lib is not None:
+            span = max(_cam_span(lib, c, lights) for c in free) + 20.0
+        else:
+            span = 80.0
+        note += f" 間隔 {span:.1f}mm(自動 = 最大幅+20)"
     for k, cam in enumerate(free, 1):
         if k <= len(angles):
             a = angles[k - 1]
         else:
             a = angles[-1]
             notes.append(f"ステージ {stage.name}: 配置 {pat} の角度が足りないため {cam.id} は {a:g}°")
-        out[cam.id] = (a, 0.0, f"角度=配置({pat})")
+        offx = (k - (n + 1) / 2) * span if pat == "自由配置" else 0.0
+        out[cam.id] = (a, offx, f"角度=配置({pat})")
         parts.append(f"{cam.id} {a:+.1f}°" if a else f"{cam.id} 0.0°")
+    if pat == "自由配置":
+        return out, note + " (" + ", ".join(parts) + ") / 真下向きで左右に離して並べる"
     return out, note + " (" + ", ".join(parts) + ") / 全カメラのピント面中心 = ワーク点"
 
 
@@ -459,12 +521,23 @@ def build_stage(lib: PartLibrary, spec: LayoutSpec, stage_name: str) -> StageLay
     cams = spec.cameras_of(stage_name)
     lights = spec.lights_of(stage_name)
     notes: list[str] = []
+    from .model import MAX_CAMERAS_PER_STAGE
+
+    if len(cams) > MAX_CAMERAS_PER_STAGE:
+        notes.append(
+            f"{stage.name}: カメラが {len(cams)} 台あります。推奨は {MAX_CAMERAS_PER_STAGE} 台までです"
+        )
     values, note = apply_pattern(lib, stage, cams, lights, notes)
     placed: list[Placed] = []
     results: list[CameraResult] = []
     for cam in cams:
         tilt, offx, flag = values.get(cam.id, (0.0, 0.0, ""))
         res = build_camera(lib, cam, tilt, offx, placed, notes)
+        index = cams.index(cam)
+        res.azimuth = camera_azimuth(stage, cam, index, len(cams))
+        res.offset_y = float(cam.offset_y_mm or 0.0)
+        if cam.offset_x_mm is not None and res.azimuth is not None:
+            res.offset_x = float(cam.offset_x_mm)
         if flag:
             res.flags.append(flag)
         if res.ok and res.wd_source and res.wd_source != "入力":

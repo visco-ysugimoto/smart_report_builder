@@ -533,7 +533,7 @@ class _SlideTile extends StatelessWidget {
       child: Material(
         color: selected
             ? scheme.primaryContainer.withValues(alpha: 0.5)
-            : Colors.white,
+            : scheme.surface,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
         key: Key('timeline-tile:${slide.id}'),
@@ -678,7 +678,7 @@ class _Thumbnail extends StatelessWidget {
       aspectRatio: aspect,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.slideSurface,
           border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         ),
         child: LayoutBuilder(

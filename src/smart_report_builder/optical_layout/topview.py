@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -55,12 +56,30 @@ class TopItem:
                 loc = [(-lx, ly) for lx, ly in loc]
         else:
             loc = [(sx * self.w / 2, sy * self.h / 2) for sx in (-1, 1) for sy in (-1, 1)]
-        xs, ym = [], 0.0
+        xs, ys = [], []
         for lx, ly in loc:
             px, py = rot(lx, ly, self.rot)
             xs.append(self.x + px)
-            ym = max(ym, abs(self.y + py))
+            ys.append(self.y + py)
+        ym = max((abs(y) for y in ys), default=0.0)
         return min(xs), max(xs), ym
+
+    def bounds(self) -> tuple[float, float, float, float]:
+        """(x0, x1, y0, y1)。図は余白を除いた範囲で。"""
+        if self.part is not None:
+            kx, ky = self.w / self.part.w, self.h / self.part.h
+            c0, c1, c2, c3 = self.part.content_box()
+            loc = [((u - self.part.w / 2) * kx, (v - self.part.h / 2) * ky) for u in (c0, c2) for v in (c1, c3)]
+            if self.flip:
+                loc = [(-lx, ly) for lx, ly in loc]
+        else:
+            loc = [(sx * self.w / 2, sy * self.h / 2) for sx in (-1, 1) for sy in (-1, 1)]
+        xs, ys = [], []
+        for lx, ly in loc:
+            px, py = rot(lx, ly, self.rot)
+            xs.append(self.x + px)
+            ys.append(self.y + py)
+        return min(xs), max(xs), min(ys), max(ys)
 
 
 def _foreshort(k: Placed, mi: int, sg: int, axx: float, name: str, owner: str) -> TopItem:
@@ -121,12 +140,83 @@ def _top_view_parts(lib: PartLibrary, c: CameraResult) -> tuple[Placed, Placed |
     return placed, cable
 
 
+def _placed_top_item(placed: Placed, name: str) -> TopItem:
+    return TopItem(
+        "picture", name, placed.cx, placed.cy, placed.part.w, placed.part.h,
+        placed.rot, -placed.cy, placed.part, owner=placed.label, flip=placed.flip,
+    )
+
+
+def _lens_tip_axis(lens: Placed) -> tuple[float, float, float, float]:
+    """レンズ先端の位置と、先端が向く向き(カメラからワークへ)。"""
+    if lens.part.has(TIP):
+        return lens.mark(TIP)
+    if lens.part.has(JOIN):
+        jx, jy, jdx, jdy = lens.mark(JOIN)
+        # JOIN の三角はカメラ側を向くので、先端はその反対
+        ax, ay = -jdx, -jdy
+        length = 0.0
+        if lens.part.ax_mark == JOIN and lens.part.u_min < 0:
+            length = -lens.part.u_min
+        else:
+            for sx, sy in lens.corners():
+                length = max(length, (sx - jx) * ax + (sy - jy) * ay)
+        return jx + ax * length, jy + ay * length, ax, ay
+    return lens.cx, lens.cy, 1.0, 0.0
+
+
+def surround_pose(c: CameraResult) -> tuple[Placed | None, Placed | None, tuple[float, float], tuple[float, float]]:
+    """上面配置のカメラ・レンズ。方位 0° は手前(+y)。レンズ先端をワーク側へ向ける。"""
+    az = float(c.azimuth or 0.0)
+    rad = math.radians(az)
+    outward = (math.sin(rad), math.cos(rad))
+    inward = (-outward[0], -outward[1])
+    focus = (float(c.offset_x or 0.0), float(c.offset_y or 0.0))
+    wd = float(c.wd_used or 0.0)
+    tip = (focus[0] + outward[0] * wd, focus[1] + outward[1] * wd)
+    cam_src, lens_src = c.camera, c.lens
+    cam = Placed.new(cam_src.part, "カメラ", c.id) if cam_src is not None else None
+    lens = Placed.new(lens_src.part, "レンズ", c.id) if lens_src is not None else None
+    if cam is not None and lens is not None and cam.part.has(JOIN) and lens.part.has(JOIN):
+        cpx, cpy, cdx, cdy = cam.mark(JOIN)
+        lens.align(JOIN, cpx, cpy, -cdx, -cdy)
+    if lens is not None:
+        tx, ty, ax, ay = _lens_tip_axis(lens)
+    elif cam is not None and cam.part.has(JOIN):
+        tx, ty, ax, ay = cam.mark(JOIN)
+        ax, ay = -ax, -ay
+    else:
+        return cam, lens, tip, focus
+    dr = norm_deg(ang(inward[0], inward[1]) - ang(ax, ay))
+    t2x, t2y = rot(tx, ty, dr)
+    ox, oy = tip[0] - t2x, tip[1] - t2y
+    for placed in (cam, lens):
+        if placed is not None:
+            placed.transform(dr, ox, oy)
+    return cam, lens, tip, focus
+
+
+def _surround_camera(lib: PartLibrary, c: CameraResult) -> list[TopItem]:
+    """上面配置。方位 0° は手前(+y)。カメラはワークの外側に置き、レンズを中心へ向ける。"""
+    del lib
+    cam, lens, _tip, _focus = surround_pose(c)
+    items: list[TopItem] = []
+    if lens is not None:
+        items.append(_placed_top_item(lens, f"{c.id}_レンズ(上から)"))
+    if cam is not None:
+        items.append(_placed_top_item(cam, f"{c.id}_カメラ(上から)"))
+    return items
+
+
 def top_items(lib: PartLibrary, layout: StageLayout, notes: list[str] | None = None) -> list[TopItem]:
     notes = notes if notes is not None else layout.notes
     ww = layout.work_width
     items = [TopItem("rect", "ワーク", 0, 0, ww, ww, 0, 0, color=WORK_COLOR)]
     for c in layout.cameras:
         if not c.ok:
+            continue
+        if c.azimuth is not None:
+            items.extend(_surround_camera(lib, c))
             continue
         cs = abs(c.axis[1])
         if is_tilted_for_top(c):
@@ -266,12 +356,25 @@ def _camera_under_light(layout: StageLayout, items: list[TopItem], x: float, hal
     return best
 
 
+def top_bounds(items: list[TopItem]) -> tuple[float, float, float, float]:
+    """(x0, x1, y0, y1)。図の見える範囲。"""
+    if not items:
+        return 0.0, 0.0, 0.0, 0.0
+    x0, x1, y0, y1 = 1e30, -1e30, 1e30, -1e30
+    for it in items:
+        a, b, c, d = it.bounds()
+        x0, x1, y0, y1 = min(x0, a), max(x1, b), min(y0, c), max(y1, d)
+    return x0, x1, y0, y1
+
+
 def top_bbox(items: list[TopItem]) -> tuple[float, float, float]:
     """(x0, x1, 全高さ)。高さは y = 0 を中心に対称。"""
     x0, x1, hm = 1e30, -1e30, 0.0
     for it in items:
         a, b, ym = it.extent()
         x0, x1, hm = min(x0, a), max(x1, b), max(hm, 2 * ym)
+    if x0 > x1:
+        return 0.0, 0.0, 0.0
     return x0, x1, hm
 
 

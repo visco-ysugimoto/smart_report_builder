@@ -1,23 +1,50 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// 新 UI 全体で使う色と型。白ベース + 青アクセントの Material 3。
+/// 新 UI 全体で使う色と型。ライトは白ベース + 青アクセントの Material 3。
 class AppTheme {
   static const Color seed = Color(0xFF2F6BFF);
   static const Color surfaceTint = Color(0xFFF5F8FF);
   static const double captionSize = 12;
   static const double badgeSize = 11;
 
-  static ThemeData light() {
+  /// スライド面。操作画面のテーマに関係なく、出力と同じ白を保つ。
+  static const Color slideSurface = Colors.white;
+
+  /// ライト時の表紙イメージなど、白い面上の文字。
+  static const Color slideInk = Color(0xFF1F2A44);
+
+  static ThemeData light() => _build(
+        brightness: Brightness.light,
+        surface: Colors.white,
+        scaffold: surfaceTint,
+        body: const Color(0xFF1F2A44),
+      );
+
+  static ThemeData dark() => _build(
+        brightness: Brightness.dark,
+        surface: null,
+        scaffold: null,
+        body: null,
+      );
+
+  static ThemeData _build({
+    required Brightness brightness,
+    required Color? surface,
+    required Color? scaffold,
+    required Color? body,
+  }) {
     final scheme = ColorScheme.fromSeed(
       seedColor: seed,
-      brightness: Brightness.light,
-      surface: Colors.white,
+      brightness: brightness,
+      surface: surface,
     );
+    final card = surface ?? scheme.surfaceContainerLow;
+    final field = surface ?? scheme.surfaceContainerHighest;
     final base = ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
-      scaffoldBackgroundColor: surfaceTint,
+      scaffoldBackgroundColor: scaffold ?? scheme.surface,
       visualDensity: VisualDensity.standard,
       fontFamily: defaultTargetPlatform == TargetPlatform.windows
           ? 'Yu Gothic UI'
@@ -27,12 +54,14 @@ class AppTheme {
           : null,
     );
     return base.copyWith(
-      textTheme: base.textTheme.apply(
-        bodyColor: const Color(0xFF1F2A44),
-        displayColor: const Color(0xFF1F2A44),
-      ),
+      textTheme: body == null
+          ? base.textTheme
+          : base.textTheme.apply(
+              bodyColor: body,
+              displayColor: body,
+            ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: card,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -42,7 +71,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: field,
         isDense: true,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -74,7 +103,7 @@ class AppTheme {
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         side: BorderSide(color: scheme.outlineVariant),
-        backgroundColor: Colors.white,
+        backgroundColor: card,
         selectedColor: scheme.primaryContainer,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),

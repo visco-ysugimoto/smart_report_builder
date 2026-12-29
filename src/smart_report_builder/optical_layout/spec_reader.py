@@ -183,6 +183,9 @@ def read_layout_spec(xlsm_path: str | Path, svg_root: str | Path | None = None) 
                 lf.append(f"数量 {q:g} のうち 1 台だけ配置")
             lights.append(Light(id=f"{c['id']}_L{k}", stage=c["stage"], model=mdl, base=c["id"], kind=light_kind(name),
                                 table_model=model, name=name, flags=lf))
+    for stage in stages:
+        if sum(1 for cam in cameras if cam.stage == stage.name) >= 5:
+            stage.pattern = "自由配置"
     spec = LayoutSpec(stages=stages, cameras=cameras, lights=lights, svg_root=str(svg_root) if svg_root else None)
     spec.reader_notes = notes  # type: ignore[attr-defined]  (保存しない。読み込み時の注意)
     spec.validate()

@@ -68,37 +68,69 @@ def load_fov_by_cam(xlsm_path: str | Path | None) -> dict[str, dict[str, str]]:
     return out
 
 
+def _camera_block(cam: Camera, fov_by_cam: dict[str, dict[str, str]]) -> tuple[str, str]:
+    fov = fov_by_cam.get(_normalize_cam_id(cam.id), {})
+    num = _camera_number(cam.id)
+    cam_name = (fov.get("camera") or cam.camera_model or "").strip()
+    mag = (fov.get("mag") or "").strip()
+    if mag:
+        lens = f"{mag}倍テレセントリックレンズ"
+    else:
+        lens = (cam.lens_model or "").strip()
+    fov_disp = _format_fov_display(fov.get("fov", ""))
+    res = (fov.get("resolution") or "").strip()
+    fov_line = f"検査視野： {fov_disp}" if fov_disp else "検査視野："
+    res_line = f"分解能　： {res} μm/pix" if res else "分解能　："
+    body = "\n".join([f"レンズ　：{lens}", fov_line, res_line, "検査項目："])
+    return num, f"カメラ{num}　：{cam_name}\n{body}"
+
+
 def format_camera_info_text(cameras: list[Camera], fov_by_cam: dict[str, dict[str, str]] | None) -> str:
-    """ステージ内カメラごとの視野ブロック。検査項目は空行のまま。"""
+    """ステージ内カメラごとの視野ブロック。3 台以上で同じ構成はまとめる。"""
     if not cameras:
         return ""
     fov_by_cam = fov_by_cam or {}
-    blocks: list[str] = []
+    if len(cameras) < 3:
+        blocks = []
+        for cam in cameras:
+            num, _grouped = _camera_block(cam, fov_by_cam)
+            fov = fov_by_cam.get(_normalize_cam_id(cam.id), {})
+            cam_name = (fov.get("camera") or cam.camera_model or "").strip()
+            mag = (fov.get("mag") or "").strip()
+            lens = f"{mag}倍テレセントリックレンズ" if mag else (cam.lens_model or "").strip()
+            fov_disp = _format_fov_display(fov.get("fov", ""))
+            res = (fov.get("resolution") or "").strip()
+            blocks.append("\n".join([
+                f"カメラ{num}　：{cam_name}",
+                f"レンズ{num}　：{lens}",
+                f"検査視野： {fov_disp}" if fov_disp else "検査視野：",
+                f"分解能　： {res} μm/pix" if res else "分解能　：",
+                "検査項目：",
+            ]))
+        return "\n\n".join(blocks)
+    groups: list[tuple[list[str], str]] = []
     for cam in cameras:
-        fov = fov_by_cam.get(_normalize_cam_id(cam.id), {})
-        num = _camera_number(cam.id)
-        cam_name = (fov.get("camera") or cam.camera_model or "").strip()
-        mag = (fov.get("mag") or "").strip()
-        if mag:
-            lens = f"{mag}倍テレセントリックレンズ"
+        num, block = _camera_block(cam, fov_by_cam)
+        key = block.split("\n", 1)[1]
+        if groups and groups[-1][1] == key:
+            groups[-1][0].append(num)
         else:
-            lens = (cam.lens_model or "").strip()
-        fov_disp = _format_fov_display(fov.get("fov", ""))
-        res = (fov.get("resolution") or "").strip()
-        fov_line = f"検査視野： {fov_disp}" if fov_disp else "検査視野："
-        res_line = f"分解能　： {res} μm/pix" if res else "分解能　："
-        blocks.append(
-            "\n".join(
-                [
-                    f"カメラ{num}　：{cam_name}",
-                    f"レンズ{num}　：{lens}",
-                    fov_line,
-                    res_line,
-                    "検査項目：",
-                ]
-            )
-        )
+            groups.append(([num], key))
+    blocks = []
+    for nums, key in groups:
+        label = nums[0] if len(nums) == 1 else f"{nums[0]}〜{nums[-1]}"
+        cam_line = key  # unused
+        head = block_head(cameras, fov_by_cam, nums[0])
+        blocks.append(f"カメラ{label}　：{head}\n{key}")
     return "\n\n".join(blocks)
+
+
+def block_head(cameras: list[Camera], fov_by_cam: dict[str, dict[str, str]], num: str) -> str:
+    for cam in cameras:
+        if _camera_number(cam.id) == num:
+            fov = fov_by_cam.get(_normalize_cam_id(cam.id), {})
+            return (fov.get("camera") or cam.camera_model or "").strip()
+    return ""
 
 
 def find_layout_info_shape(slide):
@@ -116,8 +148,21 @@ def fill_layout_info_text(slide, text: str) -> bool:
 
     box = next((shape for shape in slide.shapes if (shape.name or "") == INFO_SHAPE_NAME), None)
     # 行間を詰めて高さを抑え、対向(上下)など縦長配置の描画領域を残す
-    height = int(Pt(max(40.0, len(lines) * (_INFO_FONT_PT * 1.2) + 6)))
-    width = min(width, int(Pt(_INFO_WIDTH_PT)))
+    font_pt = _INFO_FONT_PT
+    columns = 1
+    available = _info_available_height(slide, top)
+    height = int(Pt(max(40.0, len(lines) * (font_pt * 1.2) + 6)))
+    if available and height / 12700 > available and len(lines) > 12:
+        columns = 2
+        rows = (len(lines) + 1) // 2
+        height = int(Pt(max(40.0, rows * (font_pt * 1.2) + 6)))
+        width = min(int(Pt(420)), max(width, int(Pt(360))))
+    if available and height / 12700 > available:
+        font_pt = 8.0
+        rows = (len(lines) + columns - 1) // columns
+        height = int(Pt(max(40.0, rows * (font_pt * 1.2) + 6)))
+    width = min(width, int(Pt(420 if columns == 2 else _INFO_WIDTH_PT)))
+    left, top = _top_left_position(slide, left, top, height, lines)
     if box is None:
         box = slide.shapes.add_textbox(left, top, width, height)
         box.name = INFO_SHAPE_NAME
@@ -127,8 +172,40 @@ def fill_layout_info_text(slide, text: str) -> bool:
         box.width = width
         box.height = height
 
-    _write_plain_lines(box, lines, _INFO_FONT_PT)
+    shown = lines
+    if columns == 2:
+        mid = (len(lines) + 1) // 2
+        left_lines, right_lines = lines[:mid], lines[mid:]
+        shown = [
+            (left_lines[i] if i < len(left_lines) else "")
+            + "    "
+            + (right_lines[i] if i < len(right_lines) else "")
+            for i in range(max(len(left_lines), len(right_lines)))
+        ]
+    overflow = []
+    if available and height / 12700 > available:
+        fit = max(1, int((available - 6) / (font_pt * 1.2)))
+        overflow = shown[fit:]
+        shown = shown[:fit] + ["（続きは次のスライド）"]
+        height = int(Pt(available))
+        box.height = height
+    _write_plain_lines(box, shown, font_pt)
+    slide._info_overflow = overflow  # 次のスライドへ回す行。無ければ空。
     return True
+
+
+def _info_available_height(slide, top: int) -> float | None:
+    size = _slide_size(slide)
+    if size is None:
+        return None
+    _slide_w, slide_h = size
+    note_top = slide_h - 20
+    for shape in slide.shapes:
+        if not getattr(shape, "has_text_frame", False) or shape.top is None:
+            continue
+        if "注釈" in (shape.text_frame.text or "") and shape.top / 12700 > slide_h * 0.4:
+            note_top = min(note_top, shape.top / 12700)
+    return max(40.0, note_top - top / 12700 - 8)
 
 
 def _info_geometry(slide) -> tuple[int, int, int]:
@@ -149,6 +226,141 @@ def _info_geometry(slide) -> tuple[int, int, int]:
             except Exception:
                 pass
     return int(Pt(37)), int(Pt(89)), int(Pt(_INFO_WIDTH_PT))
+
+
+def _info_text_width(lines: list[str]) -> float:
+    """視野情報の最も長い行の幅(pt)。"""
+    from .labels import text_width
+
+    width = 0.0
+    for line, (aligned, tab) in zip(lines, _aligned_info_lines(lines, _INFO_FONT_PT)):
+        if not line.strip():
+            continue
+        width = max(width, text_width(line, _INFO_FONT_PT) * 1.06)
+        if tab is not None:
+            value = aligned.split("\t", 1)[1]
+            width = max(width, tab + _label_width(value, _INFO_FONT_PT))
+    return width
+
+
+def _slide_size(slide) -> tuple[float, float] | None:
+    try:
+        prs = slide.part.package.presentation_part.presentation
+        return prs.slide_width / 12700, prs.slide_height / 12700
+    except Exception:
+        return None
+
+
+def _header_bottom(slide, slide_h: float) -> float:
+    """マスターとレイアウトのヘッダー帯の下端(pt)。"""
+    header = 0.0
+    try:
+        layout = slide.slide_layout
+        containers = [layout.slide_master, layout]
+    except (AttributeError, KeyError):
+        return header
+    for container in containers:
+        for shape in container.shapes:
+            if shape.top is None or shape.left is None or shape.is_placeholder:
+                continue
+            y0 = shape.top / 12700
+            y1 = y0 + (shape.height or 0) / 12700
+            if y0 <= 4.0 and y0 < y1 <= slide_h * 0.2:
+                header = max(header, y1)
+    return header
+
+
+def _top_left_position(slide, left: int, top: int, height: int, lines: list[str]) -> tuple[int, int]:
+    """視野情報を左上へ寄せる。左端は注釈、上端は単位表記に揃える。
+
+    右や下へは動かさない。ほかの図形に重なる場合は、その図形の下へ逃がす。
+    """
+    size = _slide_size(slide)
+    if size is None:
+        return left, top
+    slide_w, slide_h = size
+    note = unit = None
+    others: list[tuple[float, float, float, float]] = []
+    for shape in slide.shapes:
+        name = shape.name or ""
+        if name == INFO_SHAPE_NAME or name.startswith("OL_"):
+            continue
+        if shape.left is None or shape.top is None:
+            continue
+        x0, y0 = shape.left / 12700, shape.top / 12700
+        x1 = x0 + (shape.width or 0) / 12700
+        y1 = y0 + (shape.height or 0) / 12700
+        if x0 >= slide_w or y0 >= slide_h or x1 <= 0 or y1 <= 0:
+            continue
+        has_text = getattr(shape, "has_text_frame", False)
+        text = shape.text_frame.text if has_text else ""
+        if has_text and not text.strip():
+            continue
+        if "注釈" in text and y0 > slide_h * 0.4:
+            if note is None or shape.top < note.top:
+                note = shape
+            continue
+        if text.strip().startswith("単位") and y0 < slide_h * 0.3 and unit is None:
+            unit = shape
+        # 縦型テンプレートの見本は、配置時にスライド外へ移す。
+        if slide_h > slide_w and x0 < 20 and (
+            (name == "テキスト ボックス 43" and text.strip() == "側面図")
+            or (name == "グループ化 6177" and shape._element.tag == qn("p:grpSp"))
+        ):
+            continue
+        others.append((x0, y0, x1, y1))
+    if note is None and unit is None:
+        return left, top
+
+    old_x, old_y = left / 12700, top / 12700
+    new_x, new_y = old_x, old_y
+    if note is not None:
+        # プレビューは余白を足さず枠の左端へ描く。注釈枠の左端に合わせる。
+        new_x = min(old_x, max(0.0, note.left / 12700))
+    header = _header_bottom(slide, slide_h)
+    if unit is not None:
+        target = unit.top / 12700
+    elif header > 0:
+        target = header + 4.0
+    else:
+        target = old_y
+    if header > 0:
+        target = max(target, header)
+    new_y = min(old_y, target)
+    text_w = _info_text_width(lines) + 4.0
+    text_h = height / 12700
+
+    def hits(x: float, y: float):
+        return [
+            o for o in others
+            if x < o[2] and o[0] < x + text_w and y < o[3] and o[1] < y + text_h
+        ]
+
+    before = hits(old_x, old_y)
+    if unit is not None:
+        ux, uy = unit.left / 12700, unit.top / 12700
+        unit_box = (ux, uy, ux + (unit.width or 0) / 12700, uy + (unit.height or 0) / 12700)
+        if unit_box in before:
+            # 前回寄せた後に型名が長くなった場合も、単位表記の下へ逃がす。
+            before.remove(unit_box)
+            old_y = max(old_y, unit_box[3] + 2.0)
+            top = int(round(old_y * 12700))
+    if new_x == old_x and new_y == old_y:
+        return left, top
+
+    def blocked(x: float, y: float):
+        return [o for o in hits(x, y) if o not in before]
+
+    for x in dict.fromkeys((new_x, old_x)):
+        y = new_y
+        while y <= old_y:
+            found = blocked(x, y)
+            if not found:
+                if x == old_x and y == old_y:
+                    return left, top
+                return int(round(x * 12700)), int(round(y * 12700))
+            y = max(o[3] for o in found) + 2.0
+    return left, top
 
 
 def _remove_content_placeholders(slide) -> None:

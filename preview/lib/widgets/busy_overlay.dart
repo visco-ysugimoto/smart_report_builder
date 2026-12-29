@@ -97,7 +97,7 @@ class _BusyOverlayState extends State<BusyOverlay> {
                     child: Material(
                       elevation: 8,
                       borderRadius: BorderRadius.circular(12),
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.surface,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 28,

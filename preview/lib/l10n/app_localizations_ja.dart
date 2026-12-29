@@ -18,6 +18,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get languageEnglish => 'English';
 
   @override
+  String get appearanceTitle => '画面の明るさ';
+
+  @override
+  String get appearanceHint => '操作画面だけを切り替えます。スライドと出力は白のままです。';
+
+  @override
+  String get appearanceSystem => 'システムに合わせる';
+
+  @override
+  String get appearanceLight => 'ライト';
+
+  @override
+  String get appearanceDark => 'ダーク';
+
+  @override
   String get cancel => 'キャンセル';
 
   @override
@@ -55,6 +70,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get stepNext => '次へ';
+
+  @override
+  String get stepSkip => 'スキップ';
+
+  @override
+  String get stepSkipHint => 'この手順の書き込みは行わず、次の手順を開きます。案件データや出力は変更しません。';
 
   @override
   String get startHeadline => 'レポートを素早く作る';
