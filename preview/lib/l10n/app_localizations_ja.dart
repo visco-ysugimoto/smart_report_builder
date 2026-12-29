@@ -72,6 +72,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stepNext => '次へ';
 
   @override
+  String get stepSkip => 'スキップ';
+
+  @override
+  String get stepSkipHint => 'この手順の書き込みは行わず、次の手順を開きます。案件データや出力は変更しません。';
+
+  @override
   String get startHeadline => 'レポートを素早く作る';
 
   @override

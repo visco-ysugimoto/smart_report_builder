@@ -21,6 +21,8 @@
   "stepMaster": "結果レイアウト",
   "stepExpand": "展開",
   "stepNext": "次へ",
+  "stepSkip": "スキップ",
+  "stepSkipHint": "この手順の書き込みは行わず、次の手順を開きます。案件データや出力は変更しません。",
   "startHeadline": "レポートを素早く作る",
   "startSubtitle": "1 枚目を型として完成させれば、画像一覧から後続のスライドを自動で展開します。",
   "workflowGuideTitle": "この画面でやること",

@@ -224,6 +224,18 @@ abstract class AppLocalizations {
   /// **'次へ'**
   String get stepNext;
 
+  /// No description provided for @stepSkip.
+  ///
+  /// In ja, this message translates to:
+  /// **'スキップ'**
+  String get stepSkip;
+
+  /// No description provided for @stepSkipHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'この手順の書き込みは行わず、次の手順を開きます。案件データや出力は変更しません。'**
+  String get stepSkipHint;
+
   /// No description provided for @startHeadline.
   ///
   /// In ja, this message translates to:

@@ -21,6 +21,8 @@
   "stepMaster": "Result layout",
   "stepExpand": "Expand",
   "stepNext": "Next",
+  "stepSkip": "Skip",
+  "stepSkipHint": "Opens the next step without writing. Existing case data and output stay unchanged.",
   "startHeadline": "Build a report quickly",
   "startSubtitle": "Finish the first slide as a template, and later slides are created from the image list.",
   "workflowGuideTitle": "What to do here",

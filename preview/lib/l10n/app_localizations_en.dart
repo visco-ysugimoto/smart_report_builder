@@ -73,6 +73,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stepNext => 'Next';
 
   @override
+  String get stepSkip => 'Skip';
+
+  @override
+  String get stepSkipHint =>
+      'Opens the next step without writing. Existing case data and output stay unchanged.';
+
+  @override
   String get startHeadline => 'Build a report quickly';
 
   @override

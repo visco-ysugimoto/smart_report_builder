@@ -80,6 +80,18 @@ class StepHeader extends StatelessWidget {
           ),
           const SizedBox(width: 32),
           Expanded(child: _StepIndicator(step: state.step)),
+          if (state.step != WorkflowStep.expand) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: l10n.stepSkipHint,
+              child: OutlinedButton.icon(
+                key: const Key('header-skip'),
+                onPressed: state.busy ? null : state.skipForward,
+                icon: const Icon(Icons.skip_next, size: 16),
+                label: Text(l10n.stepSkip),
+              ),
+            ),
+          ],
           const SizedBox(width: 16),
           if (state.hasOpenProject) ...[
             IconButton(
