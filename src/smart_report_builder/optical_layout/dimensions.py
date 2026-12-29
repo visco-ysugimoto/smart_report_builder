@@ -100,8 +100,15 @@ def out_sign(layout: StageLayout, cam: CameraResult) -> tuple[int, float, float]
         if abs(side) < 0.001:
             side = 1.0
     _, _, dx, dy = cam.camera.mark(cam.camera.part.ax_mark)
-    if abs(dy) < 0.2:
-        ox, oy = 0.0, -1.0
+    # 斜めのカメラは、ワークから離れる向き(カメラ背面側)へ寸法を出す
+    rx, ry = cam.rear[0] - cam.focus[0], cam.rear[1] - cam.focus[1]
+    rl = math.hypot(rx, ry)
+    many = sum(1 for other in layout.cameras if other.ok) > 2
+    if many and rl > 1.0 and abs(dx) >= 0.2 and abs(dy) >= 0.2:
+        ox, oy = rx / rl, ry / rl
+    elif abs(dy) < 0.2:
+        # 3 台以上の左右カメラは WD を上下に振り分け、中心で一本に重ならないようにする
+        ox, oy = ((0.0, 1.0) if cam.tilt >= 0 else (0.0, -1.0)) if many else (0.0, -1.0)
     else:
         ox, oy = math.copysign(1.0, side), 0.0
     return (1 if (-dy) * ox + dx * oy >= 0 else -1), ox, oy
@@ -307,6 +314,9 @@ def wd_dims(layout: StageLayout, cam: CameraResult, inner=(), scale: float | Non
     al = math.hypot(ax, ay) or 1.0
     ax, ay = ax / al, ay / al
     dw = max(ec, el) + OFF + GAP              # カメラ・レンズの長さの寸法線(max(ec, el)+OFF)の外側
+    # 複数カメラが同じピントを見るときは、WD を外側へ離して中心で交差させない
+    if sum(1 for other in layout.cameras if other.ok) > 2:
+        dw += 6.0
     for d in inner:
         for ln in d.lines:
             if ln.kind != "dim":

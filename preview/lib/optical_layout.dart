@@ -22,7 +22,7 @@ const opticalLayoutPatterns = [
 
 List<String> patternsForCameraCount(int count) {
   const base = ['並列', '対向(上下)', '対向(左右)', '直角', 'V字'];
-  if (count <= 2) return base;
+  if (count <= 2) return [...base, '自由配置', '自由配置(上面)'];
   if (count == 3) {
     return [...base, 'T字(側面)', 'T字(上面)', 'Y字(側面)', 'Y字(上面)', '自由配置', '自由配置(上面)'];
   }

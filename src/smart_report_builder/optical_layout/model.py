@@ -224,11 +224,6 @@ class LayoutSpec:
         if len(set(names)) != len(names):
             errors.append("ステージ名が重複しています")
         for stage in self.stages:
-            count = len(self.cameras_of(stage.name))
-            if count > MAX_CAMERAS_PER_STAGE:
-                errors.append(
-                    f"{stage.name}: カメラは {MAX_CAMERAS_PER_STAGE} 台までです({count} 台)"
-                )
             try:
                 stage.pattern = normalize_pattern(stage.pattern)
             except SpecError as exc:

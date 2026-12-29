@@ -23,7 +23,7 @@ from .labels import (Tag, TagPlacer, camera_label_point, drawing_top, camera_lab
 from .library import Part, PartLibrary
 from .rearview import REAR_GAP, rear_bbox, rear_items
 from .theme import DEFAULT_THEME, LayoutTheme
-from .topview import top_bbox, top_items
+from .topview import surround_pose, top_bbox, top_bounds, top_items
 
 _ACTIVE_THEME = DEFAULT_THEME
 
@@ -344,11 +344,15 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         views = list(views or layout.stage.views or ["front"])
         from .model import is_top_pattern
 
-        if is_top_pattern(layout.stage.pattern) and "top" not in views:
-            views.append("top")
-        do_front = "front" in views
-        do_top = "top" in views
-        do_rear = "rear" in views
+        if is_top_pattern(layout.stage.pattern):
+            # 上面配置は平面図を主図にする。側面図は全台が同じ向きに重なるので描かない。
+            do_front = False
+            do_top = True
+            do_rear = "rear" in views
+        else:
+            do_front = "front" in views
+            do_top = "top" in views
+            do_rear = "rear" in views
         if not do_front and not do_top and not do_rear:
             do_front = True
         L, T, W, H = area
@@ -376,6 +380,10 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
         sl += [n for n in notes if n not in sl]
         ctx.settings = sl
         ctx.tbox = top_bbox(ctx.tops) if do_top else (0.0, 0.0, 0.0)
+        ctx.tbounds = top_bounds(ctx.tops) if do_top else (0.0, 0.0, 0.0, 0.0)
+        if do_top and any(c.azimuth is not None for c in layout.cameras if c.ok):
+            x0, x1, y0, y1 = ctx.tbounds
+            ctx.tbox = (x0, x1, max(y1 - y0, 0.0))
         # 寸法線の間隔はスライド上の pt で確保する(dimensions.dim_gaps)。間隔は縮尺に、縮尺は間隔に依存するので、
         # 縮尺がほぼ変わらなくなるまで数回作り直す(1 回目は従来の mm 固定の間隔)
         s_hint = ctx.fixed
@@ -401,6 +409,11 @@ def build_scene(lib: PartLibrary, layout: StageLayout, area: tuple[float, float,
             _facing_drop_into_gap(scene, ctx)
         if do_front and not portrait_fitted:
             _split_camera_cable_dims(scene, layout, prefix)
+        if do_front and (ctx.layout.stage.pattern or "") in (
+            "T字(側面)", "Y字(側面)", "X字(側面)", "X字斜め(側面)", "自由配置",
+        ):
+            _recenter_front_above_settings(scene, ctx)
+            _lift_settings_off_drawings(scene, ctx)
         scene.notes = layout.notes + [n for n in notes if n not in layout.notes]
         return scene
     finally:
@@ -424,6 +437,7 @@ class _Ctx:
     settings: list = field(default_factory=list)
     fbox: tuple = (0.0, 0.0, 0.0, 0.0)
     tbox: tuple = (0.0, 0.0, 0.0)
+    tbounds: tuple = (0.0, 0.0, 0.0, 0.0)
     do_rear: bool = False
     rears: list = field(default_factory=list)
     rbox: tuple = (0.0, 0.0, 0.0)
@@ -670,12 +684,30 @@ def _side_scale(ctx: _Ctx, width: float, height: float) -> float:
     return 1.0
 
 
+def _top_only_scene(ctx: _Ctx, arrangement: str) -> Scene:
+    """上面配置など、平面図だけを描画域いっぱいに置く。"""
+    L, T, W, H = ctx.area
+    hs, ssize, sl = 0.0, SETTINGS_SIZE, ctx.settings
+    if sl:
+        sl, ssize, hs = fit_settings(sl, min(W * 0.42, 220.0), H * 0.28)
+    band = Region(L, T, W, max(H - hs - 6.0, 48.0))
+    s = _fit_scale_fill(band.w, max(band.h - CAPTION_H - ctx.top_label_h, 20.0), ctx.tw, ctx.th, ctx.fixed)
+    sc = ctx.new_scene(s, arrangement)
+    _place_one_side_view(sc, ctx, band, "top", False)
+    if sl:
+        sc.items.append(Text(ctx.P + "settings", "\n".join(sl), L, T + H - hs, min(W * 0.42, 220.0), hs,
+                             ssize, _note(), wrap=True, kind="settings"))
+    return sc
+
+
 def _stack(ctx: _Ctx) -> Scene:
     """縦長の範囲: 正面図 → 平面図 → 設定一覧。
 
     正面図と平面図は共有縮尺にしない。正面図は単体時と同じ条件で最大化し、
     平面図は設定一覧の右(取れなければ正面図本体の下の残り)で独立に合わせる。
     """
+    if ctx.do_top and not ctx.do_front and not ctx.do_rear:
+        return _top_only_scene(ctx, "stack")
     L, T, W, H = ctx.area
     hs, ssize, sl = 0.0, SETTINGS_SIZE, ctx.settings
     if sl:
@@ -712,7 +744,10 @@ def _stack(ctx: _Ctx) -> Scene:
 
     if ctx.do_front:
         # 下段は独立縮尺なので extra_h で正面図を縛らない
-        s, ox, oy, items, placer, _ = _fit_front(ctx, region, s_cap, "center", factory, 0.25, 0.0)
+        vfrac = 0.5 if (ctx.layout.stage.pattern or "") in (
+            "T字(側面)", "Y字(側面)", "X字(側面)", "X字斜め(側面)", "自由配置",
+        ) else 0.25
+        s, ox, oy, items, placer, _ = _fit_front(ctx, region, s_cap, "center", factory, vfrac, 0.0)
         # 設定を左下に寄せて図を大きくする(平面図ありでも同じ)。
         # 側スロットは後で置き、重なるラベルは配置後にずらす(先に塞ぐと正面図が潰れる)。
         if sl and not ctx.fixed and ws_fit >= 40.0:
@@ -1284,14 +1319,20 @@ def _place_aligned_top(sc: Scene, ctx: _Ctx, ox: float, top_bottom: float, multi
     """平面図を側面図と同じ縮尺・同じ左右原点で、指定下端の上に置く。戻り値 = 平面図の上端。"""
     P = ctx.P
     s = sc.scale
-    tx0, tx1, th = ctx.tbox
+    surround = any(c.azimuth is not None for c in ctx.layout.cameras if c.ok)
+    tx0, tx1, ty0, ty1 = ctx.tbounds
+    th = max(ty1 - ty0, 1.0) if surround else ctx.th
     cap = CAPTION_H if multi else 0.0
     label_h = ctx.top_label_h
-    toy = top_bottom - label_h - s * th / 2
-    top_y = toy - s * th / 2
+    if surround:
+        toy = top_bottom - label_h - s * ty1
+        top_y = toy + s * ty0
+    else:
+        toy = top_bottom - label_h - s * th / 2
+        top_y = toy - s * th / 2
     cap_y = top_y - cap - 1.0
     if multi:
-        sc.items.append(Text(P + "caption_top", "平面図(上から)", ox + s * tx0, cap_y, 120, CAPTION_H, 9, _caption(),
+        sc.items.append(Text(P + "caption_top", "平面図" if surround else "平面図(上から)", ox + s * tx0, cap_y, 120, CAPTION_H, 9, _caption(),
                              kind="caption"))
     sc.top_origin = (ox, toy)
     tp = TagPlacer(ox + s * tx0 - 8.0, ox + s * tx1 + 8.0, cap_y, top_bottom + 4.0)
@@ -1948,15 +1989,18 @@ def _place_one_side_view(sc: Scene, ctx: _Ctx, region: Region, which: str, multi
     y = region.y
     cap = CAPTION_H if multi else 0.0
     if which == "top":
-        tx0, tx1, th = ctx.tbox
+        surround = any(c.azimuth is not None for c in ctx.layout.cameras if c.ok)
+        tx0, tx1, ty0, ty1 = ctx.tbounds
+        th = max(ty1 - ty0, 1.0) if surround else ctx.th
+        cap = CAPTION_H if (multi or surround) else 0.0
         draw_h = max(region.h - cap - ctx.top_label_h, 20.0)
         s_top = _combined_top_scale(ctx, region.w, draw_h, _reference_scale(sc, ctx, "top"))
-        if multi:
-            sc.items.append(Text(P + "caption_top", "平面図(上から)", region.x, y, 120, CAPTION_H, 9, _caption(),
+        if multi or surround:
+            sc.items.append(Text(P + "caption_top", "平面図" if surround else "平面図(上から)", region.x, y, 120, CAPTION_H, 9, _caption(),
                                  kind="caption"))
             y += CAPTION_H
         tox = region.x + (region.w - s_top * (tx1 - tx0)) / 2 - s_top * tx0
-        toy = y + s_top * th / 2
+        toy = (y - s_top * ty0) if surround else (y + s_top * th / 2)
         sc.top_origin = (tox, toy)
         tp = TagPlacer(region.x, max(region.x + 40.0, region.x1 - 4.0), region.y, region.y1)
         n0 = len(sc.items)
@@ -2250,15 +2294,15 @@ def _columns_right_angle(ctx: _Ctx) -> Scene | None:
 
     def draw_top(s):
         tmp = Scene("", 0, 0, (0, 0, 0, 0), s, [])
-        tx0, tx1, th = ctx.tbox
+        tx0, tx1, _ty0, _ty1 = ctx.tbounds
         # ラベルが平面図から大きく離れないよう、平面図の幅の中に置く
         p = TagPlacer(s * tx0 - 12.0, s * tx1 + 12.0, -5000, 5000)
         _top(tmp, ctx.layout, ctx.tops, s, 0.0, 0.0, p, P)
         items = list(tmp.items)
         if multi and items:
             u = _ra_union(_ra_boxes(items))
-            cw = text_width("平面図(上から)", 9) + 6.0
-            items.insert(0, Text(P + "caption_top", "平面図(上から)", u[0], u[1] - cap - 1.0,
+            cw = text_width("平面図", 9) + 6.0
+            items.insert(0, Text(P + "caption_top", "平面図", u[0], u[1] - cap - 1.0,
                                  cw, cap, 9, _caption(), kind="caption"))
         return items
 
@@ -2661,6 +2705,8 @@ def _columns(ctx: _Ctx) -> Scene:
         if custom is not None:
             ctx.right_angle_fitted = True
             return custom
+    if not ctx.do_front and ctx.do_top and not ctx.do_rear:
+        return _top_only_scene(ctx, "columns")
     tall = ctx.do_front and ctx.fh > 1.25 * max(ctx.fw, 1.0)
     facing = _front_is_wide(ctx)
     # 対向(左右)は WD で縦に見えても、正面図と平面図を縦に並べる
@@ -4003,6 +4049,84 @@ def _lift_dims_off_light_labels(sc: Scene) -> None:
         dim.y -= box[3] - (top - 2.0)
 
 
+def _recenter_front_above_settings(sc: Scene, ctx: _Ctx) -> None:
+    """側面図を描画域の上下中央へ寄せ、型番一覧の上に収める。"""
+    if not ctx.do_front:
+        return
+    settings = next((it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "settings"), None)
+    L, T, W, H = ctx.area
+    floor = (settings.y - 6.0) if settings is not None else T + H
+    boxes = []
+    for it in sc.items:
+        if getattr(it, "kind", "") == "settings":
+            continue
+        box = _item_box(it)
+        if box:
+            boxes.append(box)
+    if not boxes:
+        return
+    y0, y1 = min(b[1] for b in boxes), max(b[3] for b in boxes)
+    height = y1 - y0
+    avail = max(floor - T, height)
+    target = T + max(0.0, (avail - height) / 2.0)
+    dy = target - y0
+    if y1 + dy > floor:
+        dy = floor - y1
+    if y0 + dy < T:
+        dy = T - y0
+        if settings is not None and y1 + dy > settings.y - 4.0:
+            # 下が一覧にかかるときは、一覧を図の上の空きへ移す
+            settings.y = max(T, y0 + dy - settings.h - 4.0)
+    if abs(dy) < 2.0:
+        return
+    moving = [it for it in sc.items if getattr(it, "kind", "") != "settings"]
+    _nudge_items(moving, 0.0, dy)
+    if sc.front_origin:
+        sc.front_origin = (sc.front_origin[0], sc.front_origin[1] + dy)
+    if sc.top_origin:
+        sc.top_origin = (sc.top_origin[0], sc.top_origin[1] + dy)
+
+
+def _lift_settings_off_drawings(sc: Scene, ctx: _Ctx) -> None:
+    """型番一覧がカメラやレンズに重なるときは、図の外へ逃がす。"""
+    settings = next((it for it in sc.items if isinstance(it, Text) and getattr(it, "kind", "") == "settings"), None)
+    if settings is None:
+        return
+    drawings = []
+    for it in sc.items:
+        if it is settings:
+            continue
+        name = getattr(it, "name", "") or ""
+        if isinstance(it, (Pic, Box)) and "平面_" not in name:
+            box = _item_box(it)
+            if box:
+                drawings.append(box)
+    box = (settings.x, settings.y, settings.x + settings.w, settings.y + settings.h)
+    if not any(_boxes_hit(box, other, 2.0) > 0 for other in drawings):
+        return
+    L, T, W, H = sc.area if sc.area else (0.0, 0.0, sc.slide_w, sc.slide_h)
+    top = min((b[1] for b in drawings), default=T + H)
+    bottom = max((b[3] for b in drawings), default=T)
+    left_limit = min((b[0] for b in drawings), default=L + W)
+    narrow = min(settings.w, max(96.0, left_limit - L - 6.0), 160.0)
+
+    def clear(x, y, w, h) -> bool:
+        box = (x, y, x + w, y + h)
+        return not any(_boxes_hit(box, other, 2.0) > 0 for other in drawings)
+
+    if bottom + 6.0 + settings.h <= T + H and clear(L, bottom + 6.0, settings.w, settings.h):
+        settings.x, settings.y = L, bottom + 6.0
+        return
+    if settings.h + 4.0 <= top - T and clear(L, max(T, top - settings.h - 4.0), settings.w, settings.h):
+        settings.x, settings.y = L, max(T, top - settings.h - 4.0)
+        return
+    for y in (T, max(T, T + H - settings.h)):
+        if clear(L, y, narrow, settings.h):
+            settings.x, settings.y, settings.w = L, y, narrow
+            return
+    settings.x, settings.y, settings.w = L, T, narrow
+
+
 def _restore_front_camera_labels(sc: Scene, ctx: _Ctx) -> None:
     """図本体へ落ちたカメラ名を、カメラの横へ戻す。"""
     for pic in [it for it in sc.items if isinstance(it, Pic) and (it.name or "").endswith("_カメラ")
@@ -4017,13 +4141,28 @@ def _restore_front_camera_labels(sc: Scene, ctx: _Ctx) -> None:
         lb = (label.x, label.y, label.x + label.w, label.y + label.h)
         on_body = _boxes_hit(lb, body, 0.6) > 0 or (lens_box is not None and _boxes_hit(lb, lens_box, 0.6) > 0)
         dropped = label.y > body[3] + 8.0
-        if not on_body and not dropped:
-            continue
         spots = (
             (body[2] + 4.0, body[1] - label.h - 2.0),
             (body[2] + 4.0, (body[1] + body[3]) / 2 - label.h / 2),
             (body[0] - 4.0 - label.w, body[1] - label.h - 2.0),
+            (body[0] - 4.0 - label.w, (body[1] + body[3]) / 2 - label.h / 2),
+            ((body[0] + body[2]) / 2 - label.w / 2, body[1] - label.h - 3.0),
         )
+        # 別カメラの近くにあるラベルも、自分のカメラへ戻す
+        cx, cy = (label.x + label.w / 2, label.y + label.h / 2)
+        own = math.hypot(cx - (body[0] + body[2]) / 2, cy - (body[1] + body[3]) / 2)
+        others = []
+        for other in sc.items:
+            if not isinstance(other, Pic) or not (other.name or "").endswith("_カメラ"):
+                continue
+            if other is pic or "平面_" in (other.name or "") or "背面_" in (other.name or ""):
+                continue
+            ob = _item_box(other)
+            if ob:
+                others.append(math.hypot(cx - (ob[0] + ob[2]) / 2, cy - (ob[1] + ob[3]) / 2))
+        stolen = bool(others) and min(others) + 8.0 < own
+        if not on_body and not dropped and not stolen:
+            continue
         obstacles = []
         for it in sc.items:
             if it is label:
@@ -4063,27 +4202,48 @@ def _top(scene: Scene, layout: StageLayout, tops, s, ox, oy, placer: TagPlacer, 
         if c.azimuth is None and abs(x2 - x1) > 1.0:
             it.append(Line(f"{P}平面_{c.id}_光軸", x1, oy, x2, oy, _axis(), dash=True))
         if c.azimuth is not None:
+            cam, lens, tip, focus = surround_pose(c)
+            rear = tip
+            if cam is not None:
+                rear = (cam.cx, cam.cy)
+            elif lens is not None:
+                rear = (lens.cx, lens.cy)
+            it.append(Line(
+                f"{P}平面_{c.id}_光軸",
+                ox + s * rear[0], oy + s * rear[1], ox + s * focus[0], oy + s * focus[1],
+                _axis(), dash=True,
+            ))
             az = math.radians(float(c.azimuth))
             dx, dy = math.sin(az), math.cos(az)
-            fx, fy = float(c.offset_x or 0.0), float(c.offset_y or 0.0)
-            tip_x, tip_y = fx + dx * c.wd_used, fy + dy * c.wd_used
+            nx, ny = -dy, dx
+            off = 8.0
+            ax1, ay1 = ox + s * (tip[0] + nx * off), oy + s * (tip[1] + ny * off)
+            ax2, ay2 = ox + s * (focus[0] + nx * off), oy + s * (focus[1] + ny * off)
+            it.append(Line(f"{P}平面_{c.id}_WD寸法", ax1, ay1, ax2, ay2, _dim(), arrows=True))
             it.append(Line(
-                f"{P}平面_{c.id}_WD寸法",
-                ox + s * tip_x, oy + s * tip_y, ox + s * fx, oy + s * fy,
-                _dim(), arrows=True,
+                f"{P}平面_{c.id}_WD補助1",
+                ox + s * tip[0], oy + s * tip[1], ax1, ay1, _dim(), 0.5,
+            ))
+            it.append(Line(
+                f"{P}平面_{c.id}_WD補助2",
+                ox + s * focus[0], oy + s * focus[1], ax2, ay2, _dim(), 0.5,
             ))
             label = f"WD:{c.wd_used:.1f}"
             tw = text_width(label, 9)
             it.append(Text(
                 f"{P}平面_{c.id}_WD寸法値", label,
-                ox + s * (tip_x + fx) / 2 - tw / 2, oy + s * (tip_y + fy) / 2 - 12,
+                (ax1 + ax2) / 2 - tw / 2 + s * nx * 4, (ay1 + ay2) / 2 - 12 + s * ny * 4,
                 tw + 4, 12, 9, _dim(),
             ))
     for c in layout.cameras:
         if c.ok:
             if c.azimuth is not None:
                 text = f"{c.id} {fmt_signed(c.azimuth)}°"
-                lx, ly = ox + s * float(c.offset_x or 0.0), oy + s * float(c.offset_y or 0.0) + s * hmax + 2
+                cam, lens, tip, focus = surround_pose(c)
+                anchor = (cam.cx, cam.cy) if cam is not None else tip
+                az = math.radians(float(c.azimuth))
+                lx = ox + s * (anchor[0] + math.sin(az) * 10.0)
+                ly = oy + s * (anchor[1] + math.cos(az) * 10.0)
             else:
                 text = f"{c.id} {fmt_signed(c.tilt)}°"
                 lx, ly = ox + s * c.rear[0], oy + s * hmax + 2

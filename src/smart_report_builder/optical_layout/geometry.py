@@ -254,6 +254,8 @@ def apply_pattern(lib: PartLibrary, stage: Stage, cams: list[Camera], lights: li
             # 側面図を足したときは、代表として水平の 1 方向を描く。
             out[cam.id] = (90.0, 0.0, f"方位=配置({pat})")
             parts.append(f"{cam.id} {az:g}°")
+        if pat == "自由配置(上面)":
+            return out, note + " (" + ", ".join(parts) + ") / 上面の自由配置。既定は円周に等間隔、光軸はワーク中心へ向ける"
         return out, note + " (" + ", ".join(parts) + ") / 上面配置。光軸はワーク中心へ向ける"
     if pat == "並列":
         sp = stage.params[0] if stage.params else 0.0
@@ -287,14 +289,24 @@ def apply_pattern(lib: PartLibrary, stage: Stage, cams: list[Camera], lights: li
         elif pat == "自由配置":
             angles = [0.0] * n
     parts = []
+    span = 0.0
+    if pat == "自由配置" and n > 1:
+        if lib is not None:
+            span = max(_cam_span(lib, c, lights) for c in free) + 20.0
+        else:
+            span = 80.0
+        note += f" 間隔 {span:.1f}mm(自動 = 最大幅+20)"
     for k, cam in enumerate(free, 1):
         if k <= len(angles):
             a = angles[k - 1]
         else:
             a = angles[-1]
             notes.append(f"ステージ {stage.name}: 配置 {pat} の角度が足りないため {cam.id} は {a:g}°")
-        out[cam.id] = (a, 0.0, f"角度=配置({pat})")
+        offx = (k - (n + 1) / 2) * span if pat == "自由配置" else 0.0
+        out[cam.id] = (a, offx, f"角度=配置({pat})")
         parts.append(f"{cam.id} {a:+.1f}°" if a else f"{cam.id} 0.0°")
+    if pat == "自由配置":
+        return out, note + " (" + ", ".join(parts) + ") / 真下向きで左右に離して並べる"
     return out, note + " (" + ", ".join(parts) + ") / 全カメラのピント面中心 = ワーク点"
 
 
@@ -509,6 +521,12 @@ def build_stage(lib: PartLibrary, spec: LayoutSpec, stage_name: str) -> StageLay
     cams = spec.cameras_of(stage_name)
     lights = spec.lights_of(stage_name)
     notes: list[str] = []
+    from .model import MAX_CAMERAS_PER_STAGE
+
+    if len(cams) > MAX_CAMERAS_PER_STAGE:
+        notes.append(
+            f"{stage.name}: カメラが {len(cams)} 台あります。推奨は {MAX_CAMERAS_PER_STAGE} 台までです"
+        )
     values, note = apply_pattern(lib, stage, cams, lights, notes)
     placed: list[Placed] = []
     results: list[CameraResult] = []

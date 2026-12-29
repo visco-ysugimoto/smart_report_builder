@@ -32,14 +32,37 @@ def test_side_y_defaults_and_top_azimuths():
     assert not is_top_pattern("X字(側面)")
 
 
-def test_stage_rejects_more_than_eight_cameras():
+def test_stage_warns_when_more_than_eight_cameras():
     spec = LayoutSpec(stages=[Stage(name="ST1")], cameras=_cams(9))
-    try:
-        spec.validate()
-    except Exception as exc:
-        assert "8 台まで" in str(exc)
-    else:
-        raise AssertionError("9 台を受け付けてはいけない")
+    spec.validate()
+    assert len(spec.cameras) == 9
+    from smart_report_builder.optical_layout.geometry import build_stage
+    from smart_report_builder.optical_layout.library import PartLibrary
+    from optical_layout_helpers import SVG_ROOT
+
+    for cam in spec.cameras:
+        cam.camera_model = "VTC-R120M00-SE"
+        cam.lens_model = "FTV05-150"
+    layout = build_stage(PartLibrary(SVG_ROOT), spec, "ST1")
+    assert any("推奨は 8 台まで" in note for note in layout.notes)
+    assert sum(1 for cam in layout.cameras if cam.ok) == 9
+
+
+def test_free_placement_spreads_cameras():
+    stage = Stage(name="ST1", pattern="自由配置")
+    values, note = apply_pattern(None, stage, _cams(8), [], [])
+    xs = [values[f"Cam1-{i}"][1] for i in range(1, 9)]
+    assert len(set(round(x, 3) for x in xs)) == 8
+    assert max(xs) - min(xs) > 100
+    assert "自由配置" in note
+
+
+def test_free_top_azimuths_are_even():
+    stage = Stage(name="ST1", pattern="自由配置(上面)")
+    cams = _cams(8)
+    azimuths = [camera_azimuth(stage, cam, i, 8) for i, cam in enumerate(cams)]
+    assert azimuths == [i * 45.0 for i in range(8)]
+    assert is_top_pattern("自由配置(上面)")
 
 
 def test_three_identical_cameras_share_one_info_block():
